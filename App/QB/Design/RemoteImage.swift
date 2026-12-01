@@ -23,11 +23,23 @@ struct RemoteImage: View {
 
     @State private var image: UIImage?
     @State private var shownURL: URL?
+    /// Pixel size the shown picture was decoded at (a frame that grows later loads a sharper copy).
+    @State private var shownPixel = 0
 
-    init(path: String?, kind: TMDBImage.Kind, width: CGFloat, height: CGFloat? = nil, mode: ContentMode = .fill,
-         aspect: CGFloat? = nil, quality: ImageQuality = .display) {
+    /// What to load for a frame: the URL at the right TMDB size, an optional small first copy, and the pixel
+    /// size to decode to. Shared with prefetching so a warmed image is the exact one the view asks for.
+    struct Plan: Equatable {
+        let url: URL?
+        let lowURL: URL?
+        let pixel: Int
+        let lowPixel: Int
+    }
+
+    @MainActor
+    static func plan(path: String?, kind: TMDBImage.Kind, width: CGFloat, height: CGFloat? = nil, mode: ContentMode = .fill,
+                     aspect: CGFloat? = nil, quality: ImageQuality = .display) -> Plan {
         let ratio: CGFloat
-        if let aspect {
+        if let aspect, aspect > 0 {
             ratio = aspect
         } else {
             switch kind {
@@ -57,16 +69,23 @@ struct RemoteImage: View {
             low = TMDBImage.url(path, kind, pixelWidth: Screen.pixels(imgW / 3))
             px = min(4096, Int((CGFloat(displayPx) * scale).rounded()))
         }
-        let lowPx = max(64, displayPx / 3)
-        let hit = u.flatMap { ImagePipeline.shared.cached($0, pixel: px) }
-        let lowHit = hit == nil ? low.flatMap { ImagePipeline.shared.cached($0, pixel: lowPx) } : nil
-        self.url = u
-        self.lowURL = low
-        self.pixel = px
-        self.lowPixel = lowPx
+        return Plan(url: u, lowURL: low, pixel: px, lowPixel: max(64, displayPx / 3))
+    }
+
+    init(path: String?, kind: TMDBImage.Kind, width: CGFloat, height: CGFloat? = nil, mode: ContentMode = .fill,
+         aspect: CGFloat? = nil, quality: ImageQuality = .display) {
+        let p = Self.plan(path: path, kind: kind, width: width, height: height, mode: mode, aspect: aspect, quality: quality)
+        let ready = p.pixel >= 64
+        let hit = ready ? p.url.flatMap { ImagePipeline.shared.cached($0, pixel: p.pixel) } : nil
+        let lowHit = hit == nil && ready ? p.lowURL.flatMap { ImagePipeline.shared.cached($0, pixel: p.lowPixel) } : nil
+        self.url = p.url
+        self.lowURL = p.lowURL
+        self.pixel = p.pixel
+        self.lowPixel = p.lowPixel
         self.mode = mode
         _image = State(initialValue: hit ?? lowHit)
-        _shownURL = State(initialValue: hit != nil ? u : (lowHit != nil ? low : nil))
+        _shownURL = State(initialValue: hit != nil ? p.url : (lowHit != nil ? p.lowURL : nil))
+        _shownPixel = State(initialValue: hit != nil ? p.pixel : (lowHit != nil ? p.lowPixel : 0))
     }
 
     var body: some View {
@@ -82,25 +101,29 @@ struct RemoteImage: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .clipped()
-        .task(id: url) { await load() }
+        // Keyed on the URL and the decode size: a frame measured at 0 first and its real size a moment later
+        // used to keep a 64px copy forever (the blurry Details header).
+        .task(id: "\(url?.absoluteString ?? "")#\(pixel)") { await load() }
     }
 
     private func load() async {
-        guard let url else { image = nil; shownURL = nil; return }
-        if shownURL == url, image != nil { return }
+        guard let url else { image = nil; shownURL = nil; shownPixel = 0; return }
+        // No real size yet: wait for layout instead of decoding a tiny copy.
+        guard pixel >= 64 else { return }
+        if shownURL == url, image != nil, shownPixel >= pixel { return }
         if let hit = ImagePipeline.shared.cached(url, pixel: pixel) {
-            image = hit; shownURL = url; return
+            image = hit; shownURL = url; shownPixel = pixel; return
         }
-        // Progressive: small copy first (fast), then the original.
-        if let lowURL, shownURL != lowURL {
+        // Progressive: small copy first (fast), then the full one.
+        if let lowURL, shownURL != lowURL, image == nil {
             if let low = await ImagePipeline.shared.image(lowURL, pixel: lowPixel) {
                 guard !Task.isCancelled else { return }
-                withAnimation(Motion.fade) { image = low; shownURL = lowURL }
+                if image == nil { withAnimation(Motion.fade) { image = low; shownURL = lowURL; shownPixel = lowPixel } }
             }
         }
         let img = await ImagePipeline.shared.image(url, pixel: pixel)
         guard !Task.isCancelled, let img else { return }
-        withAnimation(.easeInOut(duration: 0.3)) { image = img; shownURL = url }
+        withAnimation(.easeInOut(duration: 0.3)) { image = img; shownURL = url; shownPixel = pixel }
     }
 }
 

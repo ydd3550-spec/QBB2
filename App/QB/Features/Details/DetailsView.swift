@@ -31,6 +31,7 @@ private struct DetailsContent: View {
     @State private var storyExpanded = false
     /// Tap → page on screen, measured in the app (read by the UI latency test).
     @State private var openMs: Int?
+    @State private var showRest = false
     @State private var headerOnScreen = true
     @State private var scrolling = false
     @State private var trailerKey: String?
@@ -67,10 +68,14 @@ private struct DetailsContent: View {
                                 if let error = model.error, model.details == nil {
                                     ErrorRetry(message: error) { Task { await model.load() } }
                                 }
-                                if item.kind == .tv { seasonsSection }
-                                gallerySection
-                                castSection
-                                similarSection(w: w)
+                                // Below the fold: built a moment after the page is on screen, so the first
+                                // frame only carries what is visible.
+                                if showRest {
+                                    if item.kind == .tv { seasonsSection }
+                                    gallerySection
+                                    castSection
+                                    similarSection(w: w)
+                                }
                             }
                             .transition(.opacity)
                         }
@@ -98,6 +103,11 @@ private struct DetailsContent: View {
         .background(Theme.bg.ignoresSafeArea())
         .toolbarBackground(.hidden, for: .navigationBar)
         .navigationBarTitleDisplayMode(.inline)
+        .task {
+            // Let the first frame go out, then add the sections further down.
+            try? await Task.sleep(nanoseconds: 60_000_000)
+            withAnimation(Motion.fade) { showRest = true }
+        }
         .onAppear {
             guard openMs == nil, let ms = OpenClock.sinceTap() else { return }
             OpenClock.tapAt = 0
@@ -118,8 +128,10 @@ private struct DetailsContent: View {
         return ZStack(alignment: .bottom) {
             ZStack {
                 Theme.placeholder
+                // The tall header crops a wide picture to about half its width, so it needs more pixels than
+                // the w1280 size: full-size file decoded to the exact screen pixels (small copy first).
                 RemoteImage(path: item.backdropPath ?? model.item.backdropPath, kind: .backdrop, width: w, height: h,
-                            quality: .row)
+                            quality: .original(decodeScale: 1))
                     .frame(width: w, height: h)
                 if loading { Color.clear.shimmer() }
                 if let key = trailerKey {
@@ -542,7 +554,7 @@ private struct DetailsContent: View {
     }
 }
 
-/// Loading: a dark glass panel with skeleton shapes and a soft sheen (fixed layer, not per cell).
+/// Loading: a dark neutral panel with skeleton shapes and a short soft sheen.
 private struct DetailsSkeleton: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -569,7 +581,7 @@ private struct DetailsSkeleton: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .background(Theme.layer2, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
         .padding(.horizontal, Theme.pad)
         .accessibilityIdentifier("details.loading")

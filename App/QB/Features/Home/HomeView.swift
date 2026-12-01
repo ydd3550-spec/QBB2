@@ -76,6 +76,7 @@ struct HomeView: View {
 
     /// Genres live here once (التصنيفات, first), then one page per type.
     private var pills: some View {
+        ScrollViewReader { proxy in
         ScrollView(.horizontal) {
             HStack(spacing: 8) {
                 Button {
@@ -103,12 +104,18 @@ struct HomeView: View {
                     .buttonStyle(PressStyle(haptic: false))
                     .accessibilityIdentifier("pill.\(f.rawValue)")
                     .accessibilityAddTraits(feed == f ? .isSelected : [])
+                    .id(f.rawValue)
                 }
             }
             .padding(.horizontal, Theme.pad)
         }
         .scrollIndicators(.hidden)
         .padding(.horizontal, -Theme.pad)
+        // The selected pill slides to the middle, so it is never half off the edge and its neighbours show.
+        .onChange(of: feedRaw) { _, raw in
+            withAnimation(Motion.snappy) { proxy.scrollTo(raw, anchor: .center) }
+        }
+        }
     }
 }
 

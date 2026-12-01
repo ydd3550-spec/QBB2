@@ -98,6 +98,11 @@ struct HeroCarousel: View {
         .aspectRatio(1 / Self.aspect, contentMode: .fit)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .task(id: "\(index)-\(active)-\(onScreen)-\(covered)-\(phase == .active)-\(model.hero.count)-\(trailerRunning)-\(held)-\(holdCount)") { await rotate() }
+        .task(id: model.hero.isEmpty ? "" : model.hero[index].id) {
+            // The slide on screen is the likeliest tap: its Details page is warmed so it opens complete.
+            guard !model.hero.isEmpty else { return }
+            DetailsPrefetcher.shared.appeared(model.hero[index], tmdb: app.tmdb)
+        }
         .task(id: "\(index)-\(canPlay)-\(model.heroTrailers.count)") {
             if trailerKey == nil { await mountTrailer() }
         }
@@ -120,11 +125,13 @@ struct HeroCarousel: View {
     @ViewBuilder
     private func artwork(_ item: MediaItem, w: CGFloat, h: CGFloat) -> some View {
         let art = model.heroArt[item.id]
+        // Full-bleed art: the full-size file decoded to the exact screen pixels (w780 posters and w1280
+        // backdrops are smaller than this frame and looked soft).
         if let poster = art?.textlessPosterPath {
-            RemoteImage(path: poster, kind: .poster, width: w, height: h, quality: .row)
+            RemoteImage(path: poster, kind: .poster, width: w, height: h, quality: Self.artQuality)
                 .frame(width: w, height: h)
         } else if art != nil || model.heroArtDone {
-            RemoteImage(path: item.backdropPath, kind: .backdrop, width: w, height: h, quality: .row)
+            RemoteImage(path: item.backdropPath, kind: .backdrop, width: w, height: h, quality: Self.artQuality)
                 .frame(width: w, height: h)
         } else {
             Theme.placeholder.frame(width: w, height: h)
@@ -306,19 +313,24 @@ struct HeroCarousel: View {
         trailerKey = key
     }
 
-    /// Warm the next slide's art so the cross-fade never shows a gap.
+    /// Warm the next slide's art (the exact file and size the slide will ask for) so the cross-fade never shows a gap.
     private func prefetchNext() {
         let n = model.hero.count
         guard n > 1, width > 0 else { return }
         let next = model.hero[(index + 1) % n]
         let w = width, h = w * Self.aspect
-        let px = Screen.pixels(max(w, h))
-        if let poster = model.heroArt[next.id]?.textlessPosterPath, let url = TMDBImage.url(poster, .poster, pixelWidth: min(780, Screen.pixels(w))) {
-            ImagePipeline.shared.prefetch([url], pixel: px)
-        } else if let url = TMDBImage.url(next.backdropPath, .backdrop, pixelWidth: 1280) {
-            ImagePipeline.shared.prefetch([url], pixel: px)
+        let plan: RemoteImage.Plan
+        if let poster = model.heroArt[next.id]?.textlessPosterPath {
+            plan = RemoteImage.plan(path: poster, kind: .poster, width: w, height: h, quality: Self.artQuality)
+        } else {
+            plan = RemoteImage.plan(path: next.backdropPath, kind: .backdrop, width: w, height: h, quality: Self.artQuality)
         }
+        if let url = plan.url { ImagePipeline.shared.prefetch([url], pixel: plan.pixel) }
+        // The next title's page is a likely tap: warm its Details too.
+        DetailsPrefetcher.shared.appeared(next, tmdb: app.tmdb)
     }
+
+    private static let artQuality = ImageQuality.original(decodeScale: 1)
 }
 
 /// Title logo reveal: a soft wipe across with an 8pt rise, once per slide (fade with Reduce Motion).

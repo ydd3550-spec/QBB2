@@ -83,6 +83,22 @@ final class QBUITests: XCTestCase {
         return e
     }
 
+    /// Taps a Home pill, first sliding the pill row when that pill is off the edge.
+    private func tapPill(_ name: String, file: StaticString = #filePath, line: UInt = #line) {
+        let e = wait("pill.\(name)", file: file, line: line)
+        let win = app.windows.firstMatch.frame
+        var n = 0
+        while e.exists && (e.frame.minX < win.minX || e.frame.maxX > win.maxX) && n < 6 {
+            let y = e.frame.midY / win.height
+            let from = app.coordinate(withNormalizedOffset: CGVector(dx: e.frame.minX < win.minX ? 0.3 : 0.7, dy: y))
+            let to = app.coordinate(withNormalizedOffset: CGVector(dx: e.frame.minX < win.minX ? 0.7 : 0.3, dy: y))
+            from.press(forDuration: 0.05, thenDragTo: to)
+            usleep(400_000)
+            n += 1
+        }
+        if e.exists { e.tap() }
+    }
+
     private func scrollToTop() {
         for _ in 0..<8 { app.swipeDown(velocity: .fast) }
     }
@@ -148,8 +164,14 @@ final class QBUITests: XCTestCase {
         let shareShown = shareClose.waitForExistence(timeout: 6) || app.otherElements["ActivityListView"].waitForExistence(timeout: 2)
         XCTAssertTrue(shareShown, "share sheet")
         shot("share-sheet")
-        if shareClose.exists { shareClose.tap() } else { app.swipeDown(velocity: .fast) }
+        if shareClose.exists {
+            shareClose.tap()
+        } else if app.otherElements["ActivityListView"].exists || !el("details.box").isHittable {
+            // Tap above the share sheet (only when it is still up, so the tap never reaches the card).
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
+        }
         _ = gone("ActivityListView", 3)
+        XCTAssertTrue(el("details").exists, "details card stays open after the share sheet closes")
         if el("details.trailer").waitForExistence(timeout: 5) {
             el("details.trailer").tap()
             if el("trailer.screen").waitForExistence(timeout: 5) {
@@ -192,13 +214,13 @@ final class QBUITests: XCTestCase {
         // Pills switch Home in place.
         scrollToTop()
         for p in ["movies", "series", "arabic", "anime", "korean", "kids"] {
-            tap("pill.\(p)")
+            tapPill(p)
             sleep(2)
             shot("pill-\(p)")
         }
 
         // Series: seasons and episodes.
-        tap("pill.series")
+        tapPill("series")
         sleep(2)
         scrollTo("card.s-top10.0").tap()
         wait("details", 10)
@@ -215,11 +237,11 @@ final class QBUITests: XCTestCase {
         scrollToTop()
         dismissSheet()
         _ = gone("details")
-        tap("pill.all")
+        tapPill("all")
         sleep(1)
 
         // Genres once at the top: each name once.
-        tap("pill.categories")
+        tapPill("categories")
         wait("genres.panel")
         wait("genre.panel.0", 10)
         sleep(1)

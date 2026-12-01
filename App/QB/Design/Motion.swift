@@ -226,7 +226,9 @@ struct Shimmer: ViewModifier {
             .onAppear {
                 guard !Motion.reduceMotion else { return }
                 phase = 0
-                withAnimation(.linear(duration: 1.25).repeatForever(autoreverses: false)) { phase = 1 }
+                // Two soft sweeps, then the skeleton rests: a sheen that never stops keeps the main thread
+                // redrawing every frame (on slower devices it starved the page loading behind it).
+                withAnimation(.linear(duration: 1.25).repeatCount(2, autoreverses: false)) { phase = 1 }
             }
     }
 }
