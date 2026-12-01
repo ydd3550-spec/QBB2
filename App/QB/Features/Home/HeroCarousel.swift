@@ -20,9 +20,13 @@ struct HeroCarousel: View {
     @State private var width: CGFloat = 0
     @State private var fill: CGFloat = 0
     @State private var trailerKey: String?
+    /// He just touched the hero (My Box): the slide holds still for a while so it never changes under his finger.
+    @State private var held = false
+    @State private var holdCount = 0
 
     static let aspect: CGFloat = 1.42   // height / width
     private static let slideSeconds: Double = 7
+    private static let holdSeconds: Double = 20
 
     private var index: Int { min(model.heroIndex, max(0, model.hero.count - 1)) }
     /// May keep playing (on screen, app active, allowed).
@@ -84,11 +88,13 @@ struct HeroCarousel: View {
             }
             .frame(width: w, height: h)
             .contentShape(Rectangle())
-            .gesture(swipe)
+            // Simultaneous, so a vertical drag that starts on the hero still scrolls Home (a plain .gesture here
+            // swallowed the scroll on iOS 18+, leaving the rows below out of reach).
+            .simultaneousGesture(swipe)
         }
         .aspectRatio(1 / Self.aspect, contentMode: .fit)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-        .task(id: "\(index)-\(active)-\(onScreen)-\(phase == .active)-\(model.hero.count)-\(trailerRunning)") { await rotate() }
+        .task(id: "\(index)-\(active)-\(onScreen)-\(phase == .active)-\(model.hero.count)-\(trailerRunning)-\(held)-\(holdCount)") { await rotate() }
         .task(id: "\(index)-\(canPlay)-\(model.heroTrailers.count)") {
             if trailerKey == nil { await mountTrailer() }
         }
@@ -171,7 +177,10 @@ struct HeroCarousel: View {
                 .buttonStyle(SweepPressStyle(color: Color(white: 0.45)))
                 .accessibilityIdentifier("hero.play")
 
-                BoxButton(saved: library.contains(item)) { app.toggleLibrary(item) }
+                BoxButton(saved: library.contains(item)) {
+                    app.toggleLibrary(item)
+                    hold()
+                }
                     .accessibilityIdentifier("hero.box")
             }
 
@@ -249,6 +258,7 @@ struct HeroCarousel: View {
 
     private func jump(to i: Int) {
         trailerKey = nil
+        held = false
         withAnimation(Motion.hero) { model.heroIndex = i }
     }
 
@@ -258,8 +268,21 @@ struct HeroCarousel: View {
         jump(to: (index + delta + n) % n)
     }
 
+    /// Keeps the current slide (progress paused) after he acts on it; rotation resumes by itself after holdSeconds.
+    private func hold() {
+        held = true
+        holdCount += 1   // each touch restarts the hold
+    }
+
     private func rotate() async {
         fill = 0
+        if held {
+            // Paused: no progress animation, no slide change, until the hold ends or he swipes.
+            try? await Task.sleep(nanoseconds: UInt64(Self.holdSeconds * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            held = false
+            return
+        }
         guard active, onScreen, phase == .active, model.hero.count > 1, !trailerRunning else { return }
         prefetchNext()
         withAnimation(.linear(duration: Self.slideSeconds)) { fill = 1 }

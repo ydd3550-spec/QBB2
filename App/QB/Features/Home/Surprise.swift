@@ -1,7 +1,7 @@
 import SwiftUI
 import QBKit
 
-/// فاجئني: a slot-machine reel of posters that spins fast, slows down with ticks, and lands on one pick.
+/// اقتراحات لك (Picks for you): a slot-machine reel of posters that spins fast, slows down with ticks, and lands on one pick.
 /// Then the pick shows full-bleed with شاهد / مرة ثانية. Reduce Motion: a plain cross-fade to the pick.
 struct SurpriseOverlay: View {
     let request: SurpriseRequest
@@ -18,24 +18,22 @@ struct SurpriseOverlay: View {
     private var cardH: CGFloat { (cardW * 1.5).rounded() }
 
     var body: some View {
-        ZStack {
-            Rectangle().fill(.ultraThinMaterial).ignoresSafeArea()
-            Color.black.opacity(0.62).ignoresSafeArea()
-            if landed, let pick {
-                RemoteImage(path: pick.backdropPath ?? pick.posterPath, kind: pick.backdropPath == nil ? .poster : .backdrop,
-                            width: 400, height: 800, quality: .row)
-                    .ignoresSafeArea()
-                    .opacity(0.35)
-                    .transition(.opacity)
-                LinearGradient(colors: [.black.opacity(0.3), .black], startPoint: .top, endPoint: .bottom).ignoresSafeArea()
-            }
-            VStack(spacing: 24) {
-                HStack {
-                    Spacer()
-                    CircleButton(icon: "xmark", size: 36) { close() }
-                        .accessibilityIdentifier("surprise.close")
-                        .accessibilityLabel(L("إغلاق"))
+        VStack(spacing: 24) {
+                // Title, with the close button at the trailing edge, always inside the screen.
+                ZStack {
+                    Text(L("اقتراحات لك"))
+                        .font(Typo.rowTitle())
+                        .foregroundStyle(.white)
+                        .accessibilityAddTraits(.isHeader)
+                        .accessibilityIdentifier("surprise.heading")
+                    HStack {
+                        Spacer(minLength: 0)
+                        CircleButton(icon: "xmark", size: 36) { close() }
+                            .accessibilityIdentifier("surprise.close")
+                            .accessibilityLabel(L("إغلاق"))
+                    }
                 }
+                .frame(maxWidth: .infinity)
                 .padding(.horizontal, 12)
                 Spacer(minLength: 0)
                 slot
@@ -70,7 +68,28 @@ struct SurpriseOverlay: View {
                 Spacer(minLength: 0)
             }
             .padding(.vertical, 16)
-        }
+            // The screen decides the size; the backdrop below never widens the layout (a fill image used to push
+            // the close button off screen).
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background {
+                ZStack {
+                    Rectangle().fill(.ultraThinMaterial)
+                    Color.black.opacity(0.62)
+                    if landed, let pick {
+                        Color.clear
+                            .overlay {
+                                RemoteImage(path: pick.backdropPath ?? pick.posterPath, kind: pick.backdropPath == nil ? .poster : .backdrop,
+                                            width: 400, height: 800, quality: .row)
+                            }
+                            .clipped()
+                            .opacity(0.35)
+                            .transition(.opacity)
+                        LinearGradient(colors: [.black.opacity(0.3), .black], startPoint: .top, endPoint: .bottom)
+                    }
+                }
+                .ignoresSafeArea()
+                .accessibilityHidden(true)
+            }
         .animation(Motion.snappy, value: landed)
         .onAppear { spin() }
         .onDisappear { spinTask?.cancel() }

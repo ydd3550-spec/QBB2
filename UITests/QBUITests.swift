@@ -56,15 +56,29 @@ final class QBUITests: XCTestCase {
         if e.exists { e.tap() }
     }
 
-    /// Scrolls the main scroll view until the element is on screen.
+    /// True when the whole element sits inside the window and above the tab bar, so a tap at its centre lands on it
+    /// (isHittable alone said yes for cards half hidden behind the tab bar).
+    private func fullyVisible(_ e: XCUIElement) -> Bool {
+        guard e.exists, e.isHittable else { return false }
+        let f = e.frame
+        let win = app.windows.firstMatch.frame
+        var bottom = win.maxY
+        let bar = el("tab.home")
+        if bar.exists, bar.isHittable { bottom = min(bottom, bar.frame.minY - 8) }
+        return f.minY >= win.minY + 40 && f.maxY <= bottom
+    }
+
+    /// Scrolls the main scroll view until the element is fully on screen, then lets the scroll settle.
     @discardableResult
     private func scrollTo(_ id: String, maxSwipes: Int = 12) -> XCUIElement {
         let e = el(id)
+        _ = e.waitForExistence(timeout: 3)
         var n = 0
-        while (!e.exists || !e.isHittable) && n < maxSwipes {
+        while !fullyVisible(e) && n < maxSwipes {
             app.swipeUp(velocity: .slow)
             n += 1
         }
+        if n > 0 { usleep(600_000) }
         XCTAssertTrue(e.exists, "could not scroll to \(id)")
         return e
     }
@@ -221,8 +235,10 @@ final class QBUITests: XCTestCase {
         mood.tap()
         wait("row.mood-laugh-movie", 10)
         shot("mood-row")
+        XCTAssertTrue(el("surprise.button").label.contains("اقتراحات لك"), "button renamed")
         tap("surprise.button")
         wait("surprise.overlay")
+        XCTAssertEqual(wait("surprise.heading").label, "اقتراحات لك")
         wait("surprise.watch", 8)
         shot("surprise-landed")
         tap("surprise.again")
@@ -322,6 +338,10 @@ final class QBUITests: XCTestCase {
         wait("details", 10)
         shot("details")
         dismissSheet()
+        _ = gone("details")
+        scrollToTop()
+        let picks = scrollTo("surprise.button")
+        XCTAssertTrue(picks.label.contains("Picks for you"), "English button label")
         tap("tab.search")
         let f = wait("search.field")
         f.tap()

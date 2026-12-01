@@ -79,8 +79,13 @@ jobs:
           if [ -d build/Test.xcresult ]; then
             xcrun xcresulttool export attachments --path build/Test.xcresult --output-path build/screens || true
             python3 - <<'PY'
-          import json, os, shutil
+          import json, os, re, shutil
           d = "build/screens"
+          def safe(n):
+              # upload-artifact refuses " : < > | * ? \r \n; keep plain ASCII names only.
+              n = re.sub(r'_0_[0-9A-F-]{36}', '', n)
+              n = re.sub(r'[^A-Za-z0-9._ -]+', '_', n).strip(' ._')
+              return n or "file"
           m = os.path.join(d, "manifest.json")
           if os.path.exists(m):
               for t in json.load(open(m)):
@@ -88,10 +93,18 @@ jobs:
                       src = os.path.join(d, a.get("exportedFileName", ""))
                       name = a.get("suggestedHumanReadableName") or os.path.basename(src)
                       if os.path.exists(src):
-                          base = name.replace("/", "-")
+                          base = safe(name.replace("/", "-"))
                           if not os.path.splitext(base)[1]:
                               base += os.path.splitext(src)[1]
-                          shutil.move(src, os.path.join(d, base))
+                          stem, ext = os.path.splitext(base)
+                          dst, k = os.path.join(d, base), 1
+                          while os.path.exists(dst):
+                              k += 1
+                              dst = os.path.join(d, f"{stem}-{k}{ext}")
+                          shutil.move(src, dst)
+          for f in os.listdir(d):
+              if safe(f) != f and os.path.isfile(os.path.join(d, f)):
+                  os.rename(os.path.join(d, f), os.path.join(d, safe(f)))
           print(sorted(os.listdir(d)))
           PY
           fi

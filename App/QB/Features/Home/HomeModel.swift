@@ -222,7 +222,7 @@ final class HomeModel: ObservableObject {
         }
     }
 
-    /// Everything loaded on this feed, for فاجئني (optionally only one mood).
+    /// Everything loaded on this feed, for اقتراحات لك (optionally only one mood).
     func surprisePool(mood: Mood?) -> [MediaItem] {
         var seenIDs = Set<String>()
         var all: [MediaItem] = []

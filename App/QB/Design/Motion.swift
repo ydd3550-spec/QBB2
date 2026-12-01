@@ -111,6 +111,8 @@ struct CardPressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         let reduce = Motion.reduceMotion
         return configuration.label
+            // The whole card frame takes the tap (also the gaps around a Top 10 number), never only drawn pixels.
+            .contentShape(Rectangle())
             .scaleEffect(configuration.isPressed && !reduce ? Motion.Scale.card : 1)
             .brightness(configuration.isPressed ? -0.08 : 0)
             .animation(configuration.isPressed ? Motion.smoothOut(Motion.Duration.micro) : Motion.snappy, value: configuration.isPressed)

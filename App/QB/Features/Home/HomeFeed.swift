@@ -185,7 +185,7 @@ enum HomeFeed: String, CaseIterable, Identifiable {
     }
 }
 
-/// Mood chips on Home (one tap shows a row for that mood; فاجئني follows the chosen mood).
+/// Mood chips on Home (one tap shows a row for that mood; اقتراحات لك follows the chosen mood).
 enum Mood: String, CaseIterable, Identifiable {
     case laugh, horror, action, family, thriller, fantasy
     var id: String { rawValue }

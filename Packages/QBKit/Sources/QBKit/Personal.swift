@@ -66,7 +66,7 @@ public enum DayPeriod: String, Sendable {
     }
 }
 
-/// Picks the next pick for "فاجئني" without repeating the last few picks.
+/// Picks the next pick for "اقتراحات لك" (Picks for you) without repeating the last few picks.
 public enum Surprise {
     public static func pick(from pool: [MediaItem], avoiding recent: [String], random: Double) -> MediaItem? {
         let usable = pool.filter { $0.posterPath != nil }

@@ -1,7 +1,7 @@
 import SwiftUI
 import QBKit
 
-/// Home: header with pills, full-bleed hero, greeting + moods + فاجئني, then rows in his order.
+/// Home: header with pills, full-bleed hero, greeting + moods + اقتراحات لك (Picks for you), then rows in his order.
 /// The header hides while scrolling down and returns at the top. Pull down to refresh: the Q draws itself.
 struct HomeView: View {
     @EnvironmentObject private var app: AppState
@@ -312,7 +312,7 @@ private struct FeedPage: View {
                 } label: {
                     HStack(spacing: 8) {
                         Image(systemName: "dice.fill").font(.system(size: 14, weight: .bold))
-                        Text(L("فاجئني")).font(.system(size: 14, weight: .bold))
+                        Text(L("اقتراحات لك")).font(.system(size: 14, weight: .bold))
                     }
                     .foregroundStyle(.black)
                     .padding(.horizontal, 16)
