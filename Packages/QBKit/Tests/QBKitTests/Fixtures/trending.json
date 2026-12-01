@@ -1,0 +1,8 @@
+{"page":1,"total_pages":500,"results":[
+{"id":101,"media_type":"movie","title":"فيلم أول","original_title":"First Movie","overview":"قصة","poster_path":"/p1.jpg","backdrop_path":"/b1.jpg","release_date":"2024-05-01","vote_average":7.84,"vote_count":120,"genre_ids":[28,12],"original_language":"en"},
+{"id":202,"media_type":"tv","name":"مسلسل","original_name":"Show","overview":"","poster_path":"/p2.jpg","backdrop_path":null,"first_air_date":"2023-01-10","vote_average":8.1,"vote_count":3,"genre_ids":[18],"original_language":"ar"},
+{"id":303,"media_type":"person","name":"Someone"},
+{"id":101,"media_type":"movie","title":"فيلم أول مكرر"},
+{"id":404,"title":"","media_type":"movie"},
+{"media_type":"movie","title":"No id"}
+]}

@@ -1,0 +1,11 @@
+*.xcodeproj/
+*.xcworkspace/
+Pods/
+Podfile.lock
+.build/
+build/
+Payload/
+*.ipa
+.DS_Store
+App/QB/Resources/ar.lproj/
+App/QB/Resources/en.lproj/

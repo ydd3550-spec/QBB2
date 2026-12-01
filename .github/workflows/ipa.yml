@@ -1,0 +1,75 @@
+name: QBB2 unsigned IPA
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ipa:
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select newest Xcode
+        run: |
+          X=$(ls -d /Applications/Xcode*.app | grep -v -i beta | sort -V | tail -1)
+          sudo xcode-select -s "$X"
+          xcodebuild -version
+
+      - name: QBKit unit tests (TMDB decoding, cache, Arabic story fallback)
+        run: swift test --package-path Packages/QBKit
+
+      - name: Strings (every Arabic text has English)
+        run: python3 scripts/gen-strings.py
+
+      - name: Generate project + pods
+        run: |
+          brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+          xcodegen generate
+          for i in 1 2 3; do pod install --repo-update && break; echo "pod install failed, retry $i"; sleep 20; done
+          test -d Pods/MobileVLCKit
+
+      - name: Build unsigned app
+        run: |
+          set -o pipefail
+          mkdir -p build
+          xcodebuild -workspace QB.xcworkspace -scheme QB -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build/DerivedData CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= DEVELOPMENT_TEAM= build 2>&1 | tee build/xcodebuild.log | grep -E "error:|BUILD (SUCCEEDED|FAILED)" || true
+          grep -q "BUILD SUCCEEDED" build/xcodebuild.log || { echo "---- errors ----"; grep -E "error:" build/xcodebuild.log | sort -u | head -200; exit 1; }
+
+      - name: Package IPA
+        env:
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+        run: |
+          set -euo pipefail
+          APP=$(find build/DerivedData/Build/Products/Release-iphoneos -maxdepth 1 -name "QB.app" | head -1)
+          test -n "$APP"
+          rm -rf Payload build/ipa
+          mkdir -p Payload build/ipa
+          cp -R "$APP" Payload/
+          # TMDB key: injected into the built Info.plist only (never echoed, never in build settings or logs)
+          if [ -n "${TMDB_API_KEY:-}" ]; then
+            /usr/libexec/PlistBuddy -c "Set :QB_TMDB_KEY $TMDB_API_KEY" Payload/QB.app/Info.plist >/dev/null 2>&1 \
+              || /usr/libexec/PlistBuddy -c "Add :QB_TMDB_KEY string $TMDB_API_KEY" Payload/QB.app/Info.plist >/dev/null
+            echo "TMDB key: injected"
+          else
+            echo "TMDB key: not set"
+          fi
+          printf "run %s\ncommit %s\nbranch %s\n" "$GITHUB_RUN_NUMBER" "$GITHUB_SHA" "$GITHUB_REF_NAME" > BUILD.txt
+          cp BUILD.txt Payload/QB.app/BUILD.txt
+          cp BUILD.txt build/ipa/BUILD.txt
+          zip -qry build/ipa/QB.ipa Payload BUILD.txt
+          ls -la build/ipa
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qb-build
+          path: |
+            build/ipa/QB.ipa
+            build/ipa/BUILD.txt
+            build/xcodebuild.log
+          if-no-files-found: ignore
+          retention-days: 2

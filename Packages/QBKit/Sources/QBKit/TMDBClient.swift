@@ -1,0 +1,367 @@
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
+public enum TMDBError: Error, Equatable, Sendable {
+    case missingKey
+    case http(Int)
+    case decoding
+    case offline
+}
+
+/// One TMDB request: a path plus query (never the API key).
+public struct Endpoint: Hashable, Sendable {
+    public let path: String
+    public let query: [String: String]
+    public init(_ path: String, _ query: [String: String] = [:]) {
+        self.path = path.hasPrefix("/") ? String(path.dropFirst()) : path
+        self.query = query
+    }
+}
+
+/// TMDB client with cache-first reads.
+/// - `cachedX` reads only the cache (any age) and returns at once: used to paint the screen instantly.
+/// - `x(…, maxAge:)` returns the cached copy when it is younger than `maxAge`, otherwise asks the network;
+///   if the network fails, an older cached copy is returned instead of an error.
+public final class TMDBClient: @unchecked Sendable {
+    public typealias Fetch = @Sendable (URLRequest) async throws -> (Data, Int)
+
+    public let language: String   // "ar-SA"
+    public let region: String     // "SA"
+    private let apiKey: String
+    private let cache: ResponseCache
+    private let fetch: Fetch
+    private let now: @Sendable () -> Date
+    private var inflight: [String: Task<Data, Error>] = [:]
+    private let lock = NSLock()
+
+    public init(apiKey: String, language: String = "ar-SA", region: String = "SA", cache: ResponseCache,
+                fetch: Fetch? = nil, now: @escaping @Sendable () -> Date = { Date() }) {
+        self.apiKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.language = language
+        self.region = region.uppercased()
+        self.cache = cache
+        self.now = now
+        self.fetch = fetch ?? TMDBClient.urlSessionFetch
+    }
+
+    public var hasKey: Bool { !apiKey.isEmpty }
+    /// "ar" from "ar-SA"
+    public var languageCode: String { String(language.prefix(2)).lowercased() }
+
+    // MARK: URLs
+
+    /// Cache key: path + sorted query including the language, never the API key.
+    public func cacheKey(_ e: Endpoint) -> String {
+        var q = e.query
+        if q["language"] == nil { q["language"] = language }
+        let items = q.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: "&")
+        return e.path + "?" + items
+    }
+
+    public func url(_ e: Endpoint) -> URL? {
+        var parts = URLComponents(string: "https://api.themoviedb.org/3/" + e.path)
+        var q = e.query
+        if q["language"] == nil { q["language"] = language }
+        q["api_key"] = apiKey
+        parts?.queryItems = q.sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) }
+        return parts?.url
+    }
+
+    // MARK: raw data
+
+    public func cachedData(_ e: Endpoint) -> ResponseCache.Entry? {
+        cache.entry(for: cacheKey(e))
+    }
+
+    public func data(_ e: Endpoint, maxAge: TimeInterval) async throws -> Data {
+        let key = cacheKey(e)
+        let cached = cache.entry(for: key)
+        if let cached, now().timeIntervalSince(cached.date) < maxAge { return cached.data }
+        do {
+            return try await network(e, key: key)
+        } catch {
+            if let cached { return cached.data }
+            throw error
+        }
+    }
+
+    private func network(_ e: Endpoint, key: String) async throws -> Data {
+        guard hasKey else { throw TMDBError.missingKey }
+        guard let url = url(e) else { throw TMDBError.http(0) }
+        let fetch = self.fetch, cache = self.cache, now = self.now
+        let task = sharedTask(for: key) {
+            Task {
+                var request = URLRequest(url: url, timeoutInterval: 15)
+                request.setValue("application/json", forHTTPHeaderField: "Accept")
+                let (data, status) = try await fetch(request)
+                guard (200..<300).contains(status) else { throw TMDBError.http(status) }
+                cache.store(data, for: key, date: now())
+                return data
+            }
+        }
+        defer { finish(key) }
+        return try await task.value
+    }
+
+    /// One running request per cache key: callers asking for the same thing share it.
+    private func sharedTask(for key: String, make: () -> Task<Data, Error>) -> Task<Data, Error> {
+        lock.lock(); defer { lock.unlock() }
+        if let running = inflight[key] { return running }
+        let t = make()
+        inflight[key] = t
+        return t
+    }
+
+    private func finish(_ key: String) {
+        lock.lock(); defer { lock.unlock() }
+        inflight[key] = nil
+    }
+
+    static let urlSessionFetch: Fetch = { request in
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
+        } catch {
+            throw TMDBError.offline
+        }
+    }
+
+    // MARK: decoding helpers
+
+    static func decode<T: Decodable>(_ type: T.Type, _ data: Data) throws -> T {
+        do { return try JSONDecoder().decode(T.self, from: data) } catch { throw TMDBError.decoding }
+    }
+
+    public static func items(from data: Data, kind: MediaKind?) throws -> [MediaItem] {
+        let page = try decode(RawPage.self, data)
+        var seen = Set<String>()
+        return (page.results ?? []).compactMap { $0.item(fallbackKind: kind) }.filter { seen.insert($0.id).inserted }
+    }
+
+    public static func totalPages(from data: Data) -> Int {
+        (try? JSONDecoder().decode(RawPage.self, from: data))?.total_pages ?? 1
+    }
+
+    // MARK: lists
+
+    public func cachedItems(_ e: Endpoint, kind: MediaKind?) -> [MediaItem]? {
+        guard let entry = cachedData(e) else { return nil }
+        return try? Self.items(from: entry.data, kind: kind)
+    }
+
+    public func items(_ e: Endpoint, kind: MediaKind?, maxAge: TimeInterval) async throws -> [MediaItem] {
+        try Self.items(from: try await data(e, maxAge: maxAge), kind: kind)
+    }
+
+    /// Items plus the page count, for paged grids.
+    public func page(_ e: Endpoint, kind: MediaKind?, maxAge: TimeInterval) async throws -> (items: [MediaItem], totalPages: Int) {
+        let d = try await data(e, maxAge: maxAge)
+        return (try Self.items(from: d, kind: kind), Self.totalPages(from: d))
+    }
+
+    // MARK: details
+
+    public func detailsEndpoint(_ kind: MediaKind, _ id: Int) -> Endpoint {
+        Endpoint("\(kind.rawValue)/\(id)", [
+            "append_to_response": "credits,recommendations,similar,videos,images,translations",
+            "include_image_language": "\(languageCode),en,null",
+            "include_video_language": "\(languageCode),en,null"
+        ])
+    }
+
+    public func cachedDetails(_ kind: MediaKind, _ id: Int) -> MediaDetails? {
+        guard let entry = cachedData(detailsEndpoint(kind, id)) else { return nil }
+        return try? details(from: entry.data, kind: kind)
+    }
+
+    public func details(_ kind: MediaKind, _ id: Int, maxAge: TimeInterval) async throws -> MediaDetails {
+        try details(from: try await data(detailsEndpoint(kind, id), maxAge: maxAge), kind: kind)
+    }
+
+    public func details(from data: Data, kind: MediaKind) throws -> MediaDetails {
+        let r = try Self.decode(RawDetails.self, data)
+        guard let id = r.id else { throw TMDBError.decoding }
+        let lang = languageCode
+        let regionCode = String(language.split(separator: "-").last ?? "").uppercased()
+        let variants: [TextVariant] = (r.translations?.translations ?? []).compactMap { t in
+            guard let l = t.iso_639_1 else { return nil }
+            return TextVariant(language: l, region: t.iso_3166_1 ?? "",
+                               title: (kind == .movie ? t.data?.title : t.data?.name) ?? "",
+                               overview: t.data?.overview ?? "")
+        }
+        let primaryTitle = (kind == .movie ? r.title : r.name) ?? ""
+        let title = TextPicker.title(primary: primaryTitle, primaryLanguage: lang, variants: variants, language: lang,
+                                     region: regionCode, originalLanguage: r.original_language)
+        let story = TextPicker.overview(primary: r.overview ?? "", primaryLanguage: lang, variants: variants,
+                                        language: lang, region: regionCode, originalLanguage: r.original_language)
+        let item = MediaItem(tmdbID: id, kind: kind, title: title.text.isEmpty ? primaryTitle : title.text,
+                             originalTitle: (kind == .movie ? r.original_title : r.original_name) ?? primaryTitle,
+                             overview: story.text, posterPath: r.poster_path.nonEmpty, backdropPath: r.backdrop_path.nonEmpty,
+                             date: (kind == .movie ? r.release_date : r.first_air_date).nonEmpty,
+                             rating: r.vote_average ?? 0, voteCount: r.vote_count ?? 0,
+                             genreIDs: (r.genres ?? []).compactMap(\.id), originalLanguage: r.original_language)
+        let cast: [CastMember] = (r.credits?.cast ?? []).prefix(20).compactMap { p in
+            guard let pid = p.id, let name = p.name.nonEmpty else { return nil }
+            return CastMember(id: pid, name: name, role: p.character ?? "", profilePath: p.profile_path.nonEmpty)
+        }
+        let directors: [String] = kind == .tv
+            ? (r.created_by ?? []).compactMap { $0.name.nonEmpty }
+            : (r.credits?.crew ?? []).filter { $0.job == "Director" }.compactMap { $0.name.nonEmpty }
+        var similar = (r.recommendations?.results ?? []).compactMap { $0.item(fallbackKind: kind) }
+        if similar.count < 6 { similar += (r.similar?.results ?? []).compactMap { $0.item(fallbackKind: kind) } }
+        var seen = Set<String>()
+        similar = similar.filter { $0.tmdbID != id && seen.insert($0.id).inserted }
+        let seasons: [SeasonSummary] = (r.seasons ?? []).compactMap { s in
+            guard let n = s.season_number, (s.episode_count ?? 0) > 0 else { return nil }
+            return SeasonSummary(number: n, name: s.name ?? "", episodeCount: s.episode_count ?? 0,
+                                 posterPath: s.poster_path.nonEmpty, airDate: s.air_date.nonEmpty)
+        }.sorted { a, b in (a.number == 0 ? Int.max : a.number) < (b.number == 0 ? Int.max : b.number) }
+        return MediaDetails(item: item, overview: story.text, overviewLanguage: story.language,
+                            tagline: (r.tagline ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
+                            genres: (r.genres ?? []).compactMap { $0.name.nonEmpty },
+                            runtime: r.runtime ?? r.episode_run_time?.first,
+                            seasonCount: r.number_of_seasons, episodeCount: r.number_of_episodes,
+                            seasons: seasons, cast: cast, directors: Array(directors.prefix(3)),
+                            similar: Array(similar.prefix(18)), trailerKey: Self.trailerKey(r.videos?.results ?? [], language: lang),
+                            logoPath: Self.logoPath(r.images?.logos ?? [], language: lang), status: r.status)
+    }
+
+    static func trailerKey(_ videos: [RawVideo], language: String) -> String? {
+        let yt = videos.filter { $0.site == "YouTube" && $0.key.nonEmpty != nil }
+        func score(_ v: RawVideo) -> Int {
+            var s = 0
+            if v.type == "Trailer" { s += 4 } else if v.type == "Teaser" { s += 2 }
+            if v.official == true { s += 1 }
+            if v.iso_639_1 == language { s += 3 }
+            return s
+        }
+        return yt.max { score($0) < score($1) }?.key
+    }
+
+    /// Logo art: app language first, then English, then any language-free logo.
+    static func logoPath(_ logos: [RawImage], language: String) -> String? {
+        for lang in [language, "en", nil] as [String?] {
+            let match = logos.filter { $0.iso_639_1 == lang && $0.file_path.nonEmpty != nil }
+            if let best = match.max(by: { ($0.vote_average ?? 0) < ($1.vote_average ?? 0) }) { return best.file_path }
+        }
+        return nil
+    }
+
+    // MARK: hero art
+
+    public func artEndpoint(_ kind: MediaKind, _ id: Int) -> Endpoint {
+        Endpoint("\(kind.rawValue)/\(id)/images", ["include_image_language": "\(languageCode),en,null"])
+    }
+
+    public func cachedArt(_ kind: MediaKind, _ id: Int) -> HeroArt? {
+        guard let entry = cachedData(artEndpoint(kind, id)) else { return nil }
+        return Self.art(from: entry.data, language: languageCode)
+    }
+
+    public func art(_ kind: MediaKind, _ id: Int) async -> HeroArt? {
+        guard let d = try? await data(artEndpoint(kind, id), maxAge: 7 * 86_400) else { return nil }
+        return Self.art(from: d, language: languageCode)
+    }
+
+    static func art(from data: Data, language: String) -> HeroArt? {
+        guard let r = try? JSONDecoder().decode(RawImages.self, from: data) else { return nil }
+        let textless = (r.posters ?? []).filter { $0.iso_639_1 == nil && $0.file_path.nonEmpty != nil }
+            .max { ($0.vote_average ?? 0) < ($1.vote_average ?? 0) }?.file_path
+        return HeroArt(logoPath: logoPath(r.logos ?? [], language: language), textlessPosterPath: textless)
+    }
+
+    // MARK: seasons
+
+    public func seasonEndpoint(_ id: Int, _ season: Int, language: String? = nil) -> Endpoint {
+        var q: [String: String] = [:]
+        if let language { q["language"] = language }
+        return Endpoint("tv/\(id)/season/\(season)", q)
+    }
+
+    public static func episodes(from data: Data, season: Int) throws -> [Episode] {
+        let r = try decode(RawSeason.self, data)
+        return (r.episodes ?? []).compactMap { e in
+            guard let n = e.episode_number else { return nil }
+            return Episode(id: e.id ?? (season * 10_000 + n), season: e.season_number ?? season, number: n,
+                           name: (e.name ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
+                           overview: (e.overview ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
+                           stillPath: e.still_path.nonEmpty, runtime: e.runtime, airDate: e.air_date.nonEmpty)
+        }
+    }
+
+    public func cachedEpisodes(_ id: Int, _ season: Int) -> [Episode]? {
+        guard let main = cachedData(seasonEndpoint(id, season)), var eps = try? Self.episodes(from: main.data, season: season) else { return nil }
+        if let en = cachedData(seasonEndpoint(id, season, language: "en-US")), let fill = try? Self.episodes(from: en.data, season: season) {
+            eps = Self.fillMissing(eps, from: fill)
+        }
+        return eps
+    }
+
+    /// Episodes in the app language; empty stories (common for Arabic) are filled from English.
+    public func episodes(_ id: Int, _ season: Int, maxAge: TimeInterval) async throws -> [Episode] {
+        var eps = try Self.episodes(from: try await data(seasonEndpoint(id, season), maxAge: maxAge), season: season)
+        if languageCode != "en", eps.contains(where: { $0.overview.isEmpty }),
+           let d = try? await data(seasonEndpoint(id, season, language: "en-US"), maxAge: maxAge),
+           let fill = try? Self.episodes(from: d, season: season) {
+            eps = Self.fillMissing(eps, from: fill)
+        }
+        return eps
+    }
+
+    static func fillMissing(_ eps: [Episode], from other: [Episode]) -> [Episode] {
+        let byNumber = Dictionary(other.map { ($0.number, $0) }, uniquingKeysWith: { a, _ in a })
+        return eps.map { e in
+            guard let o = byNumber[e.number] else { return e }
+            return Episode(id: e.id, season: e.season, number: e.number,
+                           name: e.name.isEmpty ? o.name : e.name,
+                           overview: e.overview.isEmpty ? o.overview : e.overview,
+                           stillPath: e.stillPath ?? o.stillPath, runtime: e.runtime ?? o.runtime, airDate: e.airDate ?? o.airDate)
+        }
+    }
+
+    // MARK: genres and platforms
+
+    public func genresEndpoint(_ kind: MediaKind) -> Endpoint { Endpoint("genre/\(kind.rawValue)/list") }
+
+    public static func genres(from data: Data) -> [Genre] {
+        ((try? JSONDecoder().decode(RawGenreList.self, from: data))?.genres ?? []).compactMap { g in
+            guard let id = g.id, let n = g.name.nonEmpty else { return nil }
+            return Genre(id: id, name: n)
+        }
+    }
+
+    public func cachedGenres(_ kind: MediaKind) -> [Genre]? {
+        cachedData(genresEndpoint(kind)).map { Self.genres(from: $0.data) }
+    }
+
+    public func genres(_ kind: MediaKind) async -> [Genre] {
+        guard let d = try? await data(genresEndpoint(kind), maxAge: 7 * 86_400) else { return [] }
+        return Self.genres(from: d)
+    }
+
+    public func platformsEndpoint(_ kind: MediaKind = .movie) -> Endpoint {
+        Endpoint("watch/providers/\(kind.rawValue)", ["watch_region": region])
+    }
+
+    public static func platforms(from data: Data, region: String, limit: Int = 12) -> [Platform] {
+        let r = (try? JSONDecoder().decode(RawProviders.self, from: data))?.results ?? []
+        let list: [Platform] = r.compactMap { p in
+            guard let id = p.provider_id, let n = p.provider_name.nonEmpty, p.logo_path.nonEmpty != nil else { return nil }
+            return Platform(id: id, name: n, logoPath: p.logo_path, priority: p.display_priorities?[region] ?? p.display_priority ?? 999)
+        }
+        var seen = Set<String>()
+        return Array(list.sorted { $0.priority < $1.priority }
+            .filter { seen.insert($0.name.lowercased()).inserted }
+            .prefix(limit))
+    }
+
+    public func cachedPlatforms() -> [Platform]? {
+        cachedData(platformsEndpoint()).map { Self.platforms(from: $0.data, region: region) }
+    }
+
+    public func platforms(maxAge: TimeInterval) async throws -> [Platform] {
+        Self.platforms(from: try await data(platformsEndpoint(), maxAge: maxAge), region: region)
+    }
+}

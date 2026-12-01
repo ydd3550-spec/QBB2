@@ -1,0 +1,15 @@
+{"id":555,"name":"Original Name","original_name":"Original Name","overview":"","tagline":"","poster_path":"/pp.jpg","backdrop_path":"/bb.jpg",
+"first_air_date":"2022-03-01","vote_average":8.2,"vote_count":900,"original_language":"ko","genres":[{"id":18,"name":"دراما"}],
+"episode_run_time":[52],"number_of_seasons":2,"number_of_episodes":16,"status":"Ended",
+"seasons":[{"season_number":0,"name":"Specials","episode_count":2},{"season_number":2,"name":"الموسم 2","episode_count":8},{"season_number":1,"name":"الموسم 1","episode_count":8},{"season_number":3,"name":"Empty","episode_count":0}],
+"created_by":[{"id":1,"name":"Creator One"}],
+"credits":{"cast":[{"id":9,"name":"Actor","character":"Hero","profile_path":"/a.jpg"},{"id":10,"name":null}],"crew":[]},
+"recommendations":{"results":[{"id":556,"name":"Rec","poster_path":"/r.jpg"},{"id":555,"name":"Self"}]},
+"similar":{"results":[{"id":556,"name":"Rec dup"},{"id":557,"name":"Sim"}]},
+"videos":{"results":[{"key":"tz","site":"YouTube","type":"Teaser","official":true,"iso_639_1":"en"},{"key":"tr","site":"YouTube","type":"Trailer","official":true,"iso_639_1":"en"},{"key":"vm","site":"Vimeo","type":"Trailer"}]},
+"images":{"logos":[{"file_path":"/en.png","iso_639_1":"en","vote_average":5.0},{"file_path":"/ar.png","iso_639_1":"ar","vote_average":1.0},{"file_path":"/en2.png","iso_639_1":"en","vote_average":9.0}]},
+"translations":{"translations":[
+ {"iso_639_1":"en","iso_3166_1":"US","data":{"name":"English Name","overview":"English story."}},
+ {"iso_639_1":"ar","iso_3166_1":"AE","data":{"name":"الاسم العربي","overview":"القصة بالعربي."}},
+ {"iso_639_1":"ar","iso_3166_1":"SA","data":{"name":"","overview":""}}
+]}}
