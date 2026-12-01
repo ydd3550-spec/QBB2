@@ -12,8 +12,10 @@ struct QRingShape: Shape {
         let steps = 120
         for i in 0...steps {
             let deg = start + (end - start) * Double(i) / Double(steps)
-            let a = deg * .pi / 180
-            let pt = CGPoint(x: c.x + radius * cos(a), y: c.y + radius * sin(a))
+            let a: Double = deg * Double.pi / 180
+            let ca: Double = cos(a)
+            let sa: Double = sin(a)
+            let pt = CGPoint(x: c.x + radius * CGFloat(ca), y: c.y + radius * CGFloat(sa))
             if i == 0 { p.move(to: pt) } else { p.addLine(to: pt) }
         }
         return p

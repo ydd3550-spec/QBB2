@@ -127,7 +127,6 @@ struct HomeRow: View {
                 ForEach(Array(items.prefix(20).enumerated()), id: \.element.id) { i, item in
                     CardLink(item: item, source: source(item), identifier: "card.\(spec.id).\(i)") {
                         PosterCard(item: item, width: card)
-                            .shadow(color: .black.opacity(0.6), radius: 14, x: 0, y: 10)
                     }
                     .frame(width: card + 16)
                     .scrollTransition(axis: .horizontal) { content, phase in
@@ -238,7 +237,6 @@ struct HomeRow: View {
                                     .sheenOnce()
                                     .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
                                     .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Color.white.opacity(0.16), lineWidth: 0.5))
-                                    .shadow(color: .black.opacity(0.4), radius: 8, x: 0, y: 4)
                                 Text(p.name)
                                     .font(.system(size: 12, weight: .semibold))
                                     .foregroundStyle(Theme.text2)
@@ -470,7 +468,8 @@ enum GenreArt {
         let key = "\(kind.rawValue)-\(id)"
         if let hit = cache[key] { return hit }
         let e = Endpoint("discover/\(kind.rawValue)", Q.genre(id))
-        let items = tmdb.cachedItems(e, kind: kind) ?? ((try? await tmdb.items(e, kind: kind, maxAge: 86_400)) ?? [])
+        var items = tmdb.cachedItems(e, kind: kind) ?? []
+        if items.isEmpty, let fresh = try? await tmdb.items(e, kind: kind, maxAge: 86_400) { items = fresh }
         let path = items.first { $0.backdropPath != nil }?.backdropPath
         if let path { cache[key] = path }
         return path

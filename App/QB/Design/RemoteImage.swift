@@ -5,7 +5,7 @@ import QBKit
 enum ImageQuality {
     /// Smallest TMDB size that covers the display pixels.
     case display
-    /// In-row backdrops: at least w1280.
+    /// In-row backdrops and the hero: backdrops at w1280, posters capped at w780 (never "original" in lists).
     case row
     /// Hero and full-screen: a small copy first, then TMDB "original" (up to 3840px), decoded to `decodeScale`×screen pixels.
     case original(decodeScale: CGFloat)
@@ -48,7 +48,8 @@ struct RemoteImage: View {
             low = nil
             px = displayPx
         case .row:
-            u = TMDBImage.url(path, kind, pixelWidth: max(Screen.pixels(imgW), kind == .backdrop ? 1280 : 0))
+            let need = Screen.pixels(imgW)
+            u = TMDBImage.url(path, kind, pixelWidth: kind == .backdrop || kind == .still ? 1280 : min(need, kind == .poster ? 780 : need))
             low = nil
             px = displayPx
         case .original(let scale):

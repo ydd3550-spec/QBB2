@@ -104,7 +104,7 @@ private struct DetailsContent: View {
             ZStack {
                 Theme.placeholder
                 RemoteImage(path: item.backdropPath ?? model.item.backdropPath, kind: .backdrop, width: w, height: h,
-                            quality: .original(decodeScale: 1))
+                            quality: .row)
                     .frame(width: w, height: h)
                 if loading { Color.clear.shimmer() }
                 if let key = trailerKey {

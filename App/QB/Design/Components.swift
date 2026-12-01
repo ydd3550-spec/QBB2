@@ -160,7 +160,6 @@ struct Top10Card: View {
                 .environment(\.layoutDirection, .leftToRight)
                 .zIndex(0)
             PosterCard(item: item, width: posterWidth)
-                .shadow(color: .black.opacity(0.7), radius: 10, x: 0, y: 6)
                 .zIndex(1)
         }
         .accessibilityElement(children: .ignore)

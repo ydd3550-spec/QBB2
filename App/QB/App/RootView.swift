@@ -167,7 +167,7 @@ private struct TabRoot: View {
     }
 }
 
-// MARK: - Tab bar: dark glass bar, sliding white indicator, icons morph to filled, light haptic
+// MARK: - Tab bar: dark glass bar, solid white fill slides to the selected tab (black icon), light haptic
 
 struct QTabBar: View {
     @Binding var selection: AppTab
@@ -185,33 +185,30 @@ struct QTabBar: View {
                         withAnimation(Motion.snappy) { selection = tab }
                     }
                 } label: {
-                    VStack(spacing: 4) {
-                        ZStack {
-                            if active {
-                                Capsule()
-                                    .fill(Theme.accent)
-                                    .frame(width: 24, height: 3)
-                                    .matchedGeometryEffect(id: "indicator", in: ns)
-                            } else {
-                                Color.clear.frame(width: 24, height: 3)
-                            }
-                        }
-                        .frame(height: 3)
+                    // Selected: a solid white rounded fill slides under it, icon and label turn black.
+                    VStack(spacing: 2) {
                         Image(systemName: tab.icon)
                             .symbolVariant(active ? .fill : .none)
-                            .font(.system(size: 19, weight: .semibold))
+                            .font(.system(size: 18, weight: .semibold))
                             .contentTransition(.symbolEffect(.replace))
                             .symbolEffect(.bounce.down, options: .speed(1.6), value: active)
-                            .frame(height: 24)
-                            .padding(.top, 4)
+                            .frame(height: 22)
                         Text(tab.title)
                             .font(.system(size: 11, weight: .semibold))
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
                     }
-                    .foregroundStyle(active ? Color.white : Color.white.opacity(0.55))
+                    .foregroundStyle(active ? Color.black : Color.white.opacity(0.7))
                     .frame(maxWidth: .infinity)
-                    .frame(height: 56, alignment: .top)
+                    .frame(height: 48)
+                    .background {
+                        if active {
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .fill(Color.white)
+                                .matchedGeometryEffect(id: "indicator", in: ns)
+                        }
+                    }
+                    .padding(.vertical, 4)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(FlatPressStyle())

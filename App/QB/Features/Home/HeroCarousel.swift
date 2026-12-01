@@ -112,10 +112,10 @@ struct HeroCarousel: View {
     private func artwork(_ item: MediaItem, w: CGFloat, h: CGFloat) -> some View {
         let art = model.heroArt[item.id]
         if let poster = art?.textlessPosterPath {
-            RemoteImage(path: poster, kind: .poster, width: w, height: h, quality: .original(decodeScale: 1))
+            RemoteImage(path: poster, kind: .poster, width: w, height: h, quality: .row)
                 .frame(width: w, height: h)
         } else if art != nil || model.heroArtDone {
-            RemoteImage(path: item.backdropPath, kind: .backdrop, width: w, height: h, quality: .original(decodeScale: 1))
+            RemoteImage(path: item.backdropPath, kind: .backdrop, width: w, height: h, quality: .row)
                 .frame(width: w, height: h)
         } else {
             Theme.placeholder.frame(width: w, height: h)
@@ -287,9 +287,9 @@ struct HeroCarousel: View {
         let next = model.hero[(index + 1) % n]
         let w = width, h = w * Self.aspect
         let px = Screen.pixels(max(w, h))
-        if let poster = model.heroArt[next.id]?.textlessPosterPath, let url = TMDBImage.originalURL(poster, .poster) {
+        if let poster = model.heroArt[next.id]?.textlessPosterPath, let url = TMDBImage.url(poster, .poster, pixelWidth: min(780, Screen.pixels(w))) {
             ImagePipeline.shared.prefetch([url], pixel: px)
-        } else if let url = TMDBImage.originalURL(next.backdropPath, .backdrop) {
+        } else if let url = TMDBImage.url(next.backdropPath, .backdrop, pixelWidth: 1280) {
             ImagePipeline.shared.prefetch([url], pixel: px)
         }
     }
