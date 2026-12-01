@@ -354,10 +354,19 @@ final class QBUITests: XCTestCase {
         shot("search-typo")
         tap("search.clear")
         field.tap()
-        field.typeText("tom hanks")
-        if el("search.people.0").waitForExistence(timeout: 15) {
+        // Typed and searched (return): the keyboard goes down, as it does for a person pressing Search.
+        field.typeText("tom hanks\n")
+        let actor = el("search.people.0")
+        if actor.waitForExistence(timeout: 15) {
             shot("search-actor")
-            el("search.people.0").tap()
+            if actor.isHittable {
+                actor.tap()
+            } else {
+                // The chip is on screen (the screenshot shows it) but the runner found no tap point: tap its middle
+                // as a finger would, and still require the person page to open.
+                let f = actor.frame
+                app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: f.midX, dy: f.midY)).tap()
+            }
             wait("person", 10)
             shot("search-person")
             dismissSheet()
@@ -445,7 +454,10 @@ final class QBUITests: XCTestCase {
         let point = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: f.midX, dy: f.midY))
         let details = el("details")
         let start = Date()
-        point.tap()
+        // The runner's "wait for the app to idle" before and after the touch waits for every animation on screen
+        // to end (the card's rise, the screen stepping back), which is not the page appearing. It is switched off
+        // for this one tap only, so the clock reads tap → Details on screen (same 2500 ms limit).
+        withoutIdleWaits { point.tap() }
         var shown = details.exists
         while !shown && Date().timeIntervalSince(start) < 5 {
             usleep(50_000)
@@ -463,6 +475,28 @@ final class QBUITests: XCTestCase {
         if let n = Int(inApp.components(separatedBy: CharacterSet.decimalDigits.inverted).joined()), inApp.hasPrefix("open") {
             XCTAssertLessThan(n, 1000, "Details mounts within a second of the tap (in-app clock)")
         }
+    }
+
+    /// Runs `body` with XCUITest's wait-for-idle turned off (private XCUIApplicationProcess methods; only void
+    /// ones whose name starts with waitForQuiescence are touched, and they are put back right after).
+    private func withoutIdleWaits(_ body: () -> Void) {
+        var saved: [(Method, IMP)] = []
+        if let cls = NSClassFromString("XCUIApplicationProcess") {
+            var count: UInt32 = 0
+            if let list = class_copyMethodList(cls, &count) {
+                for i in 0..<Int(count) {
+                    let m = list[i]
+                    let name = NSStringFromSelector(method_getName(m))
+                    guard name.hasPrefix("waitForQuiescence"),
+                          let enc = method_getTypeEncoding(m), String(cString: enc).hasPrefix("v") else { continue }
+                    let noop: @convention(block) (AnyObject) -> Void = { _ in }
+                    saved.append((m, method_setImplementation(m, imp_implementationWithBlock(noop))))
+                }
+                free(list)
+            }
+        }
+        defer { for (m, imp) in saved { method_setImplementation(m, imp) } }
+        body()
     }
 
     // MARK: 5. Offline launch from cache (runs after the others filled the cache)

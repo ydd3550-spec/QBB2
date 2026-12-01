@@ -38,7 +38,11 @@ final class DetailsModel: ObservableObject {
         }
         do {
             let d = try await tmdb.details(kind, id, maxAge: Services.Age.details)
-            if d != details { withAnimation(Motion.fade) { details = d } }
+            if d != details {
+                // A fresher copy of a page already on screen is swapped in place (a fade there only kept the card
+                // animating after it landed); a page that was waiting for its data still fades it in.
+                if details == nil { withAnimation(Motion.fade) { details = d } } else { details = d }
+            }
             DetailsMemory.put(tmdb, kind, id, d)
             error = nil
             if season == nil { season = d.seasons.first?.number }

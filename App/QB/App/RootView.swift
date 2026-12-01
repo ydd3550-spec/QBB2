@@ -74,6 +74,8 @@ struct RootView: View {
                     }
                 }
                 QTabBar(selection: $app.tab) { app.reselect($0) }
+                    // The bar stays at the bottom under the keyboard instead of riding up over the results.
+                    .ignoresSafeArea(.keyboard, edges: .bottom)
             }
             // Behind a card the screen steps back; it is hidden from VoiceOver and UI queries (the card is modal).
             .scaleEffect(covered && !Motion.reduceMotion ? Self.recede : 1)

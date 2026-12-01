@@ -69,7 +69,11 @@ struct SearchView: View {
                 .submitLabel(.search)
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
-                .onSubmit { memory.remember(trimmed) }
+                .onSubmit {
+                    memory.remember(trimmed)
+                    // Search pressed: the keyboard goes down so the results and actors are free to tap.
+                    focused = false
+                }
                 .accessibilityIdentifier("search.field")
             if !query.isEmpty {
                 Button {
@@ -133,15 +137,20 @@ struct SearchView: View {
             SectionHeader(title: L("ممثلين"))
             // A few people sit in a plain row; only a row wider than the screen scrolls. (A right-to-left scroll
             // row narrower than the screen put the taps on the wrong side, so a lone actor could not be opened.)
-            ViewThatFits(in: .horizontal) {
+            // Decided by count, not ViewThatFits: ViewThatFits also lays out the scroll version it does not show,
+            // and the chips it reported to the test runner had no point that could be tapped.
+            if peopleFit {
                 peopleChips
                     .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
                 ScrollView(.horizontal) { peopleChips }
                     .scrollIndicators(.hidden)
             }
         }
-        .transition(.opacity)
     }
+
+    /// Chips are 84 wide with 16 between, plus the page margins: up to 3 fit on the smallest iPhone (320).
+    private var peopleFit: Bool { min(people.count, 10) <= 3 }
 
     private var peopleChips: some View {
         HStack(alignment: .top, spacing: 16) {
@@ -302,6 +311,11 @@ private struct PersonChip: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(FlatPressStyle())
+        // One element for VoiceOver and the test runner: the name, read as a button (the photo inside is taller
+        // than its round frame and used to stick out of the chip as its own element).
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(person.name)
+        .accessibilityAddTraits(.isButton)
     }
 }
 
