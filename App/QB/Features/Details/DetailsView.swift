@@ -36,10 +36,15 @@ private struct DetailsContent: View {
     @State private var scrolling = false
     @State private var trailerKey: String?
     @State private var trailerShakes = 0
+    /// False when the page opened with its full data in hand (prefetched): everything is drawn in the first frame
+    /// and rides up with the card, with no entrance animations running after it has landed. True when the data
+    /// comes later, so what arrives then still reveals.
+    @State private var reveals: Bool
     @Namespace private var seasonNS
 
     init(item: MediaItem, tmdb: TMDBClient) {
         _model = StateObject(wrappedValue: DetailsModel(item: item, tmdb: tmdb))
+        _reveals = State(initialValue: DetailsMemory.get(tmdb, item.kind, item.tmdbID) == nil)
     }
 
     /// Card data at once, richer data when it arrives.
@@ -87,6 +92,7 @@ private struct DetailsContent: View {
                     .animation(Motion.reveal, value: loading)
                     TabBarSpacer()
                 }
+                .environment(\.contentReveals, reveals)
             }
             .scrollIndicators(.hidden)
             .ignoresSafeArea(edges: .top)
@@ -104,9 +110,10 @@ private struct DetailsContent: View {
         .toolbarBackground(.hidden, for: .navigationBar)
         .navigationBarTitleDisplayMode(.inline)
         .task {
-            // Let the first frame go out, then add the sections further down.
+            // Let the first frame go out, then add the sections further down. They sit below the fold, so they are
+            // added as they are (a fade there was never seen, it only kept the page animating after the card landed).
             try? await Task.sleep(nanoseconds: 60_000_000)
-            withAnimation(Motion.fade) { showRest = true }
+            showRest = true
         }
         .onAppear {
             guard openMs == nil, let ms = OpenClock.sinceTap() else { return }

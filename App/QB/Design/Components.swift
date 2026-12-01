@@ -279,18 +279,22 @@ struct RatingRing: View {
     let rating: Double
     var size: CGFloat = 46
     @State private var progress: Double = 0
+    @Environment(\.contentReveals) private var reveals
 
     var body: some View {
-        ZStack {
+        // Already-there content shows the full ring and score at once (no count-up after the card lands).
+        let p = reveals ? progress : 1
+        return ZStack {
             Circle().stroke(Color(white: 0.22), lineWidth: 4)
             Circle()
-                .trim(from: 0, to: progress * min(1, rating / 10))
+                .trim(from: 0, to: p * min(1, rating / 10))
                 .stroke(Theme.accent, style: StrokeStyle(lineWidth: 4, lineCap: .round))
                 .rotationEffect(.degrees(-90))
-            CountingNumber(value: progress * rating, size: (size * 0.3).rounded())
+            CountingNumber(value: p * rating, size: (size * 0.3).rounded())
         }
         .frame(width: size, height: size)
         .onAppear {
+            guard reveals else { return }
             progress = 0
             withAnimation(Motion.reduceMotion ? .easeOut(duration: 0.2) : .timingCurve(0.16, 1, 0.3, 1, duration: 0.6)) { progress = 1 }
         }

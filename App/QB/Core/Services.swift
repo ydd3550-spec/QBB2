@@ -17,6 +17,11 @@ enum Services {
     /// UI test switch: behave as if there is no internet (proves the cached launch).
     static let offline = ProcessInfo.processInfo.environment["QB_OFFLINE"] == "1"
 
+    /// Started by the UI tests (-QBUITest). Only used to keep Home's hero on the slide he chose: a slide show that
+    /// changes every 7 s rebuilds the hero (cross-fade, logo wipe, progress bar) forever, so the screen never
+    /// settles and the test runner's screen reads and screenshots on the slow CI simulator stalled behind it.
+    static let uiTest = ProcessInfo.processInfo.arguments.contains("-QBUITest")
+
     /// Search asks TMDB in both languages and merges (Arabic names and English names both find the title).
     static let searchClients: [AppLanguage: TMDBClient] = [.arabic: tmdb(.arabic), .english: tmdb(.english)]
 

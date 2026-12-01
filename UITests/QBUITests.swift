@@ -16,7 +16,8 @@ final class QBUITests: XCTestCase {
 
     private func launch(language: String, reset: Bool = true, env: [String: String] = [:]) {
         app = XCUIApplication()
-        app.launchArguments = ["-language", language, "-AppleLanguages", "(\(language))"]
+        // -QBUITest: Home's hero stays on its slide (no 7 s slide show), so the screen settles between steps.
+        app.launchArguments = ["-language", language, "-AppleLanguages", "(\(language))", "-QBUITest"]
         if reset { app.launchArguments.append("-QBUITestReset") }
         var e = env
         if let key = ProcessInfo.processInfo.environment["QB_TMDB_KEY"], !key.isEmpty { e["QB_TMDB_KEY"] = key }
@@ -50,12 +51,20 @@ final class QBUITests: XCTestCase {
         return !e.exists
     }
 
+    /// Screenshot kept as an attachment. A screenshot that times out on the slow CI simulator is skipped (noted,
+    /// not a failure): the pictures are for review, the assertions are the test.
     private func shot(_ name: String) {
         shotIndex += 1
-        let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        a.name = String(format: "%@-%02d-%@", prefix, shotIndex, name)
-        a.lifetime = .keepAlways
-        add(a)
+        let label = String(format: "%@-%02d-%@", prefix, shotIndex, name)
+        let options = XCTExpectedFailure.Options()
+        options.isStrict = false
+        options.issueMatcher = { $0.compactDescription.localizedCaseInsensitiveContains("screenshot") }
+        XCTExpectFailure("screenshot \(label) may time out on the CI simulator", options: options) {
+            let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            a.name = label
+            a.lifetime = .keepAlways
+            add(a)
+        }
     }
 
     private func tap(_ id: String, file: StaticString = #filePath, line: UInt = #line) {

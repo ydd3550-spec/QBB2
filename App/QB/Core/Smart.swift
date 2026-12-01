@@ -74,6 +74,10 @@ final class DetailsPrefetcher {
                 return try? tmdb.details(from: data, kind: kind)
             }.value
             if let decoded { DetailsMemory.put(tmdb, kind, tid, decoded) }
+            // The header's small first copy too (a few KB): the page then opens with its picture already painted
+            // instead of fading it in after the card has landed.
+            let header = DetailsMetrics.headerPlan(DetailsMemory.get(tmdb, kind, tid)?.item.backdropPath ?? item.backdropPath, width: DetailsMetrics.pageWidth)
+            if let low = header.lowURL { ImagePipeline.shared.prefetch([low], pixel: header.lowPixel) }
             self.running -= 1
             self.pending[id] = nil
         }

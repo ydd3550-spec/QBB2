@@ -184,7 +184,10 @@ private struct GenrePanel: View {
     }
 }
 
-/// Keeps every visited feed alive and shows the selected one.
+/// Keeps the main feed and the last two other feeds he visited alive (instant switching back) and shows the
+/// selected one. Every visited feed used to stay alive: after a tour of all the pills Home carried seven full
+/// pages (each with its own hero, rows and pictures) that were laid out again on every header change, which made
+/// Home heavier and heavier the longer it was used.
 private struct FeedPages: View {
     let selected: HomeFeed
     let tmdb: TMDBClient
@@ -192,12 +195,13 @@ private struct FeedPages: View {
     @Binding var headerVisible: Bool
     @Binding var pull: CGFloat
     @Binding var refreshing: Bool
-    @State private var visited: Set<HomeFeed> = []
+    /// Feeds kept alive, oldest first.
+    @State private var alive: [HomeFeed] = []
 
     var body: some View {
         ZStack {
             ForEach(HomeFeed.allCases) { f in
-                if visited.contains(f) || f == selected {
+                if alive.contains(f) || f == selected {
                     FeedPage(feed: f, tmdb: tmdb, saved: saved, active: f == selected, headerVisible: $headerVisible,
                              pull: $pull, refreshing: $refreshing)
                         .opacity(f == selected ? 1 : 0)
@@ -206,11 +210,19 @@ private struct FeedPages: View {
                 }
             }
         }
-        .onAppear { visited.insert(selected) }
+        .onAppear { keep(selected) }
         .onChange(of: selected) { _, f in
-            visited.insert(f)
+            keep(f)
             headerVisible = true
         }
+    }
+
+    private func keep(_ f: HomeFeed) {
+        var list = alive.filter { $0 != f }
+        list.append(f)
+        let others = list.filter { $0 != .all }
+        let kept = Set(others.suffix(2)).union(list.contains(.all) ? [HomeFeed.all] : [])
+        alive = list.filter { kept.contains($0) }
     }
 }
 

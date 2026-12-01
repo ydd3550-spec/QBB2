@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import QBKit
 
 /// Details data: cached copy first (instant), then a refresh. Episodes load per season.
@@ -97,6 +98,21 @@ enum DetailsMemory {
 enum DetailsMetrics {
     /// Poster width in the 3-column similar grid on a ~393pt phone.
     static let gridPoster: CGFloat = 113
+
+    /// The header picture plan for a page of this width (shared by the page and the prefetch, so a warmed
+    /// picture is exactly the one the page asks for).
+    @MainActor
+    static func headerPlan(_ path: String?, width w: CGFloat) -> RemoteImage.Plan {
+        RemoteImage.plan(path: path, kind: .backdrop, width: w, height: (w * 1.05).rounded(), quality: .original(decodeScale: 1))
+    }
+
+    /// Width of the screen a card page fills.
+    @MainActor
+    static var pageWidth: CGFloat {
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        let w = scene?.screen.bounds.width ?? 0
+        return w > 0 ? w : 393
+    }
 }
 
 enum Format {

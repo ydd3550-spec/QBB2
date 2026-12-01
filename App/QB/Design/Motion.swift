@@ -141,19 +141,37 @@ extension AnyTransition {
     }
 }
 
+// MARK: - Content that is already there (no entrance animation)
+
+private struct ContentRevealsKey: EnvironmentKey {
+    static let defaultValue = true
+}
+
+extension EnvironmentValues {
+    /// False when a page opens with its data already in hand: its content comes up with the card itself, in the
+    /// first frame, instead of a second wave of reveals (logo wipe, chip stagger, rating count-up) after the card
+    /// has landed. Content that arrives later still reveals.
+    var contentReveals: Bool {
+        get { self[ContentRevealsKey.self] }
+        set { self[ContentRevealsKey.self] = newValue }
+    }
+}
+
 // MARK: - Appear (texts reveal: rise 12pt, 40ms stagger, expo out)
 
 private struct RiseIn: ViewModifier {
     let index: Int
     @State private var shown = false
+    @Environment(\.contentReveals) private var reveals
 
     func body(content: Content) -> some View {
         let reduce = Motion.reduceMotion
+        let on = shown || !reveals
         return content
-            .opacity(shown ? 1 : 0)
-            .offset(y: shown || reduce ? 0 : 12)
+            .opacity(on ? 1 : 0)
+            .offset(y: on || reduce ? 0 : 12)
             .onAppear {
-                guard !shown else { return }
+                guard !shown, reveals else { return }
                 let delay = Double(min(index, 8)) * Motion.Duration.stagger
                 withAnimation(reduce ? Motion.fade : Motion.expoOut(Motion.Duration.verySlow).delay(delay)) { shown = true }
             }
@@ -227,8 +245,9 @@ struct Shimmer: ViewModifier {
                 guard !Motion.reduceMotion else { return }
                 phase = 0
                 // Two soft sweeps, then the skeleton rests: a sheen that never stops keeps the main thread
-                // redrawing every frame (on slower devices it starved the page loading behind it).
-                withAnimation(.linear(duration: 1.25).repeatCount(2, autoreverses: false)) { phase = 1 }
+                // redrawing every frame (on slower devices it starved the page loading behind it). The first sweep
+                // waits a moment, so content that is ready quickly never starts a sweep at all.
+                withAnimation(.linear(duration: 1.25).repeatCount(2, autoreverses: false).delay(0.3)) { phase = 1 }
             }
     }
 }

@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import QBKit
 
 /// Full-bleed hero: textless poster art (or the backdrop) with parallax depth, the title logo revealed per slide,
@@ -37,6 +38,11 @@ struct HeroCarousel: View {
     /// May start (also not while scrolling).
     private var canPlay: Bool { mayPlay && !scrolling }
     private var trailerRunning: Bool { trailerKey != nil && engine.phase != .failed && engine.phase != .ended }
+    /// The slides move on by themselves, except with VoiceOver or Switch Control (content that changes on its own
+    /// under the reader is hard to follow) and in UI tests. Swiping and the segments still change the slide.
+    private var autoAdvances: Bool {
+        !Services.uiTest && !UIAccessibility.isVoiceOverRunning && !UIAccessibility.isSwitchControlRunning
+    }
 
     var body: some View {
         GeometryReader { geo in
@@ -295,6 +301,8 @@ struct HeroCarousel: View {
         }
         guard active, onScreen, !covered, phase == .active, model.hero.count > 1, !trailerRunning else { return }
         prefetchNext()
+        // Still slide: no progress animation and no timer, so nothing on Home moves until he does.
+        guard autoAdvances else { return }
         withAnimation(.linear(duration: Self.slideSeconds)) { fill = 1 }
         try? await Task.sleep(nanoseconds: UInt64(Self.slideSeconds * 1_000_000_000))
         guard !Task.isCancelled, !trailerRunning else { return }
@@ -338,6 +346,7 @@ struct LogoReveal<Content: View>: View {
     let key: String
     let content: () -> Content
     @State private var shown = false
+    @Environment(\.contentReveals) private var reveals
 
     init(key: String, @ViewBuilder content: @escaping () -> Content) {
         self.key = key
@@ -345,17 +354,18 @@ struct LogoReveal<Content: View>: View {
     }
 
     var body: some View {
-        content()
+        let on = shown || !reveals
+        return content()
             .mask {
                 GeometryReader { g in
                     LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.8), .init(color: .clear, location: 1)],
                                    startPoint: .leading, endPoint: .trailing)
                         .frame(width: g.size.width * 1.25)
-                        .offset(x: shown || Motion.reduceMotion ? 0 : -g.size.width * 1.25)
+                        .offset(x: on || Motion.reduceMotion ? 0 : -g.size.width * 1.25)
                 }
             }
-            .offset(y: shown || Motion.reduceMotion ? 0 : 8)
-            .opacity(shown ? 1 : 0)
+            .offset(y: on || Motion.reduceMotion ? 0 : 8)
+            .opacity(on ? 1 : 0)
             .id(key)
             .onAppear { reveal() }
             .onChange(of: key) { _, _ in
@@ -365,6 +375,7 @@ struct LogoReveal<Content: View>: View {
     }
 
     private func reveal() {
+        guard reveals else { return }
         withAnimation(Motion.reduceMotion ? Motion.fade : Motion.expoOut(0.7).delay(0.1)) { shown = true }
     }
 }
