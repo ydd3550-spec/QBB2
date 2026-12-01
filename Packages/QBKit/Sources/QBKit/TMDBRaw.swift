@@ -23,6 +23,11 @@ struct RawItem: Decodable {
     let vote_count: Int?
     let genre_ids: [Int]?
     let original_language: String?
+    let profile_path: String?
+    let known_for: [RawItem]?
+    let known_for_department: String?
+    let popularity: Double?
+    let character: String?
 
     /// `fallbackKind` is used when the list has no media_type (movie/… and tv/… lists).
     func item(fallbackKind: MediaKind?) -> MediaItem? {
@@ -85,6 +90,46 @@ struct RawDetails: Decodable {
     let videos: RawVideos?
     let images: RawImages?
     let translations: RawTranslations?
+    let release_dates: RawReleaseDates?
+    let content_ratings: RawContentRatings?
+}
+
+struct RawReleaseDates: Decodable {
+    let results: [RawReleaseCountry]?
+}
+struct RawReleaseCountry: Decodable {
+    let iso_3166_1: String?
+    let release_dates: [RawReleaseDate]?
+}
+struct RawReleaseDate: Decodable {
+    let certification: String?
+}
+struct RawContentRatings: Decodable {
+    let results: [RawContentRating]?
+}
+struct RawContentRating: Decodable {
+    let iso_3166_1: String?
+    let rating: String?
+}
+
+struct RawPersonDetails: Decodable {
+    let id: Int?
+    let name: String?
+    let biography: String?
+    let profile_path: String?
+    let birthday: String?
+    let place_of_birth: String?
+    let known_for_department: String?
+    let combined_credits: RawCombinedCredits?
+    let translations: RawTranslations?
+    let images: RawPersonImages?
+}
+struct RawCombinedCredits: Decodable {
+    let cast: [RawItem]?
+    let crew: [RawItem]?
+}
+struct RawPersonImages: Decodable {
+    let profiles: [RawImage]?
 }
 
 struct RawSeasonSummary: Decodable {
@@ -114,15 +159,19 @@ struct RawVideo: Decodable {
     let type: String?
     let official: Bool?
     let iso_639_1: String?
+    let size: Int?
 }
 struct RawImages: Decodable {
     let logos: [RawImage]?
     let posters: [RawImage]?
+    let backdrops: [RawImage]?
 }
 struct RawImage: Decodable {
     let file_path: String?
     let iso_639_1: String?
     let vote_average: Double?
+    let width: Int?
+    let height: Int?
 }
 struct RawTranslations: Decodable {
     let translations: [RawTranslation]?
@@ -136,6 +185,7 @@ struct RawTranslationData: Decodable {
     let title: String?
     let name: String?
     let overview: String?
+    let biography: String?
 }
 
 struct RawSeason: Decodable {

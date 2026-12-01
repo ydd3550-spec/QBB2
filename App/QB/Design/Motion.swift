@@ -2,14 +2,12 @@ import SwiftUI
 import UIKit
 
 /// Motion system. Sources (guidance only, nothing web is shipped):
-/// - transitions.dev token scale (Jakub Antalik), below;
-/// - ScreenBench (MIT) springs: --ease cubic-bezier(.16,1,.3,1) "expo out" for reveals and
-///   --spring cubic-bezier(.34,1.56,.64,1) ~0.54s back-out for small morphs (Dynamic Island style).
-/// transitions.dev:
-/// durations stagger 40ms, micro 80ms, quick 150ms, fast 250ms, medium 350ms, slow 400ms, very slow 500ms;
-/// main curve "smooth out" cubic-bezier(0.22, 1, 0.36, 1); scales 0.96 (modal), 0.97 (press, toast).
-/// App rules on top: no blur anywhere, only opacity + small offset/scale (cheap, GPU-composited),
-/// and Reduce Motion turns movement into a plain short fade.
+/// - transitions.dev token scale (Jakub Antalik): stagger 40ms, micro 80ms, quick 150ms, fast 250ms,
+///   medium 350ms, slow 400ms, very slow 500ms; curve "smooth out" cubic-bezier(0.22, 1, 0.36, 1);
+/// - ScreenBench (MIT): expo-out cubic-bezier(.16,1,.3,1) for reveals, back-out spring for tiny morphs.
+/// App rules: no blur anywhere; only opacity, offset, stroke, fill and (on big surfaces) small scale.
+/// Small circles never scale (that resamples and softens them): they dim or move instead.
+/// Reduce Motion turns movement into a plain short cross-fade.
 enum Motion {
     enum Duration {
         static let stagger = 0.04
@@ -23,69 +21,108 @@ enum Motion {
 
     /// cubic-bezier(0.22, 1, 0.36, 1)
     static func smoothOut(_ d: Double) -> Animation { .timingCurve(0.22, 1, 0.36, 1, duration: d) }
-
-    /// ScreenBench --ease (expo out): long, calm settle for reveals.
+    /// ScreenBench expo out: calm settle for reveals.
     static func expoOut(_ d: Double) -> Animation { .timingCurve(0.16, 1, 0.3, 1, duration: d) }
-    /// ScreenBench --spring: a small overshoot for tiny morphs (toast pop, saved check). Never on big surfaces.
-    static var pop: Animation { reduceMotion ? .easeOut(duration: Duration.quick) : .timingCurve(0.34, 1.56, 0.64, 1, duration: 0.54) }
+    /// Small overshoot for tiny morphs (check mark). Never on big surfaces.
+    static var pop: Animation { reduceMotion ? .easeOut(duration: Duration.quick) : .spring(response: 0.28, dampingFraction: 0.68) }
 
-    static var reduceMotion: Bool { UIAccessibility.isReduceMotionEnabled }
+    /// True when the system setting is on, or when a UI test asks for it (QB_REDUCE_MOTION=1).
+    static let forcedReduce = ProcessInfo.processInfo.environment["QB_REDUCE_MOTION"] == "1"
+    static var reduceMotion: Bool { forcedReduce || UIAccessibility.isReduceMotionEnabled }
 
-    /// Plain cross-fade (content swap, image in).
     static let fade = Animation.easeInOut(duration: Duration.quick)
     static let quickFade = Animation.easeOut(duration: Duration.quick)
     /// Opening surfaces, tab pill, segment pill, position changes.
     static var open: Animation { reduceMotion ? .easeOut(duration: Duration.quick) : smoothOut(Duration.fast) }
-    /// Closing surfaces: faster than opening.
     static var close: Animation { smoothOut(Duration.quick) }
-    /// Snappy spring for moving pills and toggles (no bounce).
-    static var spring: Animation { reduceMotion ? .easeOut(duration: Duration.quick) : .spring(response: 0.32, dampingFraction: 0.88) }
-    /// Skeleton to content.
+    /// Short, firm spring (response 0.25, no long bounce) for anything that moves.
+    static var snappy: Animation { reduceMotion ? .easeOut(duration: Duration.quick) : .spring(response: 0.25, dampingFraction: 0.86) }
+    static var spring: Animation { snappy }
     static let reveal = Animation.easeInOut(duration: Duration.slow)
-    /// Hero slide cross-fade.
     static let hero = Animation.easeInOut(duration: Duration.verySlow)
 
     enum Scale {
         static let modal: CGFloat = 0.96
         static let press: CGFloat = 0.97
         static let card: CGFloat = 0.96
-        static let toast: CGFloat = 0.97
     }
 }
 
-// MARK: - Button press (transitions.dev "button press": scale 0.97, quick, smooth out)
+// MARK: - Haptics (prepared ahead so the first tap has no lag)
 
+@MainActor
+enum Haptics {
+    private static let light = UIImpactFeedbackGenerator(style: .light)
+    private static let soft = UIImpactFeedbackGenerator(style: .soft)
+    private static let rigid = UIImpactFeedbackGenerator(style: .rigid)
+    private static let selection = UISelectionFeedbackGenerator()
+    private static let notice = UINotificationFeedbackGenerator()
+
+    static func prepare() {
+        light.prepare(); soft.prepare(); rigid.prepare(); selection.prepare(); notice.prepare()
+    }
+    /// Touch-down on any button or card.
+    static func press() { light.impactOccurred(intensity: 0.6); light.prepare() }
+    /// A state landed (saved, copied, picked).
+    static func confirm() { soft.impactOccurred(intensity: 0.9); soft.prepare() }
+    /// One slot-machine tick, a tab change.
+    static func tick() { selection.selectionChanged(); selection.prepare() }
+    static func success() { notice.notificationOccurred(.success); notice.prepare() }
+    static func error() { notice.notificationOccurred(.error); notice.prepare() }
+    static func thud() { rigid.impactOccurred(intensity: 0.7); rigid.prepare() }
+}
+
+// MARK: - Press styles (respond on touch-down, act on release, never delay the action)
+
+/// Big buttons: scale 0.97 + light haptic on touch-down.
 struct PressStyle: ButtonStyle {
     var scale: CGFloat = Motion.Scale.press
-    @Environment(\.accessibilityReduceMotion) private var reduce
+    var haptic = true
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
+        let reduce = Motion.reduceMotion
+        return configuration.label
             .contentShape(Rectangle())
             .scaleEffect(configuration.isPressed && !reduce ? scale : 1)
             .opacity(configuration.isPressed && reduce ? 0.8 : 1)
-            .animation(configuration.isPressed ? Motion.smoothOut(Motion.Duration.micro) : Motion.smoothOut(Motion.Duration.fast),
-                       value: configuration.isPressed)
+            .animation(configuration.isPressed ? Motion.smoothOut(Motion.Duration.micro) : Motion.snappy, value: configuration.isPressed)
+            .onChange(of: configuration.isPressed) { _, pressed in
+                if pressed && haptic { Haptics.press() }
+            }
     }
 }
 
-/// Card tap: a slightly deeper press, so a poster reads as a physical card.
-struct CardPressStyle: ButtonStyle {
-    @Environment(\.accessibilityReduceMotion) private var reduce
-
+/// Small round or icon buttons: no scale (keeps them pixel-sharp); they dim and sink 1pt.
+struct FlatPressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
+            .contentShape(Rectangle())
+            .opacity(configuration.isPressed ? 0.72 : 1)
+            .offset(y: configuration.isPressed ? 1 : 0)
+            .animation(configuration.isPressed ? Motion.smoothOut(Motion.Duration.micro) : Motion.snappy, value: configuration.isPressed)
+            .onChange(of: configuration.isPressed) { _, pressed in
+                if pressed { Haptics.press() }
+            }
+    }
+}
+
+/// Card tap: a slightly deeper press with a darken, so a poster reads as a physical card.
+struct CardPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        let reduce = Motion.reduceMotion
+        return configuration.label
             .scaleEffect(configuration.isPressed && !reduce ? Motion.Scale.card : 1)
-            .brightness(configuration.isPressed ? -0.06 : 0)
-            .animation(configuration.isPressed ? Motion.smoothOut(Motion.Duration.micro) : Motion.smoothOut(Motion.Duration.fast),
-                       value: configuration.isPressed)
+            .brightness(configuration.isPressed ? -0.08 : 0)
+            .animation(configuration.isPressed ? Motion.smoothOut(Motion.Duration.micro) : Motion.snappy, value: configuration.isPressed)
+            .onChange(of: configuration.isPressed) { _, pressed in
+                if pressed { Haptics.press() }
+            }
     }
 }
 
 // MARK: - Transitions
 
 extension AnyTransition {
-    /// Modal open/close: scale from 0.96 + fade; opens in 250ms, closes in 150ms.
     static var modal: AnyTransition {
         if Motion.reduceMotion { return .opacity.animation(Motion.fade) }
         return .asymmetric(
@@ -93,28 +130,24 @@ extension AnyTransition {
             removal: .scale(scale: Motion.Scale.modal).combined(with: .opacity).animation(Motion.smoothOut(Motion.Duration.quick)))
     }
 
-    /// Toast: rises 12pt with scale 0.97 + fade; in 350ms, out 250ms.
-    static var toast: AnyTransition {
-        if Motion.reduceMotion { return .opacity.animation(Motion.fade) }
-        return .asymmetric(
-            insertion: .offset(y: 12).combined(with: .scale(scale: Motion.Scale.toast)).combined(with: .opacity)
-                .animation(Motion.pop),
-            removal: .offset(y: 8).combined(with: .opacity).animation(Motion.smoothOut(Motion.Duration.fast)))
-    }
-
-    /// Content swap in place (tab content, feed switch): quick cross-fade.
     static var swap: AnyTransition { .opacity.animation(Motion.fade) }
+
+    /// Rises 8pt while fading in (no blur).
+    static var rise: AnyTransition {
+        if Motion.reduceMotion { return .opacity }
+        return .offset(y: 8).combined(with: .opacity)
+    }
 }
 
-// MARK: - Appear (transitions.dev "texts reveal": rise 12pt, 40ms stagger, smooth out; no blur)
+// MARK: - Appear (texts reveal: rise 12pt, 40ms stagger, expo out)
 
 private struct RiseIn: ViewModifier {
     let index: Int
     @State private var shown = false
-    @Environment(\.accessibilityReduceMotion) private var reduce
 
     func body(content: Content) -> some View {
-        content
+        let reduce = Motion.reduceMotion
+        return content
             .opacity(shown ? 1 : 0)
             .offset(y: shown || reduce ? 0 : 12)
             .onAppear {
@@ -130,40 +163,115 @@ extension View {
     func riseIn(_ index: Int = 0) -> some View { modifier(RiseIn(index: index)) }
 }
 
-// MARK: - Toast
+// MARK: - Shake (errors shake gently inside the control)
 
-/// A short message at the bottom (e.g. "أُضيف إلى صندوقي"), above the tab bar.
-struct ToastModifier: ViewModifier {
-    @Binding var message: String?
+struct ShakeEffect: GeometryEffect {
+    var travel: CGFloat = 5
+    var animatableData: CGFloat
 
-    func body(content: Content) -> some View {
-        content.overlay(alignment: .bottom) {
-            ZStack {
-                if let message {
-                    HStack(spacing: 8) {
-                        Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.red)
-                        Text(message).font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
-                    }
-                    .padding(.horizontal, 16)
-                    .frame(height: 42)
-                    .background(Theme.cardHigh, in: Capsule())
-                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.5))
-                    .shadow(color: .black.opacity(0.5), radius: 14, x: 0, y: 6)
-                    .transition(.toast)
-                    .id(message)
-                    .task(id: message) {
-                        try? await Task.sleep(nanoseconds: 1_800_000_000)
-                        guard !Task.isCancelled else { return }
-                        self.message = nil
-                    }
-                }
-            }
-            .padding(.bottom, 104)
-            .allowsHitTesting(false)
-        }
+    func effectValue(size: CGSize) -> ProjectionTransform {
+        let x = travel * sin(animatableData * .pi * 6)
+        return ProjectionTransform(CGAffineTransform(translationX: x.rounded(), y: 0))
     }
 }
 
 extension View {
-    func toast(_ message: Binding<String?>) -> some View { modifier(ToastModifier(message: message)) }
+    /// Increment `trigger` to play one gentle shake (a cross-fade blink with Reduce Motion).
+    func shake(_ trigger: Int) -> some View {
+        modifier(ShakeOnChange(trigger: trigger))
+    }
+}
+
+private struct ShakeOnChange: ViewModifier {
+    let trigger: Int
+    @State private var value: CGFloat = 0
+    @State private var blink = false
+
+    func body(content: Content) -> some View {
+        content
+            .modifier(ShakeEffect(animatableData: value))
+            .opacity(blink ? 0.55 : 1)
+            .onChange(of: trigger) { _, _ in
+                if Motion.reduceMotion {
+                    withAnimation(.easeOut(duration: 0.12)) { blink = true }
+                    withAnimation(.easeIn(duration: 0.2).delay(0.12)) { blink = false }
+                } else {
+                    value = 0
+                    withAnimation(.easeOut(duration: 0.36)) { value = 1 }
+                }
+            }
+    }
+}
+
+// MARK: - Shimmer (skeletons)
+
+struct Shimmer: ViewModifier {
+    @State private var phase: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        content
+            .overlay {
+                if !Motion.reduceMotion {
+                    GeometryReader { g in
+                        let w = max(g.size.width, 1)
+                        LinearGradient(colors: [.clear, Color.white.opacity(0.07), .clear], startPoint: .leading, endPoint: .trailing)
+                            .frame(width: w * 0.6, height: g.size.height)
+                            .offset(x: phase * w * 1.6 - w * 0.6)
+                    }
+                    .allowsHitTesting(false)
+                }
+            }
+            .onAppear {
+                guard !Motion.reduceMotion else { return }
+                phase = 0
+                withAnimation(.linear(duration: 1.25).repeatForever(autoreverses: false)) { phase = 1 }
+            }
+    }
+}
+
+extension View {
+    func shimmer() -> some View { modifier(Shimmer()) }
+}
+
+// MARK: - Sheen (one soft light sweep when a tile appears)
+
+private struct SheenOnce: ViewModifier {
+    @State private var x: CGFloat = -1
+
+    func body(content: Content) -> some View {
+        content
+            .overlay {
+                if !Motion.reduceMotion {
+                    GeometryReader { g in
+                        LinearGradient(colors: [.clear, Color.white.opacity(0.22), .clear], startPoint: .leading, endPoint: .trailing)
+                            .frame(width: g.size.width * 0.5, height: g.size.height)
+                            .rotationEffect(.degrees(12))
+                            .offset(x: x * g.size.width * 1.5)
+                    }
+                    .allowsHitTesting(false)
+                }
+            }
+            .onAppear {
+                guard !Motion.reduceMotion else { return }
+                x = -0.6
+                withAnimation(.easeInOut(duration: 0.9).delay(0.15)) { x = 1.1 }
+            }
+    }
+}
+
+extension View {
+    func sheenOnce() -> some View { modifier(SheenOnce()) }
+}
+
+/// Genre tiles: grey at rest, the artwork's color comes in while pressed.
+struct ColorOnPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .saturation(configuration.isPressed ? 1 : 0)
+            .scaleEffect(configuration.isPressed && !Motion.reduceMotion ? Motion.Scale.card : 1)
+            .animation(configuration.isPressed ? Motion.smoothOut(Motion.Duration.quick) : Motion.snappy, value: configuration.isPressed)
+            .onChange(of: configuration.isPressed) { _, pressed in
+                if pressed { Haptics.press() }
+            }
+    }
 }

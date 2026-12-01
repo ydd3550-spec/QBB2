@@ -15,6 +15,11 @@ final class LibraryStore: ObservableObject {
         }
     }
 
+    func removeAll() {
+        items = []
+        save()
+    }
+
     func contains(_ item: MediaItem) -> Bool { items.contains { $0.id == item.id } }
 
     func toggle(_ item: MediaItem) {
@@ -56,26 +61,25 @@ final class SearchMemory: ObservableObject {
         UserDefaults.standard.removeObject(forKey: "recentSearches")
     }
 
+    /// The query on screen; saved to recent searches when a result is opened.
+    var pending: String = ""
+
+    func commitPending() {
+        remember(pending)
+    }
+
     func index(_ items: [MediaItem]) {
         for i in items where seen.count < 3000 { seen[i.id] = i }
     }
 
-    /// Local matches, shown before the network answers.
-    func suggestions(_ query: String, limit: Int = 5) -> [MediaItem] {
-        let q = Self.fold(query)
-        guard q.count >= 2 else { return [] }
-        return seen.values
-            .filter { Self.fold($0.title).contains(q) || Self.fold($0.originalTitle).contains(q) }
-            .sorted { $0.voteCount > $1.voteCount }
-            .prefix(limit).map { $0 }
+    /// Forgiving local matches (typos, Arabic or Latin letters), shown before the network answers.
+    func suggestions(_ query: String, limit: Int = 6) -> [MediaItem] {
+        guard SmartSearch.fold(query).count >= 2 else { return [] }
+        return SmartSearch.fuzzy(query, in: Array(seen.values), limit: limit)
     }
 
-    /// Lowercase, no diacritics, Arabic letter variants unified (أ إ آ → ا، ة → ه، ى → ي).
-    static func fold(_ s: String) -> String {
-        var t = s.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
-        for (a, b) in [("أ", "ا"), ("إ", "ا"), ("آ", "ا"), ("ة", "ه"), ("ى", "ي"), ("ـ", "")] {
-            t = t.replacingOccurrences(of: a, with: b)
-        }
-        return t.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
+    /// Everything seen so far, for matching off the main thread.
+    func snapshot() -> [MediaItem] { Array(seen.values) }
+
+    static func fold(_ s: String) -> String { SmartSearch.fold(s) }
 }

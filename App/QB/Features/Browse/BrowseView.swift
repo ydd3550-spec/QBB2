@@ -48,6 +48,12 @@ private final class BrowseModel: ObservableObject {
         return false
     }
 
+    /// Category pages (genre, platform) open with their own Top 10: the 10 most popular, then the rest once each.
+    var hasTop10: Bool {
+        if case .list = source { return false }
+        return true
+    }
+
     private var listKind: MediaKind? {
         if case .list(_, _, _, let k) = source { return k }
         return kind
@@ -114,28 +120,49 @@ private struct BrowseGrid: View {
 
     var body: some View {
         GeometryReader { geo in
-            let col = floor((geo.size.width - Theme.pad * 2 - 20) / 3)
+            let col = floor((geo.size.width - Theme.pad * 2 - 16) / 3)
+            let top = model.hasTop10 ? Array(model.items.prefix(10)) : []
+            let grid = model.hasTop10 ? Array(model.items.dropFirst(10)) : model.items
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: 16) {
                     headerTitle
                     if model.canSwitchKind {
-                        Segmented(options: [MediaKind.movie, .tv], title: { $0 == .movie ? L("أفلام") : L("مسلسلات") }, selection: $model.kind)
+                        Segmented(options: [MediaKind.movie, .tv], title: { $0 == .movie ? L("أفلام") : L("مسلسلات") }, selection: $model.kind, idPrefix: "browse.kind")
                             .padding(.horizontal, Theme.pad)
                     }
                     if let error = model.error, model.items.isEmpty {
                         ErrorRetry(message: error) { Task { await model.loadNext() } }
                     }
-                    LazyVGrid(columns: Array(repeating: GridItem(.fixed(col), spacing: 10), count: 3), spacing: 14) {
+                    if !top.isEmpty {
+                        VStack(alignment: .leading, spacing: Theme.headerGap) {
+                            SectionHeader(title: L("أفضل 10"))
+                            ScrollView(.horizontal) {
+                                LazyHStack(alignment: .top, spacing: 4) {
+                                    ForEach(Array(top.enumerated()), id: \.element.id) { i, item in
+                                        CardLink(item: item, source: "browse-top|\(item.id)", identifier: "browse.top.\(i)") {
+                                            Top10Card(item: item, rank: i + 1, posterWidth: RowMetrics.top10)
+                                        }
+                                    }
+                                }
+                                .scrollTargetLayout()
+                                .padding(.horizontal, Theme.pad)
+                            }
+                            .scrollIndicators(.hidden)
+                            .scrollTargetBehavior(.viewAligned)
+                            .frame(height: RowMetrics.top10 * 1.5 + 8)
+                        }
+                        .transition(.opacity)
+                    }
+                    LazyVGrid(columns: Array(repeating: GridItem(.fixed(col), spacing: 8), count: 3), spacing: 12) {
                         if model.items.isEmpty && model.error == nil {
                             ForEach(0..<12, id: \.self) { _ in SkeletonBox(width: col, height: col * 1.5) }
                         }
-                        ForEach(Array(model.items.enumerated()), id: \.element.id) { i, item in
-                            NavigationLink(value: Route.title(item)) {
+                        ForEach(Array(grid.enumerated()), id: \.element.id) { i, item in
+                            CardLink(item: item, source: "browse|\(item.id)", identifier: "browse.item.\(i)") {
                                 PosterCard(item: item, width: col)
                             }
-                            .buttonStyle(CardPressStyle())
                             .onAppear {
-                                if i >= model.items.count - 9 { Task { await model.loadNext() } }
+                                if i >= grid.count - 9 { Task { await model.loadNext() } }
                             }
                         }
                     }
@@ -152,6 +179,7 @@ private struct BrowseGrid: View {
         .navigationTitle("")
         .toolbarBackground(Theme.bg, for: .navigationBar)
         .task { await model.loadNext() }
+        .screenID("browse")
         .onChange(of: model.kind) { _, _ in
             model.reset()
             Task { await model.loadNext() }
@@ -164,7 +192,8 @@ private struct BrowseGrid: View {
             if case .platform(let p) = source {
                 RemoteImage(path: p.logoPath, kind: .logo, width: 40, height: 40, aspect: 1)
                     .frame(width: 40, height: 40)
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .saturation(0)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
             Text(title).font(Typo.largeTitle()).foregroundStyle(Theme.text).lineLimit(2)
         }

@@ -1,0 +1,106 @@
+import SwiftUI
+import UIKit
+import Network
+import QBKit
+
+// MARK: - Usage (local only): what he opens, for row order, "because you liked" and hiding seen titles
+
+@MainActor
+final class UsageStore {
+    static let shared = UsageStore()
+    private(set) var log: UsageLog
+    private let file = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+        .appendingPathComponent("usage.json")
+
+    private init() {
+        if let file, let data = try? Data(contentsOf: file), let saved = try? JSONDecoder().decode(UsageLog.self, from: data) {
+            log = saved
+        } else {
+            log = UsageLog()
+        }
+    }
+
+    func opened(_ item: MediaItem, source: String?) {
+        let row = source?.split(separator: "|").first.map(String.init)
+        log.opened(item, row: row)
+        save()
+    }
+
+    func reset() {
+        log = UsageLog()
+        save()
+    }
+
+    private func save() {
+        guard let file else { return }
+        let snapshot = log
+        Task.detached(priority: .utility) {
+            try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            if let data = try? JSONEncoder().encode(snapshot) { try? data.write(to: file, options: .atomic) }
+        }
+    }
+}
+
+// MARK: - Details prefetch: a card that stays on screen for a moment warms its Details page
+
+@MainActor
+final class DetailsPrefetcher {
+    static let shared = DetailsPrefetcher()
+    private var pending: [String: Task<Void, Never>] = [:]
+    private var done: Set<String> = []
+    private let started = Date()
+    private var running = 0
+
+    func appeared(_ item: MediaItem, tmdb: TMDBClient) {
+        let id = item.id
+        guard done.count < 160, !done.contains(id), pending[id] == nil,
+              Date().timeIntervalSince(started) > 1.5, !Services.offline else { return }
+        pending[id] = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 450_000_000)        // dwell: ignore cards flying past
+            guard !Task.isCancelled, let self else { return }
+            guard self.running < 3 else { self.pending[id] = nil; return }
+            self.done.insert(id)
+            self.running += 1
+            let endpoint = tmdb.detailsEndpoint(item.kind, item.tmdbID)
+            await Task.detached(priority: .utility) {
+                if let c = tmdb.cachedData(endpoint), Date().timeIntervalSince(c.date) < Services.Age.details { return }
+                _ = try? await tmdb.data(endpoint, maxAge: Services.Age.details)
+            }.value
+            self.running -= 1
+            self.pending[id] = nil
+        }
+    }
+
+    func disappeared(_ item: MediaItem) {
+        pending[item.id]?.cancel()
+        pending[item.id] = nil
+    }
+}
+
+// MARK: - Autoplay policy for trailers
+
+@MainActor
+final class AutoplayPolicy: ObservableObject {
+    static let shared = AutoplayPolicy()
+    @Published private(set) var lowData = false
+    @Published private(set) var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+    private let monitor = NWPathMonitor()
+
+    private init() {
+        monitor.pathUpdateHandler = { path in
+            let constrained = path.isConstrained
+            Task { @MainActor in AutoplayPolicy.shared.lowData = constrained }
+        }
+        monitor.start(queue: DispatchQueue(label: "qb.path"))
+        NotificationCenter.default.addObserver(forName: .NSProcessInfoPowerStateDidChange, object: nil, queue: .main) { _ in
+            Task { @MainActor in AutoplayPolicy.shared.lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled }
+        }
+    }
+
+    /// Muted trailers may start by themselves: not on Low Power, not on Low Data Mode, not with Reduce Motion,
+    /// not offline, not in UI tests that ask for no video.
+    var allowed: Bool {
+        !lowPower && !lowData && !Motion.reduceMotion && !Services.offline
+            && ProcessInfo.processInfo.environment["QB_NO_TRAILERS"] != "1"
+    }
+}

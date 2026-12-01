@@ -9,8 +9,10 @@ Local clone: work/qb/QBB2. Design spec: work/qb/ref/DESIGN.md + TryBox refs in w
 1. No advanced options at all. No expert or "متقدم" screens, no power-user toggles, no API-key fields, no paid or VIP items.
 2. Smart behavior is invisible: the app decides (cache, prefetch, best source) instead of asking.
 3. Light and fast: cached first, then network; lazy rows; images downsampled to the exact display size; no blur tricks, no heavy animation.
-4. Black page, white text, red #E50914 accent. No green, no blue. Main text pure white, secondary white 80%, never under 11pt.
-5. Premium finish: crisp type hierarchy, generous spacing, fine 0.5pt borders and soft shadows for depth, short ease-out fades (0.15-0.25s), springs only for moving surfaces, press scale 0.97.
+4. BLACK AND WHITE ONLY (his rule, 2026-12-01, replaces the red accent): true black, neutral greys, white. No hue in any UI element (no red, no gold, no poster-derived tints). Only posters, photos and trailers keep their own colors. Main text pure white, secondary white 80%, never under 11pt.
+5. Premium finish: crisp type hierarchy, 8pt grid, continuous rounded corners everywhere (8 / 12 / 16 / 24, nothing square), fine 0.5pt borders and soft shadows for depth, short springs (response 0.25). Dark neutral glass (material) allowed only as fixed background layers (tab bar, loading panels, overlays), never per cell, never on text.
+5b. No toasts or banners: every button answers inside itself (morph, draw, sweep, lift, shake) with a light haptic on touch-down; the action starts at once.
+5c. Order: fixed row order per view (never shuffled, never reordered between launches). Each title once per screen; one row per kind of content; one Top 10 per view; genres once (التصنيفات at the top), platforms once (lower on Home).
 6. Every option in one place only. A back chevron inside any sub-page.
 7. Every Arabic string has an English entry (scripts/gen-strings.py fails the build otherwise).
 8. Portrait UI everywhere; the player is landscape only.
@@ -139,3 +141,45 @@ Reference: work/qb/ref/v2/import-reference.jpeg ("استيراد", choose the se
 - Image queue starving visible posters; hidden pages loading images.
 - Hundreds of TMDB requests at launch.
 - Settings rows smaller than the spec, grey chevrons, system List/Form styling, untranslated strings, dead buttons and duplicate entry points.
+
+
+## Design + motion pass (2026-12-01, build QBB2-2)
+
+Done in this build: launch Q draws itself and the app opens out of it; Home hero with parallax depth, logo reveal, progress segments and the muted trailer after 1.5 s (chrome hidden, plays once, never while scrolling, off on Low Power / Low Data / Reduce Motion / offline); pills switch Home in place (الكل، أفلام، مسلسلات، عربي، أنمي، كوري، أطفال) each with its own hero and Top 10; genre panel (merged, each genre once); mood chips + فاجئني slot machine; card shapes per row type (Top 10 stroked numbers, logo backdrops, series badges, coming-soon dates, featured "because you liked", cover flow, platform tiles in greyscale); Details and person pages as Apple TV style card sheets; Details: stretchy header with trailer, rating ring, staggered chips, episodes strip, photo gallery with full-screen zoom and save, cast with characters; smart search (typos, Arabic/Latin, Eastern digits, ال, actors, ar+en merged, no-results with suggestions); Top 10 at the top of each genre and platform page; custom pull to refresh with the Q; skeleton shimmer; glass tab bar; XCUITest walk with screenshots on CI.
+
+## Phase 2 additions (from his requests and COMPLAINTS.md)
+
+### Preparing playback screen (spec only, not built yet)
+- Opens when he presses Play. The title logo animates in (reveal, letter tracking, fade-scale) while sources load.
+- Backdrops and posters of the title cycle behind with slow Ken Burns cross-fades.
+- Source progress: a thin white line or segments, a counter of sources found, add-on names appearing one by one.
+- Under it, fine typography: year · runtime · rating · quality. Black and white UI only.
+- ALL language checks and source switching happen here, before the movie shows: probe the first seconds of the top candidates in the background, verify audio tracks, then reveal.
+
+### One decision owner for sources and audio
+- Rank sources by parsing name/description tags (DUB, Dubbed, Hindi, Tamil, Telugu, ITA, FRE/VFF, LAT, Castellano, RUS, MULTI, flag emojis): original-language first; drop clearly dubbed ones unless nothing else. Unit tests for the tag parser.
+- After start, pick the VLC audio track that matches TMDB original_language (instant, no reload). If the file only has another language, that is decided on the preparing screen, not during the movie.
+- Once the movie is visible, never switch source on our own unless playback fully fails; then preload the next source in the background and swap at the same second with no black screen.
+- A single owner with a lock: two switches can never run at once. Tests for the lock and the "no switch after reveal" rule.
+- Remember his audio choice per series.
+
+### Episode drawer (inside the player)
+- Never appears on its own: only a swipe up or the episodes button opens it.
+- Bottom part of the screen over a soft dark fade; the video keeps playing above it. Same wide episode strip as Details, current episode highlighted, season pills.
+- Closes with a swipe down, a tap on the video, or by itself after a few seconds with no touch. Nothing covers the picture or subtitles while watching; controls fade out fully.
+- Premium thin scrub bar with thumbnail preview while dragging, enlarging smoothly on touch.
+
+### Player quality bar (must pass before any player build ships)
+- Hardware decoding on; picture within about 2 s after the preparing screen ends.
+- Seek answers instantly with a thumbnail preview; controls at 120fps with no stutter.
+- No black flashes between episodes: preload the next episode near the end, smooth auto-next card.
+- Lock screen and Control Center controls, Picture in Picture.
+- Gestures: double-tap ±10 s with a ripple, swipe for brightness and volume, pinch to fill.
+- Automatic recovery from network drops at the same second.
+- The player opens and closes as a card with interactive swipe down (like Details).
+- Dedicated test pass: long playback, rapid seeks, background/foreground, low network.
+
+### From COMPLAINTS.md (player phase list there)
+- Continue-watching row (first under the hero, long-press menu إزالة / تم المشاهدة / التفاصيل) arrives with the player; it stays hidden until then.
+- Downloads layout (grouped by show and season, storage bar, swipe to delete) arrives with downloads.
+- One versioned settings store with a migration test.

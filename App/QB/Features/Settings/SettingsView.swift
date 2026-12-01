@@ -12,12 +12,13 @@ struct SettingsView: View {
                 Spacer()
                 CircleButton(icon: "xmark", size: 32) { dismiss() }
                     .accessibilityLabel(L("إغلاق"))
+                    .accessibilityIdentifier("settings.close")
             }
             .padding(.top, 8)
 
             VStack(spacing: 0) {
                 row(icon: "globe", title: L("اللغة")) {
-                    Segmented(options: AppLanguage.allCases, title: { $0.nativeName }, selection: $app.language)
+                    Segmented(options: AppLanguage.allCases, title: { $0.nativeName }, selection: $app.language, idPrefix: "settings.lang")
                         .frame(width: 190)
                 }
                 Divider().overlay(Theme.hairline).padding(.leading, 64)
@@ -31,8 +32,8 @@ struct SettingsView: View {
                         .environment(\.layoutDirection, .leftToRight)
                 }
             }
-            .background(Theme.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
+            .background(Theme.layer2, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
 
             HStack(spacing: 6) {
                 Image("Logo").resizable().interpolation(.high).scaledToFit().frame(width: 16, height: 16)
@@ -48,15 +49,16 @@ struct SettingsView: View {
         .presentationCornerRadius(Theme.Radius.sheet)
         .presentationBackground(Theme.bg)
         .environment(\.layoutDirection, app.language.direction)
+        .screenID("settings.sheet")
     }
 
     private func row<Trailing: View>(icon: String, title: String, @ViewBuilder trailing: () -> Trailing) -> some View {
         HStack(spacing: 12) {
             Image(systemName: icon)
                 .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(Theme.red)
+                .foregroundStyle(Color.white)
                 .frame(width: 36, height: 36)
-                .background(Theme.red.opacity(0.18), in: Circle())
+                .background(Color.white.opacity(0.12), in: Circle())
             Text(title).font(Typo.rowTitle()).foregroundStyle(Theme.text)
             Spacer(minLength: 8)
             trailing()

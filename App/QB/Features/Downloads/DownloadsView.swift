@@ -11,11 +11,13 @@ struct DownloadsView: View {
                 EmptyStateCard(icon: "arrow.down", title: L("لا توجد تنزيلات بعد"),
                                message: L("الأعمال اللي تنزّلها تظهر هنا وتقدر تشاهدها بدون إنترنت"))
                     .riseIn(0)
+                    .accessibilityIdentifier("downloads.empty")
                 TabBarSpacer()
             }
         }
         .scrollIndicators(.hidden)
         .background(Theme.bg.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
+        .screenID("downloads")
     }
 }

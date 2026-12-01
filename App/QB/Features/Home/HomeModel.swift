@@ -8,32 +8,61 @@ enum RowState: Equatable {
 }
 
 /// Data for one Home feed: cache first (instant), then a quiet network refresh.
+/// Row order is fixed per feed (content refreshes, order never changes).
 @MainActor
 final class HomeModel: ObservableObject {
-    @Published private(set) var hero: [MediaItem] = []
+    @Published private(set) var hero: [MediaItem] = [] { didSet { version += 1 } }
     @Published private(set) var heroArt: [String: HeroArt] = [:]
-    /// True once the art lookup finished (with or without art), so the hero knows whether to wait.
     @Published private(set) var heroArtDone = false
     @Published private(set) var heroFailed: String?
-    @Published private(set) var rows: [String: RowState] = [:]
+    /// YouTube key of each hero title's trailer (only looked up when autoplay is allowed).
+    @Published private(set) var heroTrailers: [String: String] = [:]
+    @Published var heroIndex = 0
+    /// Trailers already played this session (each plays once).
+    var playedTrailers: Set<String> = []
+    @Published private(set) var rows: [String: RowState] = [:] { didSet { version += 1 } }
+    /// Page 2 of each row, used to refill a row after titles shown higher up were removed.
+    @Published private(set) var extra: [String: [MediaItem]] = [:] { didSet { version += 1 } }
+    /// The mood row on screen (set by the page), part of the once-per-screen pass.
+    var moodSpec: RowSpec? { didSet { version += 1 } }
     @Published private(set) var platforms: [Platform] = []
+    @Published private(set) var genres: [MediaKind: [Genre]] = [:]
+    /// Title-logo art for trending cards.
+    @Published private(set) var cardArt: [String: HeroArt] = [:]
+    /// The rows, in his order.
+    private(set) var specs: [RowSpec]
 
     let feed: HomeFeed
     private var tmdb: TMDBClient
     private weak var memory: SearchMemory?
     private var started: Set<String> = []
+    /// Titles he opened or saved when the feed was built.
+    private let seen: Set<String>
+    private var version = 0
+    private var displayVersion = -1
+    private var display: [String: [MediaItem]] = [:]
 
-    init(feed: HomeFeed, tmdb: TMDBClient) {
+    init(feed: HomeFeed, tmdb: TMDBClient, saved: [MediaItem]) {
         self.feed = feed
         self.tmdb = tmdb
+        let log = UsageStore.shared.log
+        var list = feed.rows
+        // Fixed order; "because you liked" has one fixed place, right after Top 10 and genres.
+        if feed.allowsBecause, let seed = log.seed(kind: feed.seedKind, saved: saved) {
+            let at = list.firstIndex { $0.style != .top10 && $0.style != .genreTiles } ?? list.count
+            list.insert(HomeFeed.becauseRow(seed), at: at)
+        }
+        specs = list
+        seen = log.openedIDs.union(saved.map(\.id))
         // Paint instantly from the cache, before the first frame.
         let (endpoint, kind) = feed.hero
         if let cached = tmdb.cachedItems(endpoint, kind: kind) { hero = Self.heroPick(cached) }
         for item in hero { if let art = tmdb.cachedArt(item.kind, item.tmdbID) { heroArt[item.id] = art } }
-        for spec in feed.rows.prefix(3) where spec.style != .platforms {
+        for spec in specs.prefix(3) where spec.endpointBacked {
             if let cached = tmdb.cachedItems(spec.endpoint, kind: spec.kind), !cached.isEmpty { rows[spec.id] = .loaded(cached) }
         }
-        if let p = tmdb.cachedPlatforms() { platforms = p }
+        if let p = tmdb.cachedPlatforms() { platforms = PlatformList.unique(p) }
+        for k in [MediaKind.movie, .tv] { if let g = tmdb.cachedGenres(k) { genres[k] = g } }
     }
 
     func attach(_ memory: SearchMemory) { self.memory = memory }
@@ -44,6 +73,27 @@ final class HomeModel: ObservableObject {
         return .loading
     }
 
+    /// The cards a row shows: each title once per screen (hero, mood row and rows in screen order), titles he
+    /// already opened hidden in trending rows, refilled from page 2.
+    func shown(_ spec: RowSpec, _ items: [MediaItem]) -> [MediaItem] {
+        if displayVersion != version { rebuildDisplay() }
+        return display[spec.id] ?? items
+    }
+
+    private func rebuildDisplay() {
+        displayVersion = version
+        var d = ScreenDedupe()
+        d.mark(hero)
+        var next: [String: [MediaItem]] = [:]
+        for spec in ([moodSpec].compactMap { $0 } + specs) where spec.endpointBacked {
+            guard case .some(.loaded(let items)) = rows[spec.id] else { continue }
+            var list = items + (extra[spec.id] ?? [])
+            if spec.hidesSeen { list = SeenFilter.apply(list, seen: seen, minimum: 8) }
+            next[spec.id] = d.take(list, limit: spec.style == .top10 ? 10 : 20)
+        }
+        display = next
+    }
+
     // MARK: hero
 
     func loadHero(force: Bool = false) async {
@@ -51,17 +101,23 @@ final class HomeModel: ObservableObject {
         do {
             let items = try await tmdb.items(endpoint, kind: kind, maxAge: force ? 0 : Services.Age.list)
             let picked = Self.heroPick(items)
-            if picked != hero { withAnimation(Motion.fade) { hero = picked } }
+            if picked != hero {
+                withAnimation(Motion.fade) {
+                    hero = picked
+                    if heroIndex >= picked.count { heroIndex = 0 }
+                }
+            }
             heroFailed = nil
             memory?.index(items)
             await loadArt(picked)
+            await loadTrailers(picked)
         } catch {
             heroArtDone = true
             if hero.isEmpty { heroFailed = Services.message(error) }
         }
     }
 
-    /// Titles with a backdrop, best first, at most 6.
+    /// Titles with a backdrop and a poster, best first, at most 6.
     static func heroPick(_ items: [MediaItem]) -> [MediaItem] {
         Array(items.filter { $0.backdropPath != nil && $0.posterPath != nil }.prefix(6))
     }
@@ -79,6 +135,16 @@ final class HomeModel: ObservableObject {
         heroArtDone = true
     }
 
+    private func loadTrailers(_ items: [MediaItem]) async {
+        guard AutoplayPolicy.shared.allowed else { return }
+        for item in items where heroTrailers[item.id] == nil {
+            let d: MediaDetails?
+            if let c = tmdb.cachedDetails(item.kind, item.tmdbID) { d = c }
+            else { d = try? await tmdb.details(item.kind, item.tmdbID, maxAge: Services.Age.details) }
+            if let key = d?.trailer?.key { heroTrailers[item.id] = key }
+        }
+    }
+
     // MARK: rows
 
     /// Called when a row comes near the screen. Shows cached data, refreshes if old,
@@ -86,9 +152,12 @@ final class HomeModel: ObservableObject {
     func load(_ spec: RowSpec, force: Bool = false) async {
         if started.contains(spec.id) && !force { return }
         started.insert(spec.id)
-        if spec.style == .platforms {
+        switch spec.style {
+        case .platforms:
             await loadPlatforms()
-        } else {
+        case .genreTiles:
+            if let k = spec.kind { let g = await tmdb.genres(k); if !g.isEmpty { genres[k] = g } }
+        default:
             if case .some(.loaded) = rows[spec.id] {} else if let cached = tmdb.cachedItems(spec.endpoint, kind: spec.kind), !cached.isEmpty {
                 rows[spec.id] = .loaded(cached)
             }
@@ -97,13 +166,21 @@ final class HomeModel: ObservableObject {
                 if rows[spec.id] != .loaded(items) { rows[spec.id] = items.isEmpty ? .failed(L("ما فيه أعمال هنا الحين")) : .loaded(items) }
                 memory?.index(items)
                 prefetchImages(spec, items)
+                if spec.style == .logoWide { await loadCardArt(Array(shown(spec, items).prefix(6))) }
+                if spec.style != .top10, extra[spec.id] == nil {
+                    var q = spec.query
+                    q["page"] = "2"
+                    if let more = try? await tmdb.items(Endpoint(spec.path, q), kind: spec.kind, maxAge: Services.Age.list), !more.isEmpty {
+                        extra[spec.id] = more
+                    }
+                }
             } catch {
                 if case .some(.loaded) = rows[spec.id] {} else { rows[spec.id] = .failed(Services.message(error)) }
             }
         }
-        if let i = feed.rows.firstIndex(of: spec), i + 1 < feed.rows.count {
-            let next = feed.rows[i + 1]
-            if next.style != .platforms, !started.contains(next.id) {
+        if let i = specs.firstIndex(of: spec), i + 1 < specs.count {
+            let next = specs[i + 1]
+            if next.endpointBacked, !started.contains(next.id) {
                 let tmdb = self.tmdb
                 Task.detached(priority: .utility) { _ = try? await tmdb.data(next.endpoint, maxAge: Services.Age.list) }
             }
@@ -117,37 +194,73 @@ final class HomeModel: ObservableObject {
     }
 
     private func loadPlatforms() async {
-        if let p = try? await tmdb.platforms(maxAge: Services.Age.platforms), !p.isEmpty, p != platforms {
-            platforms = p
+        if let p = try? await tmdb.platforms(maxAge: Services.Age.platforms), !p.isEmpty, PlatformList.unique(p) != platforms {
+            platforms = PlatformList.unique(p)
+        }
+    }
+
+    private func loadCardArt(_ items: [MediaItem]) async {
+        for item in items where cardArt[item.id] == nil {
+            if let c = tmdb.cachedArt(item.kind, item.tmdbID) { cardArt[item.id] = c; continue }
+            if let a = await tmdb.art(item.kind, item.tmdbID) { cardArt[item.id] = a }
         }
     }
 
     private func prefetchImages(_ spec: RowSpec, _ items: [MediaItem]) {
         let first = items.prefix(6)
         switch spec.style {
-        case .wide:
-            let urls = first.compactMap { TMDBImage.url($0.backdropPath, .backdrop, pixelWidth: Screen.pixels(RowMetrics.wide)) }
+        case .wide, .logoWide, .seriesWide, .featured:
+            let px = max(1280, Screen.pixels(RowMetrics.wide))
+            let urls = first.compactMap { TMDBImage.url($0.backdropPath, .backdrop, pixelWidth: px) }
             ImagePipeline.shared.prefetch(urls, pixel: Screen.pixels(RowMetrics.wide))
-        case .poster, .top10, .bigPoster:
-            let w = spec.style == .bigPoster ? RowMetrics.bigPoster : RowMetrics.poster
+        case .poster, .top10, .bigPoster, .upcoming, .coverflow:
+            let w = (spec.style == .bigPoster || spec.style == .upcoming) ? RowMetrics.bigPoster : RowMetrics.poster
             let urls = first.compactMap { TMDBImage.url($0.posterPath, .poster, pixelWidth: Screen.pixels(w)) }
             ImagePipeline.shared.prefetch(urls, pixel: Screen.pixels(w * 1.5))
-        case .platforms:
+        case .platforms, .genreTiles:
             break
         }
+    }
+
+    /// Everything loaded on this feed, for فاجئني (optionally only one mood).
+    func surprisePool(mood: Mood?) -> [MediaItem] {
+        var seenIDs = Set<String>()
+        var all: [MediaItem] = []
+        for item in hero where seenIDs.insert(item.id).inserted { all.append(item) }
+        for spec in specs {
+            if case .some(.loaded(let items)) = rows[spec.id] {
+                for item in items where seenIDs.insert(item.id).inserted { all.append(item) }
+            }
+        }
+        guard let mood else { return all }
+        var picked = all.filter { $0.genreIDs.contains(mood.genre($0.kind)) }
+        for (id, state) in rows where id.hasPrefix("mood-\(mood.rawValue)") {
+            if case .loaded(let items) = state {
+                for item in items where !picked.contains(where: { $0.id == item.id }) { picked.append(item) }
+            }
+        }
+        return picked.count >= 6 ? picked : all
     }
 
     /// Full refresh (pull to refresh).
     func refresh() async {
         started.removeAll()
         await loadHero(force: true)
+        for spec in specs.prefix(4) { await load(spec, force: true) }
     }
 }
 
+extension RowSpec {
+    /// Rows backed by a TMDB list (not platforms or genre tiles).
+    var endpointBacked: Bool { style != .platforms && style != .genreTiles }
+}
+
 enum RowMetrics {
-    static let poster: CGFloat = 118
-    static let bigPoster: CGFloat = 150
+    static let poster: CGFloat = 120
+    static let bigPoster: CGFloat = 152
     static let top10: CGFloat = 112
     static let wide: CGFloat = 256
-    static let platform: CGFloat = 84
+    static let logoWide: CGFloat = 296
+    static let platform: CGFloat = 88
+    static let tile: CGFloat = 152
 }

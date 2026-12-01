@@ -44,6 +44,19 @@ targets:
     dependencies:
       - package: QBKit
 
+  QBUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: UITests
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.y.qbb2.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: QB
+    dependencies:
+      - target: QB
+
 schemes:
   QB:
     build:
@@ -51,5 +64,9 @@ schemes:
         QB: all
     run:
       config: Debug
+    test:
+      config: Debug
+      targets:
+        - QBUITests
     archive:
       config: Release

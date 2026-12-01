@@ -93,7 +93,7 @@ public final class TMDBClient: @unchecked Sendable {
         let fetch = self.fetch, cache = self.cache, now = self.now
         let task = sharedTask(for: key) {
             Task {
-                var request = URLRequest(url: url, timeoutInterval: 15)
+                var request = URLRequest(url: url, timeoutInterval: 10)
                 request.setValue("application/json", forHTTPHeaderField: "Accept")
                 let (data, status) = try await fetch(request)
                 guard (200..<300).contains(status) else { throw TMDBError.http(status) }
@@ -165,7 +165,7 @@ public final class TMDBClient: @unchecked Sendable {
 
     public func detailsEndpoint(_ kind: MediaKind, _ id: Int) -> Endpoint {
         Endpoint("\(kind.rawValue)/\(id)", [
-            "append_to_response": "credits,recommendations,similar,videos,images,translations",
+            "append_to_response": "credits,recommendations,similar,videos,images,translations," + (kind == .movie ? "release_dates" : "content_ratings"),
             "include_image_language": "\(languageCode),en,null",
             "include_video_language": "\(languageCode),en,null"
         ])
@@ -213,6 +213,7 @@ public final class TMDBClient: @unchecked Sendable {
         if similar.count < 6 { similar += (r.similar?.results ?? []).compactMap { $0.item(fallbackKind: kind) } }
         var seen = Set<String>()
         similar = similar.filter { $0.tmdbID != id && seen.insert($0.id).inserted }
+        let trailer = Self.trailer(r.videos?.results ?? [], language: lang)
         let seasons: [SeasonSummary] = (r.seasons ?? []).compactMap { s in
             guard let n = s.season_number, (s.episode_count ?? 0) > 0 else { return nil }
             return SeasonSummary(number: n, name: s.name ?? "", episodeCount: s.episode_count ?? 0,
@@ -224,20 +225,77 @@ public final class TMDBClient: @unchecked Sendable {
                             runtime: r.runtime ?? r.episode_run_time?.first,
                             seasonCount: r.number_of_seasons, episodeCount: r.number_of_episodes,
                             seasons: seasons, cast: cast, directors: Array(directors.prefix(3)),
-                            similar: Array(similar.prefix(18)), trailerKey: Self.trailerKey(r.videos?.results ?? [], language: lang),
-                            logoPath: Self.logoPath(r.images?.logos ?? [], language: lang), status: r.status)
+                            similar: Array(similar.prefix(18)), trailerKey: trailer?.key,
+                            logoPath: Self.logoPath(r.images?.logos ?? [], language: lang), status: r.status,
+                            trailer: trailer, certification: Self.certification(r, region: region),
+                            gallery: Self.gallery(r.images?.backdrops ?? []),
+                            logos: Self.logos(r.images?.logos ?? [], language: lang))
     }
 
-    static func trailerKey(_ videos: [RawVideo], language: String) -> String? {
-        let yt = videos.filter { $0.site == "YouTube" && $0.key.nonEmpty != nil }
-        func score(_ v: RawVideo) -> Int {
+    /// The trailer to play: YouTube only; a real Trailer beats a Teaser beats anything else;
+    /// app language first, then English; official first; then the highest resolution (2160, then 1080).
+    public static func pickTrailer(_ videos: [Trailer], site: (Trailer) -> Bool = { _ in true }, language: String) -> Trailer? {
+        func score(_ v: Trailer) -> Int {
             var s = 0
-            if v.type == "Trailer" { s += 4 } else if v.type == "Teaser" { s += 2 }
-            if v.official == true { s += 1 }
-            if v.iso_639_1 == language { s += 3 }
+            switch v.type {
+            case "Trailer": s += 1000
+            case "Teaser": s += 400
+            default: s += 0
+            }
+            if v.language == language { s += 300 } else if v.language == "en" { s += 150 }
+            if v.official { s += 60 }
+            switch v.size ?? 0 {
+            case 2160...: s += 30
+            case 1440..<2160: s += 20
+            case 1080..<1440: s += 15
+            case 720..<1080: s += 5
+            default: break
+            }
             return s
         }
-        return yt.max { score($0) < score($1) }?.key
+        return videos.filter(site).max { score($0) < score($1) }
+    }
+
+    static func trailer(_ videos: [RawVideo], language: String) -> Trailer? {
+        let list: [Trailer] = videos.compactMap { v in
+            guard v.site == "YouTube", let key = v.key.nonEmpty else { return nil }
+            return Trailer(key: key, language: v.iso_639_1, size: v.size, official: v.official ?? false, type: v.type ?? "")
+        }
+        return pickTrailer(list, language: language)
+    }
+
+    static func certification(_ r: RawDetails, region: String) -> String? {
+        for code in [region, "US"] {
+            if let c = r.release_dates?.results?.first(where: { $0.iso_3166_1 == code })?
+                .release_dates?.compactMap({ $0.certification.nonEmpty }).first { return c }
+            if let c = r.content_ratings?.results?.first(where: { $0.iso_3166_1 == code })?.rating.nonEmpty { return c }
+        }
+        return nil
+    }
+
+    /// Backdrops for the gallery: no-language (clean art) first, then by votes. At most 30.
+    static func gallery(_ images: [RawImage]) -> [GalleryImage] {
+        let list = images.compactMap { i -> (GalleryImage, Double)? in
+            guard let p = i.file_path.nonEmpty else { return nil }
+            return (GalleryImage(path: p, width: i.width ?? 1920, height: i.height ?? 1080, language: i.iso_639_1), i.vote_average ?? 0)
+        }
+        var seen = Set<String>()
+        return list.sorted { a, b in
+            let na = a.0.language == nil, nb = b.0.language == nil
+            return na != nb ? na : a.1 > b.1
+        }
+        .map(\.0)
+        .filter { seen.insert($0.path).inserted }
+        .prefix(30).map { $0 }
+    }
+
+    static func logos(_ images: [RawImage], language: String) -> [GalleryImage] {
+        let list = images.compactMap { i -> (GalleryImage, Double)? in
+            guard let p = i.file_path.nonEmpty else { return nil }
+            return (GalleryImage(path: p, width: i.width ?? 500, height: i.height ?? 160, language: i.iso_639_1), i.vote_average ?? 0)
+        }
+        func rank(_ g: GalleryImage) -> Int { g.language == language ? 0 : (g.language == "en" ? 1 : (g.language == nil ? 2 : 3)) }
+        return list.sorted { rank($0.0) != rank($1.0) ? rank($0.0) < rank($1.0) : $0.1 > $1.1 }.map(\.0).prefix(8).map { $0 }
     }
 
     /// Logo art: app language first, then English, then any language-free logo.
@@ -363,5 +421,67 @@ public final class TMDBClient: @unchecked Sendable {
 
     public func platforms(maxAge: TimeInterval) async throws -> [Platform] {
         Self.platforms(from: try await data(platformsEndpoint(), maxAge: maxAge), region: region)
+    }
+
+    // MARK: recommendations ("because you liked")
+
+    public func recommendationsEndpoint(_ item: MediaItem) -> Endpoint {
+        Endpoint("\(item.kind.rawValue)/\(item.tmdbID)/recommendations")
+    }
+
+    // MARK: people
+
+    /// People in a search/multi (or search/person) page, most popular first.
+    public static func people(from data: Data) -> [PersonHit] {
+        guard let page = try? JSONDecoder().decode(RawPage.self, from: data) else { return [] }
+        return (page.results ?? []).compactMap { r -> PersonHit? in
+            guard r.media_type == "person" || (r.media_type == nil && r.known_for != nil),
+                  let id = r.id, let name = r.name.nonEmpty else { return nil }
+            let known = (r.known_for ?? []).compactMap { $0.item(fallbackKind: nil) }
+            return PersonHit(id: id, name: name, profilePath: r.profile_path.nonEmpty, department: r.known_for_department,
+                             popularity: r.popularity ?? 0, knownFor: known)
+        }
+        .sorted { $0.popularity > $1.popularity }
+    }
+
+    public func personEndpoint(_ id: Int) -> Endpoint {
+        Endpoint("person/\(id)", ["append_to_response": "combined_credits,translations,images"])
+    }
+
+    public func cachedPerson(_ id: Int) -> PersonDetails? {
+        guard let e = cachedData(personEndpoint(id)) else { return nil }
+        return try? person(from: e.data)
+    }
+
+    public func person(_ id: Int, maxAge: TimeInterval) async throws -> PersonDetails {
+        try person(from: try await data(personEndpoint(id), maxAge: maxAge))
+    }
+
+    /// Biography in the app language, else English, else any. Credits deduplicated, best known first.
+    public func person(from data: Data) throws -> PersonDetails {
+        let r = try Self.decode(RawPersonDetails.self, data)
+        guard let id = r.id else { throw TMDBError.decoding }
+        let lang = languageCode
+        let translations = r.translations?.translations ?? []
+        func tr(_ code: String) -> String? { translations.first { $0.iso_639_1 == code }?.data?.biography.nonEmpty }
+        var bio = (r.biography ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        var bioLang = SmartSearch.hasArabic(bio) ? "ar" : lang
+        if bio.isEmpty, let t = tr(lang) { bio = t; bioLang = lang }
+        if bio.isEmpty, let t = tr("en") { bio = t; bioLang = "en" }
+        if bio.isEmpty, let any = translations.compactMap({ $0.data?.biography.nonEmpty }).first {
+            bio = any; bioLang = SmartSearch.hasArabic(any) ? "ar" : "en"
+        }
+        var seen = Set<String>()
+        let credits = ((r.combined_credits?.cast ?? []) + (r.combined_credits?.crew ?? []))
+            .compactMap { $0.item(fallbackKind: nil) }
+            .filter { seen.insert($0.id).inserted }
+            .sorted { $0.voteCount > $1.voteCount }
+        let photos = (r.images?.profiles ?? []).compactMap { i -> GalleryImage? in
+            guard let p = i.file_path.nonEmpty else { return nil }
+            return GalleryImage(path: p, width: i.width ?? 600, height: i.height ?? 900, language: nil)
+        }
+        return PersonDetails(id: id, name: r.name ?? "", biography: bio, biographyLanguage: bioLang,
+                             profilePath: r.profile_path.nonEmpty, birthday: r.birthday.nonEmpty, placeOfBirth: r.place_of_birth.nonEmpty,
+                             department: r.known_for_department, credits: Array(credits.prefix(60)), photos: Array(photos.prefix(20)))
     }
 }

@@ -12,14 +12,17 @@ enum SearchFilter: String, CaseIterable, Hashable {
     }
 }
 
-/// Search: instant local suggestions while typing, debounced network search (300 ms, stale requests
-/// cancelled, cached results), recent searches and suggested titles when empty.
+/// Search: forgiving local matches while typing (typos, Arabic or Latin letters, Eastern digits, with or without
+/// "ال"), debounced network search in Arabic and English at once (merged), actors with their works, recent
+/// searches and suggestions when empty, and an honest no-results screen with "maybe you mean".
 struct SearchView: View {
     @EnvironmentObject private var app: AppState
     @EnvironmentObject private var memory: SearchMemory
     @State private var query = ""
     @State private var filter: SearchFilter = .all
     @State private var results: [MediaItem] = []
+    @State private var people: [PersonHit] = []
+    @State private var local: [MediaItem] = []
     @State private var searching = false
     @State private var error: String?
     @State private var suggested: [MediaItem] = []
@@ -29,7 +32,7 @@ struct SearchView: View {
 
     var body: some View {
         ScrollView(.vertical) {
-            VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 16) {
                 Text(L("بحث")).font(Typo.largeTitle()).foregroundStyle(Theme.text)
                     .padding(.horizontal, Theme.pad)
                     .padding(.top, 8)
@@ -37,8 +40,9 @@ struct SearchView: View {
                 if trimmed.isEmpty {
                     emptyState
                 } else {
-                    Segmented(options: SearchFilter.allCases, title: { $0.title }, selection: $filter)
+                    Segmented(options: SearchFilter.allCases, title: { $0.title }, selection: $filter, idPrefix: "search.filter")
                         .padding(.horizontal, Theme.pad)
+                    if filter == .all, !people.isEmpty { peopleRow }
                     resultsList
                 }
                 TabBarSpacer()
@@ -50,14 +54,15 @@ struct SearchView: View {
         .toolbar(.hidden, for: .navigationBar)
         .task(id: trimmed) { await search(trimmed) }
         .task { await loadSuggested() }
+        .screenID("search")
     }
 
     // MARK: field
 
     private var field: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 12) {
             Image(systemName: "magnifyingglass").font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.text2)
-            TextField("", text: $query, prompt: Text(L("ابحث عن أفلام ومسلسلات…")).foregroundStyle(Theme.text3))
+            TextField("", text: $query, prompt: Text(L("ابحث عن أفلام ومسلسلات وممثلين…")).foregroundStyle(Theme.text3))
                 .font(.system(size: 16, weight: .medium))
                 .foregroundStyle(Theme.text)
                 .focused($focused)
@@ -65,6 +70,7 @@ struct SearchView: View {
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
                 .onSubmit { memory.remember(trimmed) }
+                .accessibilityIdentifier("search.field")
             if !query.isEmpty {
                 Button {
                     withAnimation(Motion.quickFade) { query = "" }
@@ -72,16 +78,17 @@ struct SearchView: View {
                     Image(systemName: "xmark.circle.fill").font(.system(size: 17)).foregroundStyle(Theme.text2)
                         .frame(width: 32, height: 32)
                 }
-                .buttonStyle(PressStyle(scale: 0.9))
+                .buttonStyle(FlatPressStyle())
                 .accessibilityLabel(L("مسح"))
+                .accessibilityIdentifier("search.clear")
                 .transition(.opacity)
             }
         }
-        .padding(.horizontal, 14)
+        .padding(.horizontal, 16)
         .frame(height: 48)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
-            .strokeBorder(focused ? Color.white.opacity(0.35) : Theme.hairline, lineWidth: focused ? 1 : 0.5))
+        .background(Theme.layer2, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
+            .strokeBorder(focused ? Color.white.opacity(0.4) : Theme.hairline, lineWidth: focused ? 1 : 0.5))
         .animation(Motion.quickFade, value: focused)
         .padding(.horizontal, Theme.pad)
     }
@@ -91,14 +98,15 @@ struct SearchView: View {
     @ViewBuilder
     private var emptyState: some View {
         if !memory.recent.isEmpty {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     Text(L("عمليات البحث الأخيرة")).font(Typo.section()).foregroundStyle(Theme.text)
                     Spacer()
                     Button(L("مسح")) { withAnimation(Motion.quickFade) { memory.clearRecent() } }
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(Theme.text)
-                        .buttonStyle(PressStyle())
+                        .buttonStyle(FlatPressStyle())
+                        .accessibilityIdentifier("search.recent.clear")
                 }
                 .padding(.horizontal, Theme.pad)
                 FlowChips(items: memory.recent) { q in query = q }
@@ -106,18 +114,34 @@ struct SearchView: View {
             }
         }
         if !suggested.isEmpty {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(L("مسلسلات وأفلام مقترحة")).font(Typo.section()).foregroundStyle(Theme.text)
-                    .padding(.horizontal, Theme.pad)
-                    .padding(.bottom, 8)
+            VStack(alignment: .leading, spacing: 8) {
+                SectionHeader(title: L("مسلسلات وأفلام مقترحة"))
                 LazyVStack(spacing: 12) {
                     ForEach(Array(suggested.prefix(12).enumerated()), id: \.element.id) { i, item in
-                        ResultRow(item: item).riseIn(i)
+                        ResultRow(item: item, identifier: "search.suggested.\(i)").riseIn(i)
                     }
                 }
                 .padding(.horizontal, Theme.pad)
             }
         }
+    }
+
+    // MARK: people
+
+    private var peopleRow: some View {
+        VStack(alignment: .leading, spacing: Theme.headerGap) {
+            SectionHeader(title: L("ممثلين"))
+            ScrollView(.horizontal) {
+                HStack(alignment: .top, spacing: 16) {
+                    ForEach(Array(people.prefix(10).enumerated()), id: \.element.id) { i, p in
+                        PersonChip(person: p).accessibilityIdentifier("search.people.\(i)")
+                    }
+                }
+                .padding(.horizontal, Theme.pad)
+            }
+            .scrollIndicators(.hidden)
+        }
+        .transition(.opacity)
     }
 
     // MARK: results
@@ -128,26 +152,49 @@ struct SearchView: View {
 
     @ViewBuilder
     private var resultsList: some View {
-        let local = memory.suggestions(trimmed).filter { s in !results.contains { $0.id == s.id } }
         let list = filtered
+        let extra = local.filter { s in !results.contains { $0.id == s.id } && (filter == .all || s.kind.rawValue == filter.rawValue) }
         if list.isEmpty && searching {
-            // Instant local matches while the network answers.
-            if local.isEmpty {
-                HStack { Spacer(); ProgressView().tint(.white); Spacer() }.padding(.top, 30)
+            if extra.isEmpty {
+                VStack(spacing: 12) {
+                    ForEach(0..<4, id: \.self) { _ in
+                        HStack(spacing: 12) {
+                            SkeletonBox(width: 132, height: 74, radius: 12)
+                            VStack(alignment: .leading, spacing: 8) {
+                                SkeletonBox(width: 150, height: 12, radius: 4)
+                                SkeletonBox(width: 90, height: 10, radius: 4)
+                            }
+                            Spacer()
+                        }
+                    }
+                }
+                .padding(.horizontal, Theme.pad)
             } else {
                 LazyVStack(spacing: 12) {
-                    ForEach(local.filter { filter == .all || $0.kind.rawValue == filter.rawValue }) { ResultRow(item: $0) }
+                    ForEach(Array(extra.enumerated()), id: \.element.id) { i, item in ResultRow(item: item, identifier: "search.result.\(i)") }
                 }
                 .padding(.horizontal, Theme.pad)
             }
         } else if let error, list.isEmpty {
             ErrorRetry(message: error) { Task { await search(trimmed, force: true) } }
         } else if list.isEmpty {
-            EmptyStateCard(icon: "magnifyingglass", title: L("ما لقينا نتائج"), message: L("جرّب اسمًا آخر أو اكتبه بالإنجليزي"))
-                .padding(.top, 10)
+            VStack(alignment: .leading, spacing: 16) {
+                EmptyStateCard(icon: "magnifyingglass", title: L("ما لقينا نتائج"), message: L("جرّب اسمًا آخر أو اكتبه بالإنجليزي"))
+                    .accessibilityIdentifier("search.noresults")
+                if !extra.isEmpty {
+                    SectionHeader(title: L("يمكن تقصد"))
+                    LazyVStack(spacing: 12) {
+                        ForEach(Array(extra.enumerated()), id: \.element.id) { i, item in
+                            ResultRow(item: item, identifier: "search.didyoumean.\(i)")
+                        }
+                    }
+                    .padding(.horizontal, Theme.pad)
+                }
+            }
+            .padding(.top, 8)
         } else {
             LazyVStack(spacing: 12) {
-                ForEach(list) { item in ResultRow(item: item) }
+                ForEach(Array(list.enumerated()), id: \.element.id) { i, item in ResultRow(item: item, identifier: "search.result.\(i)") }
             }
             .padding(.horizontal, Theme.pad)
             .animation(Motion.quickFade, value: list.map(\.id))
@@ -157,35 +204,56 @@ struct SearchView: View {
     // MARK: loading
 
     private func search(_ q: String, force: Bool = false) async {
-        guard q.count >= 2 else {
-            results = []; error = nil; searching = false
+        guard SmartSearch.fold(q).count >= 2 else {
+            results = []; people = []; local = []; error = nil; searching = false
             return
         }
         searching = true
+        memory.pending = q
+        // Instant forgiving local matches (off the main thread).
+        let pool = memory.snapshot()
+        let hits = await Task.detached(priority: .userInitiated) { SmartSearch.fuzzy(q, in: pool, limit: 8) }.value
+        guard !Task.isCancelled else { return }
+        local = hits
         // Debounce: a new keystroke cancels this task before the request starts.
         if !force {
             try? await Task.sleep(nanoseconds: 300_000_000)
             guard !Task.isCancelled else { return }
         }
-        let endpoint = Endpoint("search/multi", ["query": q, "include_adult": "false", "page": "1"])
-        if let cached = app.tmdb.cachedItems(endpoint, kind: nil), !cached.isEmpty { results = Self.rank(cached) }
-        do {
-            let items = try await app.tmdb.items(endpoint, kind: nil, maxAge: Services.Age.search)
-            guard !Task.isCancelled else { return }
-            withAnimation(Motion.quickFade) { results = Self.rank(items) }
-            error = nil
-            memory.index(items)
-        } catch {
-            guard !Task.isCancelled else { return }
-            if results.isEmpty { self.error = Services.message(error) }
+        let primary = app.tmdb
+        let other = Services.searchClients[app.language == .arabic ? .english : .arabic] ?? primary
+        let e = Endpoint("search/multi", ["query": q, "include_adult": "false", "page": "1"])
+        async let a = try? primary.data(e, maxAge: Services.Age.search)
+        async let b = try? other.data(e, maxAge: Services.Age.search)
+        let (da, db) = await (a, b)
+        guard !Task.isCancelled else { return }
+        var merged = (da.flatMap { try? TMDBClient.items(from: $0, kind: nil) }) ?? []
+        for item in (db.flatMap { try? TMDBClient.items(from: $0, kind: nil) }) ?? [] where !merged.contains(where: { $0.id == item.id }) {
+            merged.append(item)
         }
+        // Arabic letters for a Latin title: one more try with the Latin spelling.
+        if merged.count < 3, SmartSearch.hasArabic(q) {
+            let le = Endpoint("search/multi", ["query": SmartSearch.latin(q), "include_adult": "false", "page": "1"])
+            if let d = try? await primary.data(le, maxAge: Services.Age.search),
+               let more = try? TMDBClient.items(from: d, kind: nil) {
+                for item in more where SmartSearch.score(q, item: item) > 0.5 && !merged.contains(where: { $0.id == item.id }) {
+                    merged.append(item)
+                }
+            }
+        }
+        guard !Task.isCancelled else { return }
+        if da == nil && db == nil && merged.isEmpty {
+            if results.isEmpty { error = Services.message(TMDBError.offline) }
+        } else {
+            error = nil
+        }
+        let withArt = merged.filter { $0.posterPath != nil || $0.backdropPath != nil }
+        withAnimation(Motion.quickFade) {
+            results = SmartSearch.rank(withArt.isEmpty ? merged : withArt, query: q)
+            people = da.map { TMDBClient.people(from: $0) } ?? []
+        }
+        memory.index(merged)
         searching = false
-    }
-
-    /// Titles with artwork and votes first, keeping TMDB's order otherwise.
-    static func rank(_ items: [MediaItem]) -> [MediaItem] {
-        let withArt = items.filter { $0.posterPath != nil || $0.backdropPath != nil }
-        return withArt.isEmpty ? items : withArt
     }
 
     private func loadSuggested() async {
@@ -198,25 +266,53 @@ struct SearchView: View {
     }
 }
 
-/// Result row: wide thumbnail, title, meta, play-style chevron circle.
-struct ResultRow: View {
-    let item: MediaItem
-    @EnvironmentObject private var memory: SearchMemory
+/// Actor found by search: round photo and name; opens the person page.
+private struct PersonChip: View {
+    let person: PersonHit
+    @Environment(\.present) private var present
 
     var body: some View {
-        NavigationLink(value: Route.title(item)) {
+        Button {
+            present(.person(id: person.id, name: person.name, profilePath: person.profilePath))
+        } label: {
+            VStack(spacing: 8) {
+                RemoteImage(path: person.profilePath, kind: .profile, width: 72, height: 72)
+                    .frame(width: 72, height: 72)
+                    .background(Theme.cardHigh)
+                    .overlay {
+                        if person.profilePath == nil {
+                            Image(systemName: "person.fill").font(.system(size: 24)).foregroundStyle(Theme.text3)
+                        }
+                    }
+                    .clipShape(Circle())
+                    .overlay(Circle().strokeBorder(Color.white.opacity(0.18), lineWidth: 1))
+                Text(person.name).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1)
+            }
+            .frame(width: 84)
+        }
+        .buttonStyle(FlatPressStyle())
+    }
+}
+
+/// Result row: wide thumbnail, title, meta, chevron circle. Opens Details as a card sheet.
+struct ResultRow: View {
+    let item: MediaItem
+    var identifier: String? = nil
+
+    var body: some View {
+        CardLink(item: item, source: "search|\(item.id)", identifier: identifier) {
             HStack(spacing: 12) {
                 RemoteImage(path: item.backdropPath ?? item.posterPath, kind: item.backdropPath == nil ? .poster : .backdrop, width: 132, height: 74)
                     .frame(width: 132, height: 74)
                     .background(Theme.placeholder)
-                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
                 VStack(alignment: .leading, spacing: 4) {
                     Text(item.title).font(Typo.rowTitle()).foregroundStyle(Theme.text).lineLimit(2)
                         .multilineTextAlignment(.leading)
                     Text(MetaLine.short(item)).font(Typo.secondary()).foregroundStyle(Theme.text2).lineLimit(1)
                 }
-                Spacer(minLength: 6)
+                Spacer(minLength: 8)
                 Image(systemName: "chevron.forward")
                     .font(.system(size: 13, weight: .bold))
                     .foregroundStyle(Theme.text)
@@ -225,8 +321,6 @@ struct ResultRow: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(CardPressStyle())
-        .simultaneousGesture(TapGesture().onEnded { memory.remember(item.title) })
     }
 }
 
@@ -245,11 +339,12 @@ struct FlowChips: View {
                     }
                     .foregroundStyle(Theme.text)
                     .padding(.horizontal, 12)
-                    .frame(height: 34)
-                    .background(Theme.card, in: Capsule())
-                    .overlay(Capsule().strokeBorder(Theme.hairline, lineWidth: 0.5))
+                    .frame(height: 36)
+                    .background(Theme.layer2, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
                 }
                 .buttonStyle(PressStyle())
+                .accessibilityIdentifier("search.recent.\(items.firstIndex(of: q) ?? 0)")
             }
         }
     }

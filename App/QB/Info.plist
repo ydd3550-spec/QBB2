@@ -51,6 +51,8 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>QBB2 يحفظ الصور اللي تختارها في الصور.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>QBB2 يتصل بالإضافات والخوادم على شبكتك المحلية لتشغيل الفيديو.</string>
 	<key>UIBackgroundModes</key>
@@ -61,10 +63,6 @@
 	<dict>
 		<key>UIColorName</key>
 		<string>LaunchBackground</string>
-		<key>UIImageName</key>
-		<string>LaunchLogo</string>
-		<key>UIImageRespectsSafeAreaInsets</key>
-		<false/>
 	</dict>
 	<key>UIApplicationSceneManifest</key>
 	<dict>

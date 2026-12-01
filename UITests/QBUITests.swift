@@ -1,0 +1,378 @@
+import XCTest
+
+/// Walks every screen and control on a simulator, with a screenshot of each screen (kept as attachments and
+/// exported by CI). Needs the TMDB key in the runner environment (TEST_RUNNER_QB_TMDB_KEY), never printed.
+final class QBUITests: XCTestCase {
+    private var app: XCUIApplication!
+    private var shotIndex = 0
+    private var prefix = ""
+
+    override func setUp() {
+        super.setUp()
+        continueAfterFailure = true
+    }
+
+    // MARK: helpers
+
+    private func launch(language: String, reset: Bool = true, env: [String: String] = [:]) {
+        app = XCUIApplication()
+        app.launchArguments = ["-language", language, "-AppleLanguages", "(\(language))"]
+        if reset { app.launchArguments.append("-QBUITestReset") }
+        var e = env
+        if let key = ProcessInfo.processInfo.environment["QB_TMDB_KEY"], !key.isEmpty { e["QB_TMDB_KEY"] = key }
+        if e["QB_NO_TRAILERS"] == nil { e["QB_NO_TRAILERS"] = "1" }
+        app.launchEnvironment = e
+        app.launch()
+        prefix = language
+    }
+
+    private func el(_ id: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: id).firstMatch
+    }
+
+    @discardableResult
+    private func wait(_ id: String, _ timeout: TimeInterval = 15, file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
+        let e = el(id)
+        XCTAssertTrue(e.waitForExistence(timeout: timeout), "missing \(id)", file: file, line: line)
+        return e
+    }
+
+    private func gone(_ id: String, _ timeout: TimeInterval = 8) -> Bool {
+        let e = el(id)
+        let p = NSPredicate(format: "exists == false")
+        return XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: p, object: e)], timeout: timeout) == .completed
+    }
+
+    private func shot(_ name: String) {
+        shotIndex += 1
+        let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        a.name = String(format: "%@-%02d-%@", prefix, shotIndex, name)
+        a.lifetime = .keepAlways
+        add(a)
+    }
+
+    private func tap(_ id: String, file: StaticString = #filePath, line: UInt = #line) {
+        let e = wait(id, file: file, line: line)
+        if e.exists { e.tap() }
+    }
+
+    /// Scrolls the main scroll view until the element is on screen.
+    @discardableResult
+    private func scrollTo(_ id: String, maxSwipes: Int = 12) -> XCUIElement {
+        let e = el(id)
+        var n = 0
+        while (!e.exists || !e.isHittable) && n < maxSwipes {
+            app.swipeUp(velocity: .slow)
+            n += 1
+        }
+        XCTAssertTrue(e.exists, "could not scroll to \(id)")
+        return e
+    }
+
+    private func scrollToTop() {
+        for _ in 0..<8 { app.swipeDown(velocity: .fast) }
+    }
+
+    /// Closes the top card sheet with a downward drag from its top area.
+    private func dismissSheet() {
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95))
+        start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0)
+    }
+
+    private func waitHome() {
+        wait("tab.home", 20)
+        _ = gone("launchOverlay", 5)
+        wait("hero.play", 30)
+    }
+
+    // MARK: 1. Arabic: every screen and control
+
+    func test1_ArabicWalkthrough() {
+        launch(language: "ar")
+        XCTAssertTrue(el("launchOverlay").exists || el("tab.home").exists)
+        waitHome()
+        shot("home")
+        for t in ["tab.home", "tab.search", "tab.mybox", "tab.downloads"] { XCTAssertTrue(el(t).exists, t) }
+
+        // Hero: My Box button morphs inside itself (no toast), swipe, segments.
+        let box = wait("hero.box")
+        XCTAssertEqual(box.value as? String, "empty")
+        box.tap()
+        XCTAssertEqual(el("hero.box").value as? String, "saved")
+        shot("hero-box-saved")
+        el("hero.box").tap()
+        XCTAssertEqual(el("hero.box").value as? String, "empty")
+        el("hero").swipeLeft()
+        wait("hero.segments")
+        shot("hero-swiped")
+
+        // Hero play opens Details (card sheet).
+        tap("hero.play")
+        wait("details", 10)
+        shot("details-from-hero")
+        dismissSheet()
+        XCTAssertTrue(gone("details"), "details sheet should close on swipe down")
+
+        // Top 10 card → Details; actions.
+        let card = scrollTo("card.top10.0")
+        card.tap()
+        wait("details", 10)
+        wait("details.box")
+        shot("details")
+        let dbox = el("details.box")
+        dbox.tap()
+        XCTAssertEqual(el("details.box").value as? String, "saved")
+        shot("details-box-saved")
+        XCTAssertFalse(el("toast").exists, "no toast anywhere")
+        tap("details.share")
+        let shareClose = app.buttons["header.closeButton"]
+        let shareShown = shareClose.waitForExistence(timeout: 6) || app.otherElements["ActivityListView"].waitForExistence(timeout: 2)
+        XCTAssertTrue(shareShown, "share sheet")
+        shot("share-sheet")
+        if shareClose.exists { shareClose.tap() } else { app.swipeDown(velocity: .fast) }
+        _ = gone("ActivityListView", 3)
+        if el("details.trailer").waitForExistence(timeout: 5) {
+            el("details.trailer").tap()
+            if el("trailer.screen").waitForExistence(timeout: 5) {
+                sleep(2)
+                shot("trailer-fullscreen")
+                if !el("trailer.close").isHittable { app.tap() }
+                tap("trailer.close")
+                _ = gone("trailer.screen")
+            }
+        }
+        if el("gallery.0").waitForExistence(timeout: 5) {
+            scrollTo("gallery.0").tap()
+            wait("gallery.viewer")
+            wait("gallery.save")
+            sleep(1)
+            shot("gallery")
+            el("gallery.viewer").swipeLeft()
+            shot("gallery-next")
+            tap("gallery.close")
+            _ = gone("gallery.viewer")
+        }
+        if el("cast.0").waitForExistence(timeout: 5) {
+            scrollTo("cast.0").tap()
+            wait("person", 10)
+            sleep(1)
+            shot("person")
+            dismissSheet()
+            _ = gone("person")
+        }
+        if el("similar.0").waitForExistence(timeout: 3) {
+            scrollTo("similar.0").tap()
+            wait("details", 10)
+            shot("similar-details-stacked")
+            dismissSheet()
+        }
+        scrollToTop()
+        dismissSheet()
+        _ = gone("details")
+
+        // Pills switch Home in place.
+        scrollToTop()
+        for p in ["movies", "series", "arabic", "anime", "korean", "kids"] {
+            tap("pill.\(p)")
+            sleep(2)
+            shot("pill-\(p)")
+        }
+
+        // Series: seasons and episodes.
+        tap("pill.series")
+        sleep(2)
+        scrollTo("card.s-top10.0").tap()
+        wait("details", 10)
+        if el("season.1").waitForExistence(timeout: 10) {
+            scrollTo("season.1")
+            wait("episode.1", 10)
+            shot("series-episodes")
+            if el("season.2").exists {
+                el("season.2").tap()
+                wait("episode.1", 10)
+                shot("series-season-2")
+            }
+        }
+        scrollToTop()
+        dismissSheet()
+        _ = gone("details")
+        tap("pill.all")
+        sleep(1)
+
+        // Genres once at the top: each name once.
+        tap("pill.categories")
+        wait("genres.panel")
+        wait("genre.panel.0", 10)
+        sleep(1)
+        shot("genres-panel")
+        let genreLabels = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'genre.panel.'")).allElementsBoundByIndex.map(\.label)
+        XCTAssertEqual(genreLabels.count, Set(genreLabels).count, "each genre once")
+        el("genre.panel.0").tap()
+        wait("browse", 10)
+        wait("browse.top.0", 15)
+        shot("genre-page-top10")
+        app.navigationBars.buttons.firstMatch.tap()
+
+        // Greeting, moods, surprise.
+        scrollToTop()
+        wait("greeting")
+        let mood = scrollTo("mood.laugh")
+        mood.tap()
+        wait("row.mood-laugh-movie", 10)
+        shot("mood-row")
+        tap("surprise.button")
+        wait("surprise.overlay")
+        wait("surprise.watch", 8)
+        shot("surprise-landed")
+        tap("surprise.again")
+        wait("surprise.watch", 8)
+        tap("surprise.close")
+        _ = gone("surprise.overlay")
+
+        // Platforms (once, lower down) and see-all.
+        let plat = scrollTo("platform.0")
+        let platLabels = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'platform.'")).allElementsBoundByIndex.map(\.label)
+        XCTAssertEqual(platLabels.count, Set(platLabels).count, "each platform once")
+        plat.tap()
+        wait("browse", 10)
+        sleep(2)
+        shot("platform-page")
+        app.navigationBars.buttons.firstMatch.tap()
+        scrollToTop()
+        scrollTo("seeAll.top10").tap()
+        wait("browse", 10)
+        shot("see-all")
+        app.navigationBars.buttons.firstMatch.tap()
+
+        // Pull to refresh: the Q draws.
+        scrollToTop()
+        let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
+        let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9))
+        from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.3)
+        XCTAssertTrue(el("refresh.indicator").waitForExistence(timeout: 3), "refresh indicator")
+        shot("pull-to-refresh")
+        sleep(2)
+
+        // Settings sheet.
+        tap("home.settings")
+        wait("settings.sheet")
+        shot("settings")
+        tap("settings.close")
+
+        // Search: typing, filters, typo, Arabic, actor, recent.
+        tap("tab.search")
+        wait("search")
+        shot("search-empty")
+        let field = wait("search.field")
+        field.tap()
+        field.typeText("breaking bad")
+        wait("search.result.0", 15)
+        shot("search-results")
+        tap("search.filter.1")
+        tap("search.filter.2")
+        tap("search.filter.0")
+        tap("search.clear")
+        field.tap()
+        field.typeText("braeking bad")
+        wait("search.result.0", 15)
+        shot("search-typo")
+        tap("search.clear")
+        field.tap()
+        field.typeText("tom hanks")
+        if el("search.people.0").waitForExistence(timeout: 15) {
+            shot("search-actor")
+            el("search.people.0").tap()
+            wait("person", 10)
+            shot("search-person")
+            dismissSheet()
+        } else {
+            XCTFail("actor search showed no people")
+        }
+        tap("search.clear")
+        if el("search.recent.0").waitForExistence(timeout: 3) { shot("search-recent") }
+
+        // My Box with an item.
+        tap("tab.mybox")
+        wait("mybox")
+        wait("mybox.item.0", 5)
+        shot("mybox")
+        tap("mybox.filter.1")
+        tap("mybox.filter.0")
+
+        // Downloads empty.
+        tap("tab.downloads")
+        wait("downloads.empty")
+        shot("downloads")
+
+        // Tab reselect returns home to its first page.
+        tap("tab.home")
+        tap("tab.home")
+        wait("hero.play")
+    }
+
+    // MARK: 2. English
+
+    func test2_EnglishLocale() {
+        launch(language: "en")
+        waitHome()
+        XCTAssertEqual(el("tab.home").label, "Home")
+        shot("home")
+        scrollTo("card.top10.0").tap()
+        wait("details", 10)
+        shot("details")
+        dismissSheet()
+        tap("tab.search")
+        let f = wait("search.field")
+        f.tap()
+        f.typeText("dune")
+        wait("search.result.0", 15)
+        shot("search")
+    }
+
+    // MARK: 3. Reduce Motion
+
+    func test3_ReduceMotion() {
+        launch(language: "ar", env: ["QB_REDUCE_MOTION": "1"])
+        waitHome()
+        shot("home-reduce-motion")
+        tap("hero.box")
+        XCTAssertEqual(el("hero.box").value as? String, "saved")
+        tap("hero.box")
+        tap("hero.play")
+        wait("details", 10)
+        shot("details-reduce-motion")
+        dismissSheet()
+        scrollToTop()
+        tap("surprise.button")
+        wait("surprise.watch", 6)
+        shot("surprise-reduce-motion")
+        tap("surprise.close")
+    }
+
+    // MARK: 4. Tap-to-screen latency
+
+    func test4_TapLatency() {
+        launch(language: "ar")
+        waitHome()
+        let card = scrollTo("card.top10.1")
+        let start = Date()
+        card.tap()
+        XCTAssertTrue(el("details").waitForExistence(timeout: 5))
+        let ms = Int(Date().timeIntervalSince(start) * 1000)
+        let a = XCTAttachment(string: "tap → details visible: \(ms) ms (includes XCUITest overhead)")
+        a.name = "latency"
+        a.lifetime = .keepAlways
+        add(a)
+        XCTAssertLessThan(ms, 2500, "Details must open fast")
+    }
+
+    // MARK: 5. Offline launch from cache (runs after the others filled the cache)
+
+    func test5_OfflineLaunchFromCache() {
+        launch(language: "ar", reset: false, env: ["QB_OFFLINE": "1"])
+        waitHome()
+        XCTAssertTrue(scrollTo("card.top10.0").exists, "cached rows show offline")
+        shot("offline-home")
+    }
+}

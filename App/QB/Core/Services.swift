@@ -6,13 +6,26 @@ enum Services {
     static let cache = ResponseCache(directory: ResponseCache.defaultDirectory("tmdb"))
 
     /// TMDB key injected into Info.plist at build time (GitHub secret TMDB_API_KEY). Never in code.
+    /// UI tests pass the key in the launch environment instead (QB_TMDB_KEY), never printed.
     static let tmdbKey: String = {
-        (Bundle.main.object(forInfoDictionaryKey: "QB_TMDB_KEY") as? String ?? "")
+        let plist = (Bundle.main.object(forInfoDictionaryKey: "QB_TMDB_KEY") as? String ?? "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
+        if !plist.isEmpty { return plist }
+        return (ProcessInfo.processInfo.environment["QB_TMDB_KEY"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
     }()
 
+    /// UI test switch: behave as if there is no internet (proves the cached launch).
+    static let offline = ProcessInfo.processInfo.environment["QB_OFFLINE"] == "1"
+
+    /// Search asks TMDB in both languages and merges (Arabic names and English names both find the title).
+    static let searchClients: [AppLanguage: TMDBClient] = [.arabic: tmdb(.arabic), .english: tmdb(.english)]
+
     static func tmdb(_ language: AppLanguage) -> TMDBClient {
-        TMDBClient(apiKey: tmdbKey, language: language.tmdb, region: "SA", cache: cache)
+        if offline {
+            return TMDBClient(apiKey: tmdbKey.isEmpty ? "offline" : tmdbKey, language: language.tmdb, region: "SA", cache: cache,
+                              fetch: { _ in throw TMDBError.offline })
+        }
+        return TMDBClient(apiKey: tmdbKey, language: language.tmdb, region: "SA", cache: cache)
     }
 
     /// How old cached data may be before a quiet refresh.

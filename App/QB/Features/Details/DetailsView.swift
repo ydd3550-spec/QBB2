@@ -3,19 +3,35 @@ import QBKit
 
 struct DetailsView: View {
     let item: MediaItem
+    let source: String?
     @EnvironmentObject private var app: AppState
+    @EnvironmentObject private var memory: SearchMemory
 
     var body: some View {
         DetailsContent(item: item, tmdb: app.tmdb)
+            .onAppear {
+                UsageStore.shared.opened(item, source: source)
+                if source?.hasPrefix("search") == true { memory.commitPending() }
+            }
     }
 }
 
+/// The title page: stretchy header with the trailer playing muted after 1.5 s, title logo, gold-free rating ring,
+/// staggered info chips, actions that answer inside themselves, story, episodes, photos, cast, similar.
 private struct DetailsContent: View {
     @StateObject private var model: DetailsModel
+    @StateObject private var engine = TrailerEngine()
+    @ObservedObject private var policy = AutoplayPolicy.shared
     @EnvironmentObject private var app: AppState
     @EnvironmentObject private var library: LibraryStore
-    @Environment(\.openURL) private var openURL
+    @Environment(\.present) private var present
+    @Environment(\.scenePhase) private var phase
     @State private var storyExpanded = false
+    @State private var headerOnScreen = true
+    @State private var scrolling = false
+    @State private var trailerKey: String?
+    @State private var trailerShakes = 0
+    @Namespace private var seasonNS
 
     init(item: MediaItem, tmdb: TMDBClient) {
         _model = StateObject(wrappedValue: DetailsModel(item: item, tmdb: tmdb))
@@ -23,6 +39,8 @@ private struct DetailsContent: View {
 
     /// Card data at once, richer data when it arrives.
     private var item: MediaItem { model.details?.item ?? model.item }
+    private var loading: Bool { model.details == nil && model.error == nil }
+    private var mayPlay: Bool { headerOnScreen && phase == .active && policy.allowed && app.trailer == nil }
 
     var body: some View {
         GeometryReader { geo in
@@ -30,140 +48,211 @@ private struct DetailsContent: View {
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: 0) {
                     header(w: w)
-                    VStack(alignment: .leading, spacing: 26) {
-                        titleBlock.riseIn(0)
-                        actions.riseIn(1)
-                        story.riseIn(2)
-                        if let error = model.error, model.details == nil {
-                            ErrorRetry(message: error) { Task { await model.load() } }
+                    VStack(alignment: .leading, spacing: 24) {
+                        titleBlock
+                        actions
+                        if loading {
+                            DetailsSkeleton()
+                                .transition(.opacity)
+                        } else {
+                            Group {
+                                infoRow
+                                story
+                                if let error = model.error, model.details == nil {
+                                    ErrorRetry(message: error) { Task { await model.load() } }
+                                }
+                                if item.kind == .tv { seasonsSection }
+                                gallerySection
+                                castSection
+                                similarSection(w: w)
+                            }
+                            .transition(.opacity)
                         }
-                        if item.kind == .tv { seasonsSection(w: w) }
-                        castSection
-                        similarSection(w: w)
                     }
-                    .padding(.top, -36)
+                    .padding(.top, -40)
+                    .animation(Motion.reveal, value: loading)
                     TabBarSpacer()
                 }
             }
             .scrollIndicators(.hidden)
             .ignoresSafeArea(edges: .top)
+            .onScrollGeometryChange(for: Bool.self) { g in
+                g.contentOffset.y + g.contentInsets.top < w * 0.7
+            } action: { _, on in
+                if on != headerOnScreen { headerOnScreen = on }
+            }
+            .onScrollPhaseChange { _, new in
+                let moving = new != .idle
+                if moving != scrolling { scrolling = moving }
+            }
         }
         .background(Theme.bg.ignoresSafeArea())
         .toolbarBackground(.hidden, for: .navigationBar)
         .navigationBarTitleDisplayMode(.inline)
         .task { await model.load() }
+        .task(id: "\(model.details?.trailer?.key ?? "")-\(mayPlay && !scrolling)") { await mountTrailer() }
+        .onChange(of: mayPlay) { _, ok in if !ok { trailerKey = nil } }
+        .onChange(of: engine.phase) { _, p in if p == .failed || p == .ended { trailerKey = nil } }
+        .screenID("details")
     }
 
-    // MARK: header
+    // MARK: header (stretchy, trailer on top of the art once it plays cleanly)
 
     private func header(w: CGFloat) -> some View {
-        let h = w * 0.78
+        let h = (w * 1.05).rounded()
         return ZStack(alignment: .bottom) {
-            RemoteImage(path: item.backdropPath ?? model.item.backdropPath, kind: .backdrop, width: w, height: h)
-                .frame(width: w, height: h)
-                .background(Theme.placeholder)
-                .clipped()
-            LinearGradient(stops: [.init(color: .black.opacity(0.5), location: 0),
-                                   .init(color: .clear, location: 0.3),
-                                   .init(color: .clear, location: 0.55),
+            ZStack {
+                Theme.placeholder
+                RemoteImage(path: item.backdropPath ?? model.item.backdropPath, kind: .backdrop, width: w, height: h,
+                            quality: .original(decodeScale: 1))
+                    .frame(width: w, height: h)
+                if loading { Color.clear.shimmer() }
+                if let key = trailerKey {
+                    TrailerLayer(key: key, engine: engine)
+                        .frame(width: w, height: h)
+                        .id(key)
+                }
+            }
+            .frame(width: w, height: h)
+            .clipped()
+            .visualEffect { content, proxy in
+                let y = proxy.frame(in: .scrollView).minY
+                return content
+                    .offset(y: y < 0 ? -y * 0.4 : 0)
+                    .scaleEffect(y > 0 ? 1 + y / max(1, proxy.size.height) : 1, anchor: .bottom)
+            }
+            LinearGradient(stops: [.init(color: .black.opacity(0.55), location: 0),
+                                   .init(color: .clear, location: 0.28),
+                                   .init(color: .clear, location: 0.5),
                                    .init(color: .black, location: 1)],
                            startPoint: .top, endPoint: .bottom)
+                .allowsHitTesting(false)
+            if engine.visible {
+                MuteButton(muted: engine.muted) { engine.muted.toggle() }
+                    .accessibilityIdentifier("details.mute")
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .padding(.trailing, 12)
+                    .padding(.bottom, 56)
+                    .transition(.opacity)
+            }
         }
         .frame(width: w, height: h)
+        .animation(Motion.fade, value: engine.visible)
+    }
+
+    private func mountTrailer() async {
+        guard trailerKey == nil, mayPlay, !scrolling, let key = model.details?.trailer?.key else { return }
+        try? await Task.sleep(nanoseconds: 1_500_000_000)
+        guard !Task.isCancelled, mayPlay else { return }
+        engine.muted = true
+        engine.start()
+        trailerKey = key
     }
 
     // MARK: title
 
     private var titleBlock: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
             if let logo = model.details?.logoPath {
-                RemoteImage(path: logo, kind: .logo, width: 240, height: 84, mode: .fit)
-                    .frame(width: 240, height: 84)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityLabel(item.title)
+                LogoReveal(key: logo) {
+                    RemoteImage(path: logo, kind: .logo, width: 248, height: 88, mode: .fit)
+                        .frame(width: 248, height: 88, alignment: .leading)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityLabel(item.title)
+                Text(item.title).font(Typo.rowTitle()).foregroundStyle(Theme.text2)
+            } else if loading {
+                SkeletonBox(width: 200, height: 56, radius: 12)
                 Text(item.title).font(Typo.rowTitle()).foregroundStyle(Theme.text2)
             } else {
                 Text(item.title)
-                    .font(.system(size: 28, weight: .heavy))
+                    .font(.system(size: 30, weight: .heavy))
                     .foregroundStyle(Theme.text)
                     .lineLimit(3)
             }
-            metaRow
+        }
+        .padding(.horizontal, Theme.pad)
+    }
+
+    // MARK: rating ring + chips + genres
+
+    private var infoRow: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                if item.ratingText != nil { RatingRing(rating: item.rating) }
+                ScrollView(.horizontal) {
+                    HStack(spacing: 8) {
+                        ForEach(Array(chips.enumerated()), id: \.offset) { i, c in
+                            InfoChip(text: c.text, icon: c.icon, strong: c.strong, index: i)
+                        }
+                    }
+                }
+                .scrollIndicators(.hidden)
+            }
             if let genres = model.details?.genres, !genres.isEmpty {
                 ScrollView(.horizontal) {
-                    HStack(spacing: 6) {
-                        ForEach(genres, id: \.self) { g in
-                            Text(g)
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(Theme.text)
-                                .padding(.horizontal, 10)
-                                .frame(height: 26)
-                                .background(Theme.control, in: Capsule())
-                                .overlay(Capsule().strokeBorder(Theme.hairline, lineWidth: 0.5))
-                        }
+                    HStack(spacing: 8) {
+                        ForEach(Array(genres.enumerated()), id: \.offset) { i, g in GenreChip(text: g, index: i + 2) }
                     }
                 }
                 .scrollIndicators(.hidden)
             }
         }
         .padding(.horizontal, Theme.pad)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("details.info")
     }
 
-    private var metaRow: some View {
-        HStack(spacing: 8) {
-            if let r = item.ratingText {
-                HStack(spacing: 3) {
-                    Image(systemName: "star.fill").font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.red)
-                    Text(r).font(.system(size: 13, weight: .bold)).foregroundStyle(Theme.text)
-                }
-            }
-            ForEach(metaParts, id: \.self) { part in
-                Text(part).font(Typo.secondary()).foregroundStyle(Theme.text2)
-            }
-            Text(item.kind == .movie ? L("فيلم") : L("مسلسل"))
-                .font(.system(size: 11, weight: .bold))
-                .foregroundStyle(Theme.text)
-                .padding(.horizontal, 6)
-                .frame(height: 20)
-                .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Theme.hairlineStrong, lineWidth: 1))
-        }
-        .lineLimit(1)
-    }
-
-    private var metaParts: [String] {
-        var parts: [String] = []
-        if let y = item.year { parts.append(y) }
+    private var chips: [(text: String, icon: String?, strong: Bool)] {
+        var out: [(String, String?, Bool)] = []
+        out.append((item.kind == .movie ? L("فيلم") : L("مسلسل"), item.kind == .movie ? "film" : "tv", true))
+        if let y = item.year { out.append((y, nil, false)) }
         if item.kind == .movie {
-            if let r = Format.runtime(model.details?.runtime) { parts.append(r) }
+            if let r = Format.runtime(model.details?.runtime) { out.append((r, "clock", false)) }
         } else if let s = Format.seasons(model.details?.seasonCount) {
-            parts.append(s)
+            out.append((s, "square.stack", false))
         }
-        return parts
+        if let c = model.details?.certification { out.append((c, nil, false)) }
+        if item.kind == .tv, let st = Format.status(model.details?.status) { out.append((st, nil, false)) }
+        return out.map { (text: $0.0, icon: $0.1, strong: $0.2) }
     }
 
-    // MARK: actions
+    // MARK: actions (each answers inside itself; no toast)
 
     private var actions: some View {
         let saved = library.contains(item)
-        return VStack(spacing: 10) {
-            if let key = model.details?.trailerKey, let url = URL(string: "https://www.youtube.com/watch?v=\(key)") {
-                PrimaryButton(title: L("شاهد الإعلان"), icon: "play.fill") { openURL(url) }
-            }
-            HStack(spacing: 10) {
-                SecondaryButton(title: saved ? L("في صندوقي") : L("أضف لصندوقي"), icon: saved ? "checkmark" : "plus") {
-                    app.toggleLibrary(item)
+        return VStack(spacing: 12) {
+            if let key = model.details?.trailer?.key {
+                PrimaryButton(title: L("شاهد الإعلان"), icon: "play.fill") {
+                    app.trailer = TrailerRequest(key: key, title: item.title)
                 }
-                if let url = URL(string: "https://www.themoviedb.org/\(item.kind.rawValue)/\(item.tmdbID)") {
-                    ShareLink(item: url, subject: Text(item.title)) {
-                        Image(systemName: "square.and.arrow.up")
-                            .font(.system(size: 16, weight: .bold))
-                            .foregroundStyle(.white)
-                            .frame(width: 46, height: 46)
-                            .background(Color.white.opacity(0.16), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.hairlineStrong, lineWidth: 0.5))
+                .accessibilityIdentifier("details.trailer")
+            } else if model.details != nil {
+                // No trailer: the button stays honest and shakes if tapped.
+                Button {
+                    Haptics.error()
+                    trailerShakes += 1
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "play.slash.fill").font(.system(size: 15, weight: .bold))
+                        Text(L("لا يوجد إعلان")).font(Typo.button())
                     }
-                    .buttonStyle(PressStyle())
-                    .accessibilityLabel(L("مشاركة"))
+                    .foregroundStyle(Theme.text2)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 48)
+                    .background(Theme.layer2, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
+                }
+                .buttonStyle(FlatPressStyle())
+                .shake(trailerShakes)
+                .accessibilityIdentifier("details.trailer")
+            }
+            HStack(spacing: 12) {
+                BoxButton(saved: saved) { app.toggleLibrary(item) }
+                    .accessibilityIdentifier("details.box")
+                if let url = URL(string: "https://www.themoviedb.org/\(item.kind.rawValue)/\(item.tmdbID)") {
+                    ShareIconButton(url: url, title: item.title)
+                        .accessibilityIdentifier("details.share")
                 }
             }
         }
@@ -180,15 +269,7 @@ private struct DetailsContent: View {
                 Text(tagline).font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.text).italic()
             }
             if text.isEmpty {
-                if model.details != nil {
-                    Text(L("ما فيه قصة مكتوبة لهذا العمل بعد")).font(Typo.body()).foregroundStyle(Theme.text3)
-                } else {
-                    VStack(alignment: .leading, spacing: 8) {
-                        SkeletonBox(height: 12, radius: 4)
-                        SkeletonBox(height: 12, radius: 4)
-                        SkeletonBox(width: 180, height: 12, radius: 4)
-                    }
-                }
+                Text(L("ما فيه قصة مكتوبة لهذا العمل بعد")).font(Typo.body()).foregroundStyle(Theme.text3)
             } else {
                 Text(text)
                     .font(.system(size: 15))
@@ -205,8 +286,10 @@ private struct DetailsContent: View {
                         Text(storyExpanded ? L("أقل") : L("المزيد"))
                             .font(.system(size: 14, weight: .bold))
                             .foregroundStyle(Theme.text)
+                            .frame(height: 32)
                     }
-                    .buttonStyle(PressStyle())
+                    .buttonStyle(FlatPressStyle())
+                    .accessibilityIdentifier("details.more")
                 }
             }
             if let people = model.details?.directors, !people.isEmpty {
@@ -215,106 +298,207 @@ private struct DetailsContent: View {
                     Text(people.joined(separator: "، ")).foregroundStyle(Theme.text2).lineLimit(2)
                 }
                 .font(Typo.secondary())
-                .padding(.top, 2)
+                .padding(.top, 4)
             }
         }
         .padding(.horizontal, Theme.pad)
+        .riseIn(1)
     }
 
-    // MARK: seasons
+    // MARK: seasons (sliding white indicator) and episodes (wide snapping strip, fixed height: no jumps)
+
+    private static let episodeW: CGFloat = 296
+    private static let episodeStripH: CGFloat = (296 * 9 / 16).rounded() + 96
 
     @ViewBuilder
-    private func seasonsSection(w: CGFloat) -> some View {
+    private var seasonsSection: some View {
         if let seasons = model.details?.seasons, !seasons.isEmpty {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: Theme.headerGap) {
                 SectionHeader(title: L("الحلقات"))
                 ScrollView(.horizontal) {
-                    HStack(spacing: 8) {
+                    HStack(spacing: 4) {
                         ForEach(seasons) { s in
                             let selected = model.season == s.number
                             Button {
-                                withAnimation(Motion.open) { model.season = s.number }
+                                guard !selected else { return }
+                                Haptics.tick()
+                                withAnimation(Motion.snappy) { model.season = s.number }
                                 Task { await model.loadSeason(s.number) }
                             } label: {
                                 Text(s.number == 0 ? L("حلقات خاصة") : L("الموسم %@", "\(s.number)"))
                                     .font(.system(size: 14, weight: .semibold))
                                     .foregroundStyle(selected ? Color.black : Color.white)
-                                    .padding(.horizontal, 14)
-                                    .frame(height: 34)
-                                    .background(selected ? Color.white : Theme.control, in: Capsule())
-                                    .overlay(Capsule().strokeBorder(Theme.hairline, lineWidth: selected ? 0 : 0.5))
+                                    .padding(.horizontal, 16)
+                                    .frame(height: 36)
+                                    .background {
+                                        if selected {
+                                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                                .fill(Color.white)
+                                                .matchedGeometryEffect(id: "season", in: seasonNS)
+                                        }
+                                    }
+                                    .contentShape(Rectangle())
                             }
-                            .buttonStyle(PressStyle())
+                            .buttonStyle(FlatPressStyle())
+                            .accessibilityIdentifier("season.\(s.number)")
+                            .accessibilityAddTraits(selected ? .isSelected : [])
                         }
                     }
+                    .padding(4)
+                    .background(Theme.layer2, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
                     .padding(.horizontal, Theme.pad)
                 }
                 .scrollIndicators(.hidden)
-                episodesList(w: w)
+                episodesStrip
             }
         }
     }
 
     @ViewBuilder
-    private func episodesList(w: CGFloat) -> some View {
+    private var episodesStrip: some View {
         let n = model.season ?? 1
-        if let eps = model.episodes[n] {
-            LazyVStack(alignment: .leading, spacing: 16) {
-                ForEach(eps) { ep in EpisodeRow(episode: ep) }
-            }
-            .padding(.horizontal, Theme.pad)
-            .transition(.opacity)
-        } else if let err = model.episodesError[n] {
-            ErrorRetry(message: err) { Task { await model.loadSeason(n) } }
-        } else {
-            VStack(spacing: 16) {
-                ForEach(0..<3, id: \.self) { _ in
-                    HStack(spacing: 12) {
-                        SkeletonBox(width: 136, height: 77, radius: 8)
-                        VStack(alignment: .leading, spacing: 8) {
-                            SkeletonBox(width: 140, height: 12, radius: 4)
-                            SkeletonBox(width: 80, height: 10, radius: 4)
+        ZStack(alignment: .topLeading) {
+            if let eps = model.episodes[n] {
+                let aired = eps.filter { ep in Format.date(ep.airDate).map { $0 <= Date() } ?? false }.count
+                VStack(alignment: .leading, spacing: 12) {
+                    ScrollView(.horizontal) {
+                        LazyHStack(alignment: .top, spacing: 12) {
+                            ForEach(eps) { ep in
+                                EpisodeCard(episode: ep, width: Self.episodeW)
+                                    .accessibilityIdentifier("episode.\(ep.number)")
+                                    .scrollTransition(axis: .horizontal) { content, phase in
+                                        content.opacity(1 - abs(phase.value) * 0.35)
+                                    }
+                            }
                         }
-                        Spacer()
+                        .scrollTargetLayout()
+                        .padding(.horizontal, Theme.pad)
+                    }
+                    .scrollIndicators(.hidden)
+                    .scrollTargetBehavior(.viewAligned)
+                    .frame(height: Self.episodeStripH)
+                    if !eps.isEmpty, aired < eps.count {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(L("عُرضت %@ من %@ حلقات", "\(aired)", "\(eps.count)"))
+                                .font(Typo.caption()).foregroundStyle(Theme.text2)
+                            DrawBar(fraction: Double(aired) / Double(max(1, eps.count)), color: .white)
+                        }
+                        .padding(.horizontal, Theme.pad)
                     }
                 }
+                .id("season-\(n)")
+                .transition(.opacity)
+            } else if let err = model.episodesError[n] {
+                ErrorRetry(message: err) { Task { await model.loadSeason(n) } }
+                    .frame(height: Self.episodeStripH)
+            } else {
+                HStack(spacing: 12) {
+                    ForEach(0..<2, id: \.self) { _ in
+                        VStack(alignment: .leading, spacing: 8) {
+                            SkeletonBox(width: Self.episodeW, height: (Self.episodeW * 9 / 16).rounded(), radius: 16)
+                            SkeletonBox(width: 180, height: 12, radius: 4)
+                            SkeletonBox(width: 240, height: 10, radius: 4)
+                        }
+                    }
+                }
+                .padding(.horizontal, Theme.pad)
+                .frame(height: Self.episodeStripH, alignment: .topLeading)
+                .clipped()
             }
-            .padding(.horizontal, Theme.pad)
+        }
+        .animation(Motion.reveal, value: n)
+        .animation(Motion.reveal, value: model.episodes[n] != nil)
+    }
+
+    // MARK: photos
+
+    @ViewBuilder
+    private var gallerySection: some View {
+        if let gallery = model.details?.gallery, !gallery.isEmpty {
+            let logos = model.details?.logos ?? []
+            VStack(alignment: .leading, spacing: Theme.headerGap) {
+                SectionHeader(title: L("الصور"))
+                ScrollView(.horizontal) {
+                    LazyHStack(spacing: 8) {
+                        ForEach(Array(gallery.enumerated()), id: \.element.id) { i, img in
+                            Button {
+                                app.gallery = GalleryRequest(images: gallery, start: i, kind: .backdrop, title: item.title)
+                            } label: {
+                                RemoteImage(path: img.path, kind: .backdrop, width: 256, height: 144, quality: .row)
+                                    .frame(width: 256, height: 144)
+                                    .background(Theme.placeholder)
+                                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
+                            }
+                            .buttonStyle(CardPressStyle())
+                            .accessibilityIdentifier("gallery.\(i)")
+                        }
+                        ForEach(Array(logos.enumerated()), id: \.element.id) { i, img in
+                            Button {
+                                app.gallery = GalleryRequest(images: logos, start: i, kind: .logo, title: item.title)
+                            } label: {
+                                RemoteImage(path: img.path, kind: .logo, width: 200, height: 112, mode: .fit, aspect: CGFloat(img.aspect))
+                                    .frame(width: 200, height: 112)
+                                    .padding(16)
+                                    .frame(width: 256, height: 144)
+                                    .background(Theme.layer2)
+                                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
+                            }
+                            .buttonStyle(CardPressStyle())
+                        }
+                    }
+                    .scrollTargetLayout()
+                    .padding(.horizontal, Theme.pad)
+                }
+                .scrollIndicators(.hidden)
+                .scrollTargetBehavior(.viewAligned)
+                .frame(height: 144)
+            }
         }
     }
 
-    // MARK: cast
+    // MARK: cast (snap, character under the actor, tap opens the person)
 
     @ViewBuilder
     private var castSection: some View {
         if let cast = model.details?.cast, !cast.isEmpty {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: Theme.headerGap) {
                 SectionHeader(title: L("طاقم التمثيل"))
                 ScrollView(.horizontal) {
-                    LazyHStack(alignment: .top, spacing: 14) {
-                        ForEach(cast) { c in
-                            VStack(spacing: 6) {
-                                RemoteImage(path: c.profilePath, kind: .profile, width: 72, height: 72)
-                                    .frame(width: 72, height: 72)
-                                    .background(Theme.cardHigh)
-                                    .overlay {
-                                        if c.profilePath == nil {
-                                            Image(systemName: "person.fill").font(.system(size: 24)).foregroundStyle(Theme.text3)
+                    LazyHStack(alignment: .top, spacing: 16) {
+                        ForEach(Array(cast.enumerated()), id: \.element.id) { i, c in
+                            Button {
+                                present(.person(id: c.id, name: c.name, profilePath: c.profilePath))
+                            } label: {
+                                VStack(spacing: 8) {
+                                    RemoteImage(path: c.profilePath, kind: .profile, width: 80, height: 80)
+                                        .frame(width: 80, height: 80)
+                                        .background(Theme.cardHigh)
+                                        .overlay {
+                                            if c.profilePath == nil {
+                                                Image(systemName: "person.fill").font(.system(size: 26)).foregroundStyle(Theme.text3)
+                                            }
                                         }
+                                        .clipShape(Circle())
+                                        .overlay(Circle().strokeBorder(Color.white.opacity(0.18), lineWidth: 1))
+                                    Text(c.name).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1)
+                                    if !c.role.isEmpty {
+                                        Text(c.role).font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.text3).lineLimit(1)
                                     }
-                                    .clipShape(Circle())
-                                    .overlay(Circle().strokeBorder(Theme.hairline, lineWidth: 0.5))
-                                Text(c.name).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1)
-                                if !c.role.isEmpty {
-                                    Text(c.role).font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.text3).lineLimit(1)
                                 }
+                                .frame(width: 88)
                             }
-                            .frame(width: 84)
+                            .buttonStyle(FlatPressStyle())
+                            .accessibilityIdentifier("cast.\(i)")
                         }
                     }
+                    .scrollTargetLayout()
                     .padding(.horizontal, Theme.pad)
                 }
                 .scrollIndicators(.hidden)
+                .scrollTargetBehavior(.viewAligned)
             }
         }
     }
@@ -324,15 +508,14 @@ private struct DetailsContent: View {
     @ViewBuilder
     private func similarSection(w: CGFloat) -> some View {
         if let similar = model.details?.similar, !similar.isEmpty {
-            let col = floor((w - Theme.pad * 2 - 20) / 3)
-            VStack(alignment: .leading, spacing: 12) {
+            let col = floor((w - Theme.pad * 2 - 16) / 3)
+            VStack(alignment: .leading, spacing: Theme.headerGap) {
                 SectionHeader(title: L("أعمال مشابهة"))
-                LazyVGrid(columns: Array(repeating: GridItem(.fixed(col), spacing: 10), count: 3), spacing: 12) {
-                    ForEach(similar) { s in
-                        NavigationLink(value: Route.title(s)) {
+                LazyVGrid(columns: Array(repeating: GridItem(.fixed(col), spacing: 8), count: 3), spacing: 12) {
+                    ForEach(Array(similar.filter { $0.id != item.id }.enumerated()), id: \.element.id) { i, s in
+                        CardLink(item: s, source: "similar|\(s.id)", identifier: "similar.\(i)") {
                             PosterCard(item: s, width: col)
                         }
-                        .buttonStyle(CardPressStyle())
                     }
                 }
                 .padding(.horizontal, Theme.pad)
@@ -341,47 +524,99 @@ private struct DetailsContent: View {
     }
 }
 
-private struct EpisodeRow: View {
+/// Loading: a dark glass panel with skeleton shapes and a soft sheen (fixed layer, not per cell).
+private struct DetailsSkeleton: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 12) {
+                SkeletonBox(width: 46, height: 46, radius: 23)
+                ForEach(0..<4, id: \.self) { _ in SkeletonBox(width: 64, height: 28, radius: 8) }
+            }
+            HStack(spacing: 8) {
+                ForEach(0..<3, id: \.self) { _ in SkeletonBox(width: 72, height: 28, radius: 14) }
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                SkeletonBox(height: 12, radius: 4)
+                SkeletonBox(height: 12, radius: 4)
+                SkeletonBox(width: 200, height: 12, radius: 4)
+            }
+            HStack(spacing: 12) {
+                ForEach(0..<4, id: \.self) { _ in SkeletonBox(width: 80, height: 80, radius: 40) }
+            }
+        }
+        .padding(16)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
+        .padding(.horizontal, Theme.pad)
+        .accessibilityIdentifier("details.loading")
+    }
+}
+
+/// Episode: a large 16:9 still with a big bold number, badges, title, runtime, and a short story that fades in.
+private struct EpisodeCard: View {
     let episode: Episode
+    let width: CGFloat
+    @State private var storyShown = false
 
     var body: some View {
+        let h = (width * 9 / 16).rounded()
+        let air = Format.date(episode.airDate)
+        let upcoming = air.map { $0 > Date() } ?? false
+        let isNew = air.map { !upcoming && Date().timeIntervalSince($0) < 10 * 86_400 } ?? false
         VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .center, spacing: 12) {
-                RemoteImage(path: episode.stillPath, kind: .still, width: 136, height: 77)
-                    .frame(width: 136, height: 77)
+            ZStack(alignment: .bottomLeading) {
+                RemoteImage(path: episode.stillPath, kind: .still, width: width, height: h, quality: .row)
+                    .frame(width: width, height: h)
                     .background(Theme.placeholder)
                     .overlay {
                         if episode.stillPath == nil {
-                            Image(systemName: "film").font(.system(size: 18)).foregroundStyle(Theme.text3)
+                            Image(systemName: "film").font(.system(size: 24)).foregroundStyle(Theme.text3)
                         }
                     }
-                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("\(episode.number). \(episode.name.isEmpty ? L("الحلقة %@", "\(episode.number)") : episode.name)")
-                        .font(Typo.rowTitle())
-                        .foregroundStyle(Theme.text)
-                        .lineLimit(2)
+                LinearGradient(colors: [.clear, .black.opacity(0.75)], startPoint: .center, endPoint: .bottom)
+                HStack(alignment: .lastTextBaseline, spacing: 8) {
+                    Text("\(episode.number)")
+                        .font(.system(size: 44, weight: .black, design: .rounded))
+                        .foregroundStyle(.white)
+                        .environment(\.layoutDirection, .leftToRight)
                     if let r = Format.runtime(episode.runtime) {
-                        Text(r).font(Typo.secondary()).foregroundStyle(Theme.text2)
+                        Text(r).font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.text2)
+                    }
+                    Spacer(minLength: 0)
+                    if isNew {
+                        Text(L("جديد")).font(.system(size: 11, weight: .heavy)).foregroundStyle(.black)
+                            .padding(.horizontal, 8).frame(height: 22)
+                            .background(Color.white, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    }
+                    if upcoming, let d = Format.day(episode.airDate) {
+                        Text(L("يُعرض %@", d)).font(.system(size: 11, weight: .bold)).foregroundStyle(.white)
+                            .padding(.horizontal, 8).frame(height: 22)
+                            .background(Color.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                     }
                 }
-                Spacer(minLength: 0)
+                .padding(.horizontal, 12)
+                .padding(.bottom, 4)
             }
-            if !episode.overview.isEmpty {
-                Text(episode.overview)
-                    .font(.system(size: 13))
-                    .lineSpacing(2)
-                    .foregroundStyle(Theme.text2)
-                    .lineLimit(3)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .textDirection(Self.language(of: episode.overview))
-            }
+            .frame(width: width, height: h)
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
+            .opacity(upcoming ? 0.65 : 1)
+            Text(episode.name.isEmpty ? L("الحلقة %@", "\(episode.number)") : episode.name)
+                .font(Typo.rowTitle())
+                .foregroundStyle(Theme.text)
+                .lineLimit(1)
+            Text(episode.overview.isEmpty ? " " : episode.overview)
+                .font(.system(size: 13))
+                .lineSpacing(2)
+                .foregroundStyle(Theme.text2)
+                .lineLimit(3)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .textDirection(SmartSearch.hasArabic(episode.overview) ? "ar" : "en")
+                .opacity(storyShown ? 1 : 0)
+                .onAppear {
+                    withAnimation(Motion.reduceMotion ? Motion.fade : Motion.expoOut(0.6).delay(0.12)) { storyShown = true }
+                }
         }
-    }
-
-    /// Arabic letters → "ar", otherwise "en" (an English story filled in for a missing Arabic one).
-    static func language(of text: String) -> String {
-        text.unicodeScalars.contains { (0x0600...0x06FF).contains($0.value) } ? "ar" : "en"
+        .frame(width: width, alignment: .topLeading)
     }
 }

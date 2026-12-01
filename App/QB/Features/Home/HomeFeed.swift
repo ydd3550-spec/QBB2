@@ -2,8 +2,30 @@ import Foundation
 import QBKit
 
 /// How a row looks.
+/// Each kind of row has its own card shape.
 enum RowStyle {
-    case poster, wide, top10, platforms, bigPoster
+    /// Portrait posters.
+    case poster
+    /// Landscape backdrop with title under it.
+    case wide
+    /// Big stroked numbers with overlapping posters.
+    case top10
+    /// Logo tiles.
+    case platforms
+    /// Tall posters (new releases).
+    case bigPoster
+    /// Wide backdrop with the title logo (or bold title) on it (trending).
+    case logoWide
+    /// Series backdrop with a badge.
+    case seriesWide
+    /// Tall poster with the release date badge (coming soon).
+    case upcoming
+    /// One large featured card, then small posters (because you liked).
+    case featured
+    /// Bold typographic genre tiles.
+    case genreTiles
+    /// Cover-flow poster slider: side cards turn and shrink in 3D.
+    case coverflow
 }
 
 /// One Home row: a TMDB list and its look.
@@ -14,6 +36,8 @@ struct RowSpec: Identifiable, Hashable {
     let query: [String: String]
     let kind: MediaKind?
     let style: RowStyle
+    /// Trending-style rows hide titles he already opened or saved (never below 8 cards).
+    var hidesSeen: Bool = false
 
     var endpoint: Endpoint { Endpoint(path, query) }
 
@@ -21,9 +45,12 @@ struct RowSpec: Identifiable, Hashable {
     func hash(into h: inout Hasher) { h.combine(id) }
 }
 
-/// The four Home feeds: everything, movies, series, Arabic.
+/// Home (mixed overview) and one page per type, each with its own hero, its own Top 10 and only its type.
 enum HomeFeed: String, CaseIterable, Identifiable {
-    case all, movies, series, arabic
+    case all, movies, series, arabic, anime, korean, kids
+
+    /// The pills, in order.
+    static let pills: [HomeFeed] = [.movies, .series, .arabic, .anime, .korean, .kids]
     var id: String { rawValue }
 
     var title: String {
@@ -32,6 +59,9 @@ enum HomeFeed: String, CaseIterable, Identifiable {
         case .movies: L("أفلام")
         case .series: L("مسلسلات")
         case .arabic: L("عربي")
+        case .anime: L("أنمي")
+        case .korean: L("كوري")
+        case .kids: L("أطفال")
         }
     }
 
@@ -42,62 +72,57 @@ enum HomeFeed: String, CaseIterable, Identifiable {
         case .movies: (Endpoint("trending/movie/day"), .movie)
         case .series: (Endpoint("trending/tv/day"), .tv)
         case .arabic: (Endpoint("discover/tv", Q.arabicPopularTV), .tv)
+        case .anime: (Endpoint("discover/tv", Q.anime), .tv)
+        case .korean: (Endpoint("discover/tv", Q.lang("ko")), .tv)
+        case .kids: (Endpoint("discover/movie", Q.kidsMovies), .movie)
         }
     }
 
+    /// A fixed, logical order per view (never shuffled, never reordered between launches; only content refreshes):
+    /// Top 10 → genres → new → trending → platforms → by-genre rows.
     var rows: [RowSpec] {
         switch self {
         case .all:
+            // One Top 10; platforms once, lower down; every section a different purpose.
             [
                 RowSpec(id: "top10", title: L("أفضل 10 اليوم"), path: "trending/all/day", query: [:], kind: nil, style: .top10),
-                RowSpec(id: "platforms", title: L("المنصات"), path: "", query: [:], kind: nil, style: .platforms),
-                RowSpec(id: "trend-movies", title: L("أفلام رائجة هذا الأسبوع"), path: "trending/movie/week", query: [:], kind: .movie, style: .poster),
-                RowSpec(id: "trend-tv", title: L("مسلسلات رائجة هذا الأسبوع"), path: "trending/tv/week", query: [:], kind: .tv, style: .poster),
-                RowSpec(id: "ar-tv", title: L("مسلسلات عربية"), path: "discover/tv", query: Q.arabicPopularTV, kind: .tv, style: .wide),
-                RowSpec(id: "ar-movies", title: L("أفلام عربية"), path: "discover/movie", query: Q.arabicMovies, kind: .movie, style: .poster),
                 RowSpec(id: "now-playing", title: L("في السينما الآن"), path: "movie/now_playing", query: ["region": "SA"], kind: .movie, style: .bigPoster),
-                RowSpec(id: "top-rated", title: L("الأعلى تقييمًا"), path: "movie/top_rated", query: [:], kind: .movie, style: .poster),
-                RowSpec(id: "kr-tv", title: L("مسلسلات كورية"), path: "discover/tv", query: Q.lang("ko"), kind: .tv, style: .poster),
-                RowSpec(id: "tr-tv", title: L("مسلسلات تركية"), path: "discover/tv", query: Q.lang("tr"), kind: .tv, style: .wide),
-                RowSpec(id: "anime", title: L("أنمي"), path: "discover/tv", query: Q.anime, kind: .tv, style: .poster),
-                RowSpec(id: "upcoming", title: L("قريبًا"), path: "movie/upcoming", query: ["region": "SA"], kind: .movie, style: .wide)
+                RowSpec(id: "popular-tv", title: L("مسلسلات يتابعها الكل"), path: "tv/popular", query: [:], kind: .tv, style: .logoWide, hidesSeen: true),
+                RowSpec(id: "platforms", title: L("المنصات"), path: "", query: [:], kind: nil, style: .platforms),
+                RowSpec(id: "ar-tv", title: L("مسلسلات عربية"), path: "discover/tv", query: Q.arabicPopularTV, kind: .tv, style: .seriesWide),
+                RowSpec(id: "top-rated", title: L("الأعلى تقييمًا"), path: "movie/top_rated", query: [:], kind: .movie, style: .coverflow),
+                RowSpec(id: "upcoming", title: L("قريبًا"), path: "movie/upcoming", query: ["region": "SA"], kind: .movie, style: .upcoming)
             ]
         case .movies:
             [
                 RowSpec(id: "m-top10", title: L("أفضل 10 أفلام اليوم"), path: "trending/movie/day", query: [:], kind: .movie, style: .top10),
-                RowSpec(id: "m-popular", title: L("الأكثر مشاهدة"), path: "movie/popular", query: [:], kind: .movie, style: .poster),
+                RowSpec(id: "m-genres", title: L("تصنيفات الأفلام"), path: "", query: [:], kind: .movie, style: .genreTiles),
                 RowSpec(id: "m-now", title: L("في السينما الآن"), path: "movie/now_playing", query: ["region": "SA"], kind: .movie, style: .bigPoster),
-                RowSpec(id: "m-action", title: L("أكشن"), path: "discover/movie", query: Q.genre(28), kind: .movie, style: .wide),
-                RowSpec(id: "m-top", title: L("الأعلى تقييمًا"), path: "movie/top_rated", query: [:], kind: .movie, style: .poster),
-                RowSpec(id: "m-comedy", title: L("كوميديا"), path: "discover/movie", query: Q.genre(35), kind: .movie, style: .poster),
+                RowSpec(id: "m-top", title: L("الأعلى تقييمًا"), path: "movie/top_rated", query: [:], kind: .movie, style: .coverflow),
                 RowSpec(id: "m-ar", title: L("أفلام عربية"), path: "discover/movie", query: Q.arabicMovies, kind: .movie, style: .wide),
                 RowSpec(id: "m-thriller", title: L("إثارة وتشويق"), path: "discover/movie", query: Q.genre(53), kind: .movie, style: .poster),
                 RowSpec(id: "m-scifi", title: L("خيال علمي"), path: "discover/movie", query: Q.genre(878), kind: .movie, style: .poster),
-                RowSpec(id: "m-horror", title: L("رعب"), path: "discover/movie", query: Q.genre(27), kind: .movie, style: .poster),
                 RowSpec(id: "m-animation", title: L("أفلام أنيميشن"), path: "discover/movie", query: Q.genre(16), kind: .movie, style: .wide),
-                RowSpec(id: "m-family", title: L("عائلي"), path: "discover/movie", query: Q.genre(10751), kind: .movie, style: .poster),
                 RowSpec(id: "m-indian", title: L("أفلام هندية"), path: "discover/movie", query: Q.lang("hi"), kind: .movie, style: .poster),
-                RowSpec(id: "m-upcoming", title: L("قريبًا"), path: "movie/upcoming", query: ["region": "SA"], kind: .movie, style: .wide)
+                RowSpec(id: "m-upcoming", title: L("قريبًا"), path: "movie/upcoming", query: ["region": "SA"], kind: .movie, style: .upcoming)
             ]
         case .series:
             [
                 RowSpec(id: "s-top10", title: L("أفضل 10 مسلسلات اليوم"), path: "trending/tv/day", query: [:], kind: .tv, style: .top10),
-                RowSpec(id: "s-popular", title: L("الأكثر مشاهدة"), path: "tv/popular", query: [:], kind: .tv, style: .poster),
-                RowSpec(id: "s-air", title: L("تُعرض هذا الأسبوع"), path: "tv/on_the_air", query: [:], kind: .tv, style: .wide),
-                RowSpec(id: "s-top", title: L("الأعلى تقييمًا"), path: "tv/top_rated", query: [:], kind: .tv, style: .poster),
+                RowSpec(id: "s-genres", title: L("تصنيفات المسلسلات"), path: "", query: [:], kind: .tv, style: .genreTiles),
+                RowSpec(id: "s-air", title: L("تُعرض هذا الأسبوع"), path: "tv/on_the_air", query: [:], kind: .tv, style: .seriesWide),
+                RowSpec(id: "s-top", title: L("الأعلى تقييمًا"), path: "tv/top_rated", query: [:], kind: .tv, style: .coverflow),
                 RowSpec(id: "s-ar", title: L("مسلسلات عربية"), path: "discover/tv", query: Q.arabicPopularTV, kind: .tv, style: .bigPoster),
                 RowSpec(id: "s-tr", title: L("مسلسلات تركية"), path: "discover/tv", query: Q.lang("tr"), kind: .tv, style: .poster),
-                RowSpec(id: "s-kr", title: L("مسلسلات كورية"), path: "discover/tv", query: Q.lang("ko"), kind: .tv, style: .wide),
+                RowSpec(id: "s-kr", title: L("مسلسلات كورية"), path: "discover/tv", query: Q.lang("ko"), kind: .tv, style: .seriesWide),
                 RowSpec(id: "s-crime", title: L("جريمة"), path: "discover/tv", query: Q.genre(80), kind: .tv, style: .poster),
-                RowSpec(id: "s-drama", title: L("دراما"), path: "discover/tv", query: Q.genre(18), kind: .tv, style: .poster),
                 RowSpec(id: "s-anime", title: L("أنمي"), path: "discover/tv", query: Q.anime, kind: .tv, style: .wide),
-                RowSpec(id: "s-scifi", title: L("خيال علمي وفانتازيا"), path: "discover/tv", query: Q.genre(10765), kind: .tv, style: .poster),
                 RowSpec(id: "s-docs", title: L("وثائقي"), path: "discover/tv", query: Q.genre(99), kind: .tv, style: .poster)
             ]
         case .arabic:
             [
-                RowSpec(id: "a-top", title: L("الأكثر رواجًا عربيًا"), path: "discover/tv", query: Q.arabicPopularTV, kind: .tv, style: .top10),
-                RowSpec(id: "a-new", title: L("مسلسلات عربية جديدة"), path: "discover/tv", query: Q.arabicNewTV, kind: .tv, style: .wide),
+                RowSpec(id: "a-top", title: L("أفضل 10 عربي"), path: "discover/tv", query: Q.arabicPopularTV, kind: .tv, style: .top10),
+                RowSpec(id: "a-new", title: L("مسلسلات عربية جديدة"), path: "discover/tv", query: Q.arabicNewTV, kind: .tv, style: .seriesWide),
                 RowSpec(id: "a-movies", title: L("أفلام عربية"), path: "discover/movie", query: Q.arabicMovies, kind: .movie, style: .poster),
                 RowSpec(id: "a-gulf", title: L("خليجي"), path: "discover/tv", query: Q.country("SA|KW|AE|QA|BH|OM"), kind: .tv, style: .bigPoster),
                 RowSpec(id: "a-eg", title: L("مصري"), path: "discover/tv", query: Q.country("EG"), kind: .tv, style: .poster),
@@ -106,6 +131,100 @@ enum HomeFeed: String, CaseIterable, Identifiable {
                 RowSpec(id: "a-comedy", title: L("كوميديا عربية"), path: "discover/tv", query: Q.arabicGenre(35), kind: .tv, style: .poster),
                 RowSpec(id: "a-movies-new", title: L("أحدث الأفلام العربية"), path: "discover/movie", query: Q.arabicNewMovies, kind: .movie, style: .wide)
             ]
+        case .anime:
+            [
+                RowSpec(id: "an-top10", title: L("أفضل 10 أنمي"), path: "discover/tv", query: Q.anime, kind: .tv, style: .top10),
+                RowSpec(id: "an-new", title: L("أنمي جديد"), path: "discover/tv", query: Q.animeNew, kind: .tv, style: .seriesWide),
+                RowSpec(id: "an-rated", title: L("الأعلى تقييمًا في الأنمي"), path: "discover/tv", query: Q.animeTopRated, kind: .tv, style: .coverflow),
+                RowSpec(id: "an-movies", title: L("أفلام أنمي"), path: "discover/movie", query: Q.animeMovies, kind: .movie, style: .bigPoster),
+                RowSpec(id: "an-action", title: L("أنمي أكشن ومغامرة"), path: "discover/tv", query: Q.animeGenre(10759), kind: .tv, style: .poster),
+                RowSpec(id: "an-fantasy", title: L("أنمي خيال"), path: "discover/tv", query: Q.animeGenre(10765), kind: .tv, style: .wide)
+            ]
+        case .korean:
+            [
+                RowSpec(id: "ko-top10", title: L("أفضل 10 كوري"), path: "discover/tv", query: Q.lang("ko"), kind: .tv, style: .top10),
+                RowSpec(id: "ko-new", title: L("مسلسلات كورية جديدة"), path: "discover/tv", query: Q.newIn("ko"), kind: .tv, style: .seriesWide),
+                RowSpec(id: "ko-rated", title: L("الأعلى تقييمًا كوريًا"), path: "discover/tv", query: Q.topRatedIn("ko"), kind: .tv, style: .coverflow),
+                RowSpec(id: "ko-drama", title: L("دراما كورية"), path: "discover/tv", query: Q.langGenre("ko", 18), kind: .tv, style: .poster),
+                RowSpec(id: "ko-crime", title: L("جريمة وغموض كوري"), path: "discover/tv", query: Q.langGenre("ko", 80), kind: .tv, style: .wide),
+                RowSpec(id: "ko-movies", title: L("أفلام كورية"), path: "discover/movie", query: Q.lang("ko"), kind: .movie, style: .bigPoster)
+            ]
+        case .kids:
+            [
+                RowSpec(id: "k-top10", title: L("أفضل 10 للأطفال"), path: "discover/movie", query: Q.kidsMovies, kind: .movie, style: .top10),
+                RowSpec(id: "k-tv", title: L("مسلسلات أطفال"), path: "discover/tv", query: Q.genre(10762), kind: .tv, style: .seriesWide),
+                RowSpec(id: "k-animation", title: L("أفلام أنيميشن"), path: "discover/movie", query: Q.genre(16), kind: .movie, style: .bigPoster),
+                RowSpec(id: "k-family", title: L("أفلام عائلية"), path: "discover/movie", query: Q.genre(10751), kind: .movie, style: .coverflow),
+                RowSpec(id: "k-ar", title: L("كرتون عربي"), path: "discover/tv", query: Q.arabicGenre(16), kind: .tv, style: .poster)
+            ]
+        }
+    }
+
+    /// The kind "because you liked" draws from (nil = any).
+    var seedKind: MediaKind? {
+        switch self {
+        case .movies: .movie
+        case .series: .tv
+        default: nil
+        }
+    }
+
+    var allowsBecause: Bool { self == .all || self == .movies || self == .series }
+    var allowsMoods: Bool { self == .all || self == .movies || self == .series }
+    var moodKind: MediaKind { self == .series ? .tv : .movie }
+
+    /// "لأن عجبك …": TMDB recommendations for the latest title he opened or saved.
+    static func becauseRow(_ seed: MediaItem) -> RowSpec {
+        RowSpec(id: "because", title: L("لأن عجبك %@", seed.title), path: "\(seed.kind.rawValue)/\(seed.tmdbID)/recommendations",
+                query: [:], kind: seed.kind, style: .featured, hidesSeen: true)
+    }
+
+    static func moodRow(_ mood: Mood, kind: MediaKind) -> RowSpec {
+        RowSpec(id: "mood-\(mood.rawValue)-\(kind.rawValue)", title: L("على مزاجك: %@", mood.title),
+                path: "discover/\(kind.rawValue)", query: Q.genre(mood.genre(kind)), kind: kind, style: .wide)
+    }
+}
+
+/// Mood chips on Home (one tap shows a row for that mood; فاجئني follows the chosen mood).
+enum Mood: String, CaseIterable, Identifiable {
+    case laugh, horror, action, family, thriller, fantasy
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .laugh: L("ضحك")
+        case .horror: L("رعب")
+        case .action: L("أكشن")
+        case .family: L("عائلي")
+        case .thriller: L("تشويق")
+        case .fantasy: L("خيال")
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .laugh: "face.smiling"
+        case .horror: "moon.haze.fill"
+        case .action: "bolt.fill"
+        case .family: "figure.2.and.child.holdinghands"
+        case .thriller: "flame.fill"
+        case .fantasy: "sparkles"
+        }
+    }
+
+    /// TMDB genre for movies or series (series have no horror genre: mystery stands in).
+    func genre(_ kind: MediaKind) -> Int {
+        switch (self, kind) {
+        case (.laugh, _): 35
+        case (.horror, .movie): 27
+        case (.horror, .tv): 9648
+        case (.action, .movie): 28
+        case (.action, .tv): 10759
+        case (.family, _): 10751
+        case (.thriller, .movie): 53
+        case (.thriller, .tv): 80
+        case (.fantasy, .movie): 14
+        case (.fantasy, .tv): 10765
         }
     }
 }
@@ -125,6 +244,24 @@ enum Q {
     static let arabicMovies = ["with_original_language": "ar", "sort_by": "popularity.desc", "vote_count.gte": "5"]
     static let arabicTopRated = ["with_original_language": "ar", "sort_by": "vote_average.desc", "vote_count.gte": "30"]
     static let anime = ["with_genres": "16", "with_original_language": "ja", "sort_by": "popularity.desc"]
+    static let animeTopRated = ["with_genres": "16", "with_original_language": "ja", "sort_by": "vote_average.desc", "vote_count.gte": "200"]
+    static let animeMovies = ["with_genres": "16", "with_original_language": "ja", "sort_by": "popularity.desc", "vote_count.gte": "20"]
+    static func animeGenre(_ id: Int) -> [String: String] {
+        ["with_genres": "16,\(id)", "with_original_language": "ja", "sort_by": "popularity.desc"]
+    }
+    static var animeNew: [String: String] {
+        ["with_genres": "16", "with_original_language": "ja", "sort_by": "first_air_date.desc", "first_air_date.lte": today, "vote_count.gte": "5"]
+    }
+    static let kidsMovies = ["with_genres": "10751|16", "sort_by": "popularity.desc", "vote_count.gte": "50", "certification_country": "US", "certification.lte": "PG"]
+    static func langGenre(_ code: String, _ id: Int) -> [String: String] {
+        ["with_original_language": code, "with_genres": "\(id)", "sort_by": "popularity.desc", "vote_count.gte": "10"]
+    }
+    static func topRatedIn(_ code: String) -> [String: String] {
+        ["with_original_language": code, "sort_by": "vote_average.desc", "vote_count.gte": "100"]
+    }
+    static func newIn(_ code: String) -> [String: String] {
+        ["with_original_language": code, "sort_by": "first_air_date.desc", "first_air_date.lte": today, "vote_count.gte": "3"]
+    }
     static func arabicGenre(_ id: Int) -> [String: String] {
         ["with_original_language": "ar", "with_genres": "\(id)", "sort_by": "popularity.desc"]
     }

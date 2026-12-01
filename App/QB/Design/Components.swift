@@ -1,114 +1,52 @@
 import SwiftUI
 import QBKit
 
-// MARK: - Buttons
-
-/// White primary button with black text (Play).
-struct PrimaryButton: View {
-    let title: String
-    var icon: String? = nil
-    var height: CGFloat = 46
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 8) {
-                if let icon { Image(systemName: icon).font(.system(size: 15, weight: .bold)) }
-                Text(title).font(Typo.button())
-            }
-            .foregroundStyle(.black)
-            .frame(maxWidth: .infinity)
-            .frame(height: height)
-            .background(.white, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        }
-        .buttonStyle(PressStyle())
-    }
-}
-
-/// Dark secondary button with a fine border.
-struct SecondaryButton: View {
-    let title: String
-    var icon: String? = nil
-    var height: CGFloat = 46
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 8) {
-                if let icon { Image(systemName: icon).font(.system(size: 15, weight: .bold)) }
-                Text(title).font(Typo.button())
-            }
-            .foregroundStyle(.white)
-            .frame(maxWidth: .infinity)
-            .frame(height: height)
-            .background(Color.white.opacity(0.16), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.hairlineStrong, lineWidth: 0.5))
-        }
-        .buttonStyle(PressStyle())
-    }
-}
-
-/// Round icon button (36pt circle in a 44pt hit area).
-struct CircleButton: View {
-    let icon: String
-    var size: CGFloat = 36
-    var filled = false
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: icon)
-                .font(.system(size: size * 0.4, weight: .bold))
-                .foregroundStyle(filled ? Color.black : Color.white)
-                .frame(width: size, height: size)
-                .background(filled ? Color.white : Theme.cardHigh, in: Circle())
-                .overlay(Circle().strokeBorder(Theme.hairline, lineWidth: filled ? 0 : 0.5))
-                .frame(width: max(44, size), height: max(44, size))
-        }
-        .buttonStyle(PressStyle(scale: 0.94))
-    }
-}
-
-/// Home category pill (DESIGN: 40pt tall, radius 13, gradient fill, 0.5pt border; selected white with black text).
+/// Home category pill (40pt hit, 38pt tall, radius 13, gradient fill, 0.5pt border; selected white with black text).
 struct CategoryPill: View {
     let title: String
     var selected = false
     var menu = false
+    /// Off when the page draws one sliding white background for the selected pill.
+    var drawsSelection = true
 
     var body: some View {
-        HStack(spacing: 5) {
+        HStack(spacing: 4) {
             Text(title).font(.system(size: 15, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.85)
             if menu {
-                Image(systemName: "arrowtriangle.down.fill").font(.system(size: 8, weight: .bold))
+                Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold))
             }
         }
         .foregroundStyle(selected ? Color.black : Color.white)
-        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 16)
         .frame(height: 38)
         .background {
             RoundedRectangle(cornerRadius: Theme.Radius.pill, style: .continuous)
                 .fill(selected
-                      ? AnyShapeStyle(Color.white)
-                      : AnyShapeStyle(LinearGradient(colors: [Color.white.opacity(0.21), Color.white.opacity(0.13)], startPoint: .top, endPoint: .bottom)))
+                      ? AnyShapeStyle(drawsSelection ? Color.white : Color.clear)
+                      : AnyShapeStyle(LinearGradient(colors: [Color.white.opacity(0.20), Color.white.opacity(0.11)], startPoint: .top, endPoint: .bottom)))
         }
         .overlay(RoundedRectangle(cornerRadius: Theme.Radius.pill, style: .continuous)
-            .strokeBorder(Color.white.opacity(selected ? 0 : 0.28), lineWidth: 0.5))
+            .strokeBorder(Color.white.opacity(selected ? 0 : 0.26), lineWidth: 0.5))
         .contentShape(Rectangle())
+        .animation(Motion.snappy, value: selected)
     }
 }
 
-/// Segmented control: capsule track, white selected segment with black text.
+/// Segmented control: capsule track, white selected segment slides (spring) under the labels.
 struct Segmented<T: Hashable>: View {
     let options: [T]
     let title: (T) -> String
     @Binding var selection: T
+    var idPrefix: String = "segment"
     @Namespace private var ns
 
     var body: some View {
         HStack(spacing: 4) {
-            ForEach(options, id: \.self) { value in
+            ForEach(Array(options.enumerated()), id: \.offset) { i, value in
                 Button {
-                    withAnimation(Motion.open) { selection = value }
+                    guard selection != value else { return }
+                    Haptics.tick()
+                    withAnimation(Motion.snappy) { selection = value }
                 } label: {
                     Text(title(value))
                         .font(.system(size: 14, weight: .semibold))
@@ -123,38 +61,47 @@ struct Segmented<T: Hashable>: View {
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
+                .accessibilityIdentifier("\(idPrefix).\(i)")
+                .accessibilityAddTraits(selection == value ? .isSelected : [])
             }
         }
-        .padding(3)
-        .background(Theme.card, in: Capsule())
+        .padding(4)
+        .background(Theme.layer2, in: Capsule())
         .overlay(Capsule().strokeBorder(Theme.hairline, lineWidth: 0.5))
     }
 }
 
-// MARK: - Section header
+// MARK: - Section header (one look everywhere: title, optional count, "عرض الكل")
 
 struct SectionHeader: View {
     let title: String
     var route: Route? = nil
+    var id: String? = nil
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline) {
+        HStack(alignment: .center, spacing: 8) {
+            Capsule().fill(Theme.accent).frame(width: 3, height: 16)
             Text(title).font(Typo.section()).foregroundStyle(Theme.text).lineLimit(1)
             Spacer(minLength: 8)
             if let route {
                 NavigationLink(value: route) {
-                    HStack(spacing: 3) {
+                    HStack(spacing: 4) {
                         Text(L("عرض الكل")).font(Typo.caption())
                         Image(systemName: "chevron.forward").font(.system(size: 10, weight: .bold))
                     }
                     .foregroundStyle(Theme.text)
-                    .padding(.horizontal, 10)
-                    .frame(height: 26)
+                    .padding(.horizontal, 12)
+                    .frame(height: 28)
                     .background(Theme.control, in: Capsule())
+                    .overlay(Capsule().strokeBorder(Theme.hairline, lineWidth: 0.5))
+                    .frame(height: 44)
+                    .contentShape(Rectangle())
                 }
-                .buttonStyle(PressStyle())
+                .buttonStyle(FlatPressStyle())
+                .accessibilityIdentifier("seeAll.\(id ?? title)")
             }
         }
+        .frame(height: 32)
         .padding(.horizontal, Theme.pad)
     }
 }
@@ -164,11 +111,11 @@ struct SectionHeader: View {
 /// Portrait poster 2:3 with a fine border.
 struct PosterCard: View {
     let item: MediaItem
-    var width: CGFloat = 118
+    var width: CGFloat = 120
 
     var body: some View {
         RemoteImage(path: item.posterPath, kind: .poster, width: width)
-            .frame(width: width, height: width * 1.5)
+            .frame(width: width, height: (width * 1.5).rounded())
             .background(Theme.placeholder)
             .overlay { if item.posterPath == nil { TitleFallback(title: item.title) } }
             .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.poster, style: .continuous))
@@ -177,15 +124,16 @@ struct PosterCard: View {
     }
 }
 
-/// Wide 16:9 card with the title over a dark foot.
+/// Wide 16:9 card with the title under it.
 struct WideCard: View {
     let item: MediaItem
-    var width: CGFloat = 250
+    var width: CGFloat = 256
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            RemoteImage(path: item.backdropPath ?? item.posterPath, kind: item.backdropPath == nil ? .poster : .backdrop, width: width, height: width * 9 / 16)
-                .frame(width: width, height: width * 9 / 16)
+            RemoteImage(path: item.backdropPath ?? item.posterPath, kind: item.backdropPath == nil ? .poster : .backdrop,
+                        width: width, height: (width * 9 / 16).rounded(), quality: .row)
+                .frame(width: width, height: (width * 9 / 16).rounded())
                 .background(Theme.placeholder)
                 .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
@@ -199,40 +147,54 @@ struct WideCard: View {
     }
 }
 
-/// Top 10: big outlined number beside the poster.
+/// Top 10: a huge outlined number with grey depth; the poster overlaps it.
 struct Top10Card: View {
     let item: MediaItem
     let rank: Int
     var posterWidth: CGFloat = 112
 
     var body: some View {
-        HStack(alignment: .bottom, spacing: -18) {
-            OutlinedNumber(text: "\(rank)", size: posterWidth * 1.05)
-                .frame(width: rank == 10 ? posterWidth * 1.05 : posterWidth * 0.62, alignment: .trailing)
+        HStack(alignment: .bottom, spacing: rank == 10 ? -34 : -28) {
+            OutlinedNumber(text: "\(rank)", size: (posterWidth * 1.12).rounded())
+                .frame(width: rank == 10 ? posterWidth * 1.1 : posterWidth * 0.66, alignment: .trailing)
                 .environment(\.layoutDirection, .leftToRight)
+                .zIndex(0)
             PosterCard(item: item, width: posterWidth)
+                .shadow(color: .black.opacity(0.7), radius: 10, x: 0, y: 6)
+                .zIndex(1)
         }
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(rank). \(item.title)")
     }
 }
 
+/// Stroked number with an extruded grey shadow for depth. Flattened into one layer (drawingGroup) so
+/// ten of them cost one texture each.
 struct OutlinedNumber: View {
     let text: String
     let size: CGFloat
 
     var body: some View {
-        let font = Font.system(size: size, weight: .heavy, design: .rounded)
+        let font = Font.system(size: size, weight: .black, design: .rounded)
         ZStack {
+            // depth: two grey layers stepping down-right
+            Text(text).font(font).foregroundStyle(Theme.depth2).offset(x: 6, y: 6)
+            Text(text).font(font).foregroundStyle(Theme.depth1).offset(x: 3, y: 3)
+            // outline
             ForEach(0..<8, id: \.self) { i in
                 let a = Double(i) * .pi / 4
-                Text(text).font(font).foregroundStyle(Color.white.opacity(0.55))
-                    .offset(x: cos(a) * 1.6, y: sin(a) * 1.6)
+                Text(text).font(font).foregroundStyle(Color.white)
+                    .offset(x: cos(a) * 1.8, y: sin(a) * 1.8)
             }
-            Text(text).font(font).foregroundStyle(Color.black)
+            // face
+            Text(text).font(font)
+                .foregroundStyle(LinearGradient(colors: [Color(white: 0.10), Color.black], startPoint: .top, endPoint: .bottom))
         }
         .lineLimit(1)
         .fixedSize()
-        .offset(y: size * 0.12)
+        .padding(8)
+        .drawingGroup()
+        .offset(y: size * 0.14)
         .accessibilityHidden(true)
     }
 }
@@ -259,7 +221,123 @@ enum MetaLine {
     }
 }
 
-// MARK: - Skeletons (static, same size as the real content so nothing jumps)
+// MARK: - Rating ring (white on a dark grey track, fills to the score with a count-up, once per appearance)
+
+private struct CountingNumber: View, Animatable {
+    var value: Double
+    var animatableData: Double {
+        get { value }
+        set { value = newValue }
+    }
+    var size: CGFloat
+
+    var body: some View {
+        Text(String(format: "%.1f", value))
+            .font(.system(size: size, weight: .bold, design: .rounded))
+            .monospacedDigit()
+            .foregroundStyle(.white)
+            .environment(\.layoutDirection, .leftToRight)
+    }
+}
+
+struct RatingRing: View {
+    let rating: Double
+    var size: CGFloat = 46
+    @State private var progress: Double = 0
+
+    var body: some View {
+        ZStack {
+            Circle().stroke(Color(white: 0.22), lineWidth: 4)
+            Circle()
+                .trim(from: 0, to: progress * min(1, rating / 10))
+                .stroke(Theme.accent, style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+            CountingNumber(value: progress * rating, size: (size * 0.3).rounded())
+        }
+        .frame(width: size, height: size)
+        .onAppear {
+            progress = 0
+            withAnimation(Motion.reduceMotion ? .easeOut(duration: 0.2) : .timingCurve(0.16, 1, 0.3, 1, duration: 0.6)) { progress = 1 }
+        }
+        .onDisappear { progress = 0 }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(L("التقييم %@", String(format: "%.1f", rating)))
+        .accessibilityIdentifier("rating")
+    }
+}
+
+/// Small white star + score for cards and peeks.
+struct GoldScore: View {
+    let text: String
+    var body: some View {
+        HStack(spacing: 3) {
+            Image(systemName: "star.fill").font(.system(size: 11, weight: .bold)).foregroundStyle(Color.white)
+            Text(text).font(.system(size: 13, weight: .bold)).foregroundStyle(Theme.text)
+        }
+        .environment(\.layoutDirection, .leftToRight)
+    }
+}
+
+// MARK: - Info chips (staggered reveal) and genre chips (refined outline)
+
+struct InfoChip: View {
+    let text: String
+    var icon: String? = nil
+    var strong = false
+    var index = 0
+
+    var body: some View {
+        HStack(spacing: 4) {
+            if let icon { Image(systemName: icon).font(.system(size: 11, weight: .bold)) }
+            Text(text).font(.system(size: 12, weight: .bold)).lineLimit(1)
+        }
+        .foregroundStyle(strong ? Color.black : Color.white)
+        .padding(.horizontal, 10)
+        .frame(height: 28)
+        .background(strong ? AnyShapeStyle(Color.white) : AnyShapeStyle(Theme.cardHigh), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.hairline, lineWidth: strong ? 0 : 0.5))
+        .riseIn(index)
+    }
+}
+
+struct GenreChip: View {
+    let text: String
+    var index = 0
+    var body: some View {
+        Text(text)
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(Theme.text)
+            .padding(.horizontal, 12)
+            .frame(height: 28)
+            .overlay(Capsule().strokeBorder(Color.white.opacity(0.38), lineWidth: 1))
+            .riseIn(index)
+    }
+}
+
+/// A thin bar that draws in from the start when it appears.
+struct DrawBar: View {
+    let fraction: Double
+    var color: Color = Theme.accent
+    var height: CGFloat = 4
+    @State private var shown = false
+
+    var body: some View {
+        GeometryReader { g in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.white.opacity(0.14))
+                Capsule().fill(color)
+                    .frame(width: max(height, (g.size.width * min(1, max(0, fraction)) * (shown ? 1 : 0)).rounded()))
+                    .opacity(shown ? 1 : 0)
+            }
+        }
+        .frame(height: height)
+        .onAppear {
+            withAnimation(Motion.reduceMotion ? .easeOut(duration: 0.2) : Motion.expoOut(0.7).delay(0.1)) { shown = true }
+        }
+    }
+}
+
+// MARK: - Skeletons (same size as the real content so nothing jumps, with a soft moving sheen)
 
 struct SkeletonBox: View {
     var width: CGFloat? = nil
@@ -269,7 +347,10 @@ struct SkeletonBox: View {
         RoundedRectangle(cornerRadius: radius, style: .continuous)
             .fill(Theme.placeholder)
             .frame(width: width, height: height)
+            .shimmer()
+            .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Color.white.opacity(0.05), lineWidth: 0.5))
+            .accessibilityHidden(true)
     }
 }
 
@@ -284,30 +365,35 @@ struct EmptyStateCard: View {
         VStack(spacing: 12) {
             Image(systemName: icon)
                 .font(.system(size: 22, weight: .semibold))
-                .foregroundStyle(Theme.red)
+                .foregroundStyle(Color.white)
                 .frame(width: 56, height: 56)
-                .background(Theme.red.opacity(0.16), in: Circle())
+                .background(Color.white.opacity(0.12), in: Circle())
             Text(title).font(.system(size: 17, weight: .bold)).foregroundStyle(Theme.text)
             Text(message).font(Typo.secondary()).foregroundStyle(Theme.text2).multilineTextAlignment(.center)
         }
-        .padding(.vertical, 30)
-        .padding(.horizontal, 22)
+        .padding(.vertical, 32)
+        .padding(.horizontal, 24)
         .frame(maxWidth: .infinity)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Theme.red.opacity(0.28), lineWidth: 0.5))
+        .background(Theme.layer2, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
         .padding(.horizontal, Theme.pad)
     }
 }
 
+/// Error with a retry button that shakes gently when the retry fails again.
 struct ErrorRetry: View {
     let message: String
     let retry: () -> Void
+    @State private var shakes = 0
 
     var body: some View {
         VStack(spacing: 12) {
             Image(systemName: "wifi.exclamationmark").font(.system(size: 22, weight: .semibold)).foregroundStyle(Theme.text2)
             Text(message).font(Typo.secondary()).foregroundStyle(Theme.text2).multilineTextAlignment(.center)
-            Button(action: retry) {
+            Button {
+                retry()
+                shakes += 1
+            } label: {
                 Text(L("إعادة المحاولة"))
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(.black)
@@ -316,6 +402,8 @@ struct ErrorRetry: View {
                     .background(.white, in: Capsule())
             }
             .buttonStyle(PressStyle())
+            .shake(shakes)
+            .accessibilityIdentifier("retry")
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 24)

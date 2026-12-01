@@ -69,6 +69,37 @@ enum Format {
         return m % 60 == 0 ? L("%@ س", "\(m / 60)") : L("%@ س %@ د", "\(m / 60)", "\(m % 60)")
     }
 
+    static let ymd: DateFormatter = {
+        let f = DateFormatter()
+        f.calendar = Calendar(identifier: .gregorian)
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd"
+        return f
+    }()
+
+    static func date(_ s: String?) -> Date? { s.flatMap { ymd.date(from: $0) } }
+
+    /// "12 ديسمبر" / "12 Dec" in the app language, Western digits.
+    static func day(_ s: String?) -> String? {
+        guard let d = date(s) else { return nil }
+        let f = DateFormatter()
+        f.calendar = Calendar(identifier: .gregorian)
+        f.locale = Locale(identifier: L10n.language == .arabic ? "ar_SA@numbers=latn" : "en_US")
+        f.dateFormat = "d MMM"
+        return f.string(from: d)
+    }
+
+    /// Simple series status.
+    static func status(_ s: String?) -> String? {
+        switch s ?? "" {
+        case "Returning Series": L("مستمر")
+        case "Ended": L("انتهى")
+        case "Canceled": L("أُلغي")
+        case "In Production": L("قيد الإنتاج")
+        default: nil
+        }
+    }
+
     static func seasons(_ n: Int?) -> String? {
         guard let n, n > 0 else { return nil }
         return n == 1 ? L("موسم واحد") : L("%@ مواسم", "\(n)")

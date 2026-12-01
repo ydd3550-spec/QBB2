@@ -23,15 +23,16 @@ if unused:
 def esc(s: str) -> str:
     return s.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
 
-info = {"ar": ("QBB2", "QBB2 يتصل بالإضافات والخوادم على شبكتك المحلية لتشغيل الفيديو."),
-        "en": ("QBB2", "QBB2 connects to add-ons and servers on your local network to play video.")}
+info = {"ar": ("QBB2", "QBB2 يتصل بالإضافات والخوادم على شبكتك المحلية لتشغيل الفيديو.", "QBB2 يحفظ الصور اللي تختارها في الصور."),
+        "en": ("QBB2", "QBB2 connects to add-ons and servers on your local network to play video.", "QBB2 saves the photos you choose to Photos.")}
 for lang, table in (("ar", {k: k for k in keys}), ("en", {k: en[k] for k in keys})):
     d = app / "Resources" / f"{lang}.lproj"
     d.mkdir(parents=True, exist_ok=True)
     lines = [f'"{esc(k)}" = "{esc(v)}";' for k, v in sorted(table.items())]
     (d / "Localizable.strings").write_text("\n".join(lines) + "\n", encoding="utf-8")
-    name, net = info[lang]
+    name, net, photos = info[lang]
     (d / "InfoPlist.strings").write_text(
-        f'"CFBundleDisplayName" = "{name}";\n"NSLocalNetworkUsageDescription" = "{esc(net)}";\n', encoding="utf-8")
+        f'"CFBundleDisplayName" = "{name}";\n"NSLocalNetworkUsageDescription" = "{esc(net)}";\n'
+        f'"NSPhotoLibraryAddUsageDescription" = "{esc(photos)}";\n', encoding="utf-8")
 
 print(f"OK: {len(keys)} strings, all translated (ar + en)")

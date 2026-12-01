@@ -1,19 +1,35 @@
 import SwiftUI
 import QBKit
 
-/// Full-bleed hero: textless poster art (or the backdrop), logo title art, genres and rating,
-/// تشغيل + صندوقي. Rotates every 7 s while visible; swipe to change.
+/// Full-bleed hero: textless poster art (or the backdrop) with parallax depth, the title logo revealed per slide,
+/// progress segments for the rotation, and the trailer playing muted after the art has shown for 1.5 s.
 struct HeroCarousel: View {
     @ObservedObject var model: HomeModel
     let active: Bool
+    /// The hero is on screen (Home at the top): trailers only play then.
+    let onScreen: Bool
+    /// He is scrolling: a trailer never starts then.
+    let scrolling: Bool
     @EnvironmentObject private var app: AppState
     @EnvironmentObject private var library: LibraryStore
+    @ObservedObject private var policy = AutoplayPolicy.shared
     @Environment(\.scenePhase) private var phase
     @Environment(\.layoutDirection) private var direction
-    @State private var index = 0
+    @Environment(\.present) private var present
+    @StateObject private var engine = TrailerEngine()
     @State private var width: CGFloat = 0
+    @State private var fill: CGFloat = 0
+    @State private var trailerKey: String?
 
     static let aspect: CGFloat = 1.42   // height / width
+    private static let slideSeconds: Double = 7
+
+    private var index: Int { min(model.heroIndex, max(0, model.hero.count - 1)) }
+    /// May keep playing (on screen, app active, allowed).
+    private var mayPlay: Bool { active && onScreen && phase == .active && policy.allowed }
+    /// May start (also not while scrolling).
+    private var canPlay: Bool { mayPlay && !scrolling }
+    private var trailerRunning: Bool { trailerKey != nil && engine.phase != .failed && engine.phase != .ended }
 
     var body: some View {
         GeometryReader { geo in
@@ -23,23 +39,47 @@ struct HeroCarousel: View {
                 if model.hero.isEmpty {
                     if let error = model.heroFailed {
                         ErrorRetry(message: error) { Task { await model.loadHero(force: true) } }
-                            .padding(.bottom, 60)
+                            .padding(.bottom, 64)
+                    } else {
+                        Color.clear.shimmer()
                     }
                 } else {
-                    let item = model.hero[min(index, model.hero.count - 1)]
+                    let item = model.hero[index]
                     ZStack {
                         artwork(item, w: w, h: h)
                             .id(item.id)
                             .transition(.opacity.animation(Motion.hero))
+                        if let key = trailerKey {
+                            TrailerLayer(key: key, engine: engine)
+                                .frame(width: w, height: h)
+                                .id(key)
+                        }
                     }
                     .frame(width: w, height: h)
                     .clipped()
+                    .visualEffect { content, proxy in
+                        // Stretch when pulled down, move slower than the page when scrolled up (depth).
+                        let y = proxy.frame(in: .scrollView).minY
+                        return content
+                            .offset(y: y < 0 ? -y * 0.45 : 0)
+                            .scaleEffect(y > 0 ? 1 + y / max(1, proxy.size.height) : 1, anchor: .bottom)
+                    }
                     scrims
                     info(item, w: w)
-                        .id("info-\(item.id)")
-                        .transition(.opacity.animation(Motion.smoothOut(Motion.Duration.slow)))
                         .padding(.horizontal, 24)
-                        .padding(.bottom, 18)
+                        .padding(.bottom, 16)
+                        .visualEffect { content, proxy in
+                            let y = proxy.frame(in: .scrollView).minY
+                            return content.opacity(Double(max(0, min(1, (y - 40) / 180))))
+                        }
+                    if engine.visible {
+                        MuteButton(muted: engine.muted) { engine.muted.toggle() }
+                            .accessibilityIdentifier("hero.mute")
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                            .padding(.trailing, 12)
+                            .padding(.bottom, 112)
+                            .transition(.opacity)
+                    }
                 }
             }
             .frame(width: w, height: h)
@@ -48,7 +88,22 @@ struct HeroCarousel: View {
         }
         .aspectRatio(1 / Self.aspect, contentMode: .fit)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-        .task(id: "\(index)-\(active)-\(phase == .active)-\(model.hero.count)") { await rotate() }
+        .task(id: "\(index)-\(active)-\(onScreen)-\(phase == .active)-\(model.hero.count)-\(trailerRunning)") { await rotate() }
+        .task(id: "\(index)-\(canPlay)-\(model.heroTrailers.count)") {
+            if trailerKey == nil { await mountTrailer() }
+        }
+        .onChange(of: engine.phase) { _, p in
+            if p == .ended {
+                if let key = trailerKey { model.playedTrailers.insert(key) }
+                step(1)
+            }
+            if p == .failed { trailerKey = nil }
+        }
+        .onChange(of: mayPlay) { _, ok in
+            if !ok { trailerKey = nil }
+        }
+        .animation(Motion.fade, value: engine.visible)
+        .screenID("hero")
     }
 
     // MARK: art
@@ -57,10 +112,10 @@ struct HeroCarousel: View {
     private func artwork(_ item: MediaItem, w: CGFloat, h: CGFloat) -> some View {
         let art = model.heroArt[item.id]
         if let poster = art?.textlessPosterPath {
-            RemoteImage(path: poster, kind: .poster, width: w, height: h)
+            RemoteImage(path: poster, kind: .poster, width: w, height: h, quality: .original(decodeScale: 1))
                 .frame(width: w, height: h)
         } else if art != nil || model.heroArtDone {
-            RemoteImage(path: item.backdropPath, kind: .backdrop, width: w, height: h)
+            RemoteImage(path: item.backdropPath, kind: .backdrop, width: w, height: h, quality: .original(decodeScale: 1))
                 .frame(width: w, height: h)
         } else {
             Theme.placeholder.frame(width: w, height: h)
@@ -69,14 +124,14 @@ struct HeroCarousel: View {
 
     private var scrims: some View {
         VStack(spacing: 0) {
-            LinearGradient(colors: [.black.opacity(0.55), .clear], startPoint: .top, endPoint: .bottom)
-                .frame(height: 170)
+            LinearGradient(colors: [.black.opacity(0.6), .clear], startPoint: .top, endPoint: .bottom)
+                .frame(height: 176)
             Spacer()
             LinearGradient(stops: [.init(color: .clear, location: 0),
-                                   .init(color: .black.opacity(0.65), location: 0.45),
+                                   .init(color: .black.opacity(0.7), location: 0.45),
                                    .init(color: .black, location: 1)],
                            startPoint: .top, endPoint: .bottom)
-                .frame(height: 330)
+                .frame(height: 336)
         }
         .allowsHitTesting(false)
     }
@@ -85,47 +140,50 @@ struct HeroCarousel: View {
 
     private func info(_ item: MediaItem, w: CGFloat) -> some View {
         VStack(spacing: 12) {
-            NavigationLink(value: Route.title(item)) {
-                titleArt(item, w: w)
+            Button {
+                present(.title(item, source: "hero|\(item.id)"))
+            } label: {
+                LogoReveal(key: item.id) { titleArt(item, w: w) }
             }
             .buttonStyle(PressStyle())
-            .riseIn(0)
+            .accessibilityIdentifier("hero.logo")
 
             Text(meta(item))
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(Theme.text2)
                 .lineLimit(1)
-                .riseIn(1)
+                .id("meta-\(item.id)")
+                .transition(.opacity)
 
-            HStack(spacing: 10) {
-                NavigationLink(value: Route.title(item)) {
+            HStack(spacing: 12) {
+                Button {
+                    present(.title(item, source: "hero|\(item.id)"))
+                } label: {
                     HStack(spacing: 8) {
                         Image(systemName: "play.fill").font(.system(size: 15, weight: .bold))
                         Text(L("تشغيل")).font(Typo.button())
                     }
                     .foregroundStyle(.black)
                     .frame(maxWidth: .infinity)
-                    .frame(height: 46)
-                    .background(Color.white, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .frame(height: 48)
+                    .background(Color.white, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
-                .buttonStyle(PressStyle())
+                .buttonStyle(SweepPressStyle(color: Color(white: 0.45)))
+                .accessibilityIdentifier("hero.play")
 
-                let saved = library.contains(item)
-                SecondaryButton(title: L("صندوقي"), icon: saved ? "checkmark" : "plus") {
-                    app.toggleLibrary(item)
-                }
+                BoxButton(saved: library.contains(item)) { app.toggleLibrary(item) }
+                    .accessibilityIdentifier("hero.box")
             }
-            .riseIn(2)
 
-            if model.hero.count > 1 { dots }
+            if model.hero.count > 1 { segments }
         }
     }
 
     @ViewBuilder
     private func titleArt(_ item: MediaItem, w: CGFloat) -> some View {
         if let logo = model.heroArt[item.id]?.logoPath {
-            RemoteImage(path: logo, kind: .logo, width: min(260, w * 0.66), height: 96, mode: .fit)
-                .frame(width: min(260, w * 0.66), height: 96)
+            RemoteImage(path: logo, kind: .logo, width: min(264, w * 0.66), height: 96, mode: .fit)
+                .frame(width: min(264, w * 0.66), height: 96)
                 .accessibilityLabel(item.title)
         } else {
             Text(item.title)
@@ -135,6 +193,7 @@ struct HeroCarousel: View {
                 .lineLimit(2)
                 .minimumScaleFactor(0.7)
                 .shadow(color: .black.opacity(0.5), radius: 8, x: 0, y: 2)
+                .frame(height: 96)
         }
     }
 
@@ -146,17 +205,34 @@ struct HeroCarousel: View {
         return parts.joined(separator: "  ·  ")
     }
 
-    private var dots: some View {
-        HStack(spacing: 6) {
-            ForEach(0..<model.hero.count, id: \.self) { i in
-                Capsule()
-                    .fill(i == index ? Color.white : Color.white.opacity(0.35))
-                    .frame(width: i == index ? 18 : 6, height: 6)
+    /// One segment per slide: passed full, current filling (time or trailer progress), next empty. Tap to jump.
+    private var segments: some View {
+        let n = model.hero.count
+        let trailerFill: CGFloat? = trailerRunning && engine.duration > 4
+            ? CGFloat(min(1, engine.time / max(1, engine.duration - 3.2))) : nil
+        return HStack(spacing: 4) {
+            ForEach(0..<n, id: \.self) { i in
+                let f: CGFloat = i < index ? 1 : (i == index ? (trailerFill ?? fill) : 0)
+                Button {
+                    guard i != index else { return }
+                    Haptics.tick()
+                    jump(to: i)
+                } label: {
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Color.white.opacity(0.28))
+                        Capsule().fill(Color.white).frame(width: (24 * f).rounded())
+                    }
+                    .frame(width: 24, height: 3)
+                    .frame(width: 28, height: 24)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("hero.segment.\(i)")
             }
         }
-        .animation(Motion.open, value: index)
-        .padding(.top, 2)
-        .accessibilityHidden(true)
+        .environment(\.layoutDirection, direction)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("hero.segments")
     }
 
     // MARK: rotation
@@ -165,39 +241,92 @@ struct HeroCarousel: View {
         DragGesture(minimumDistance: 24)
             .onEnded { v in
                 guard abs(v.translation.width) > 50, abs(v.translation.width) > abs(v.translation.height) else { return }
-                // Toward the reading direction is "next".
                 let forward = direction == .rightToLeft ? v.translation.width > 0 : v.translation.width < 0
+                Haptics.tick()
                 step(forward ? 1 : -1)
             }
+    }
+
+    private func jump(to i: Int) {
+        trailerKey = nil
+        withAnimation(Motion.hero) { model.heroIndex = i }
     }
 
     private func step(_ delta: Int) {
         let n = model.hero.count
         guard n > 1 else { return }
-        index = (index + delta + n) % n
+        jump(to: (index + delta + n) % n)
     }
 
     private func rotate() async {
-        guard active, phase == .active, model.hero.count > 1 else { return }
+        fill = 0
+        guard active, onScreen, phase == .active, model.hero.count > 1, !trailerRunning else { return }
         prefetchNext()
-        try? await Task.sleep(nanoseconds: 7_000_000_000)
-        guard !Task.isCancelled else { return }
+        withAnimation(.linear(duration: Self.slideSeconds)) { fill = 1 }
+        try? await Task.sleep(nanoseconds: UInt64(Self.slideSeconds * 1_000_000_000))
+        guard !Task.isCancelled, !trailerRunning else { return }
         step(1)
+    }
+
+    /// After the art has shown for 1.5 s, mount the muted trailer (it fades in only once it plays cleanly).
+    private func mountTrailer() async {
+        // Each trailer plays once per session, muted.
+        guard canPlay, !model.hero.isEmpty, let key = model.heroTrailers[model.hero[index].id],
+              !model.playedTrailers.contains(key) else { return }
+        try? await Task.sleep(nanoseconds: 1_500_000_000)
+        guard !Task.isCancelled, canPlay else { return }
+        engine.muted = true
+        engine.start()
+        trailerKey = key
     }
 
     /// Warm the next slide's art so the cross-fade never shows a gap.
     private func prefetchNext() {
         let n = model.hero.count
-        guard n > 1 else { return }
+        guard n > 1, width > 0 else { return }
         let next = model.hero[(index + 1) % n]
-        guard width > 0 else { return }
         let w = width, h = w * Self.aspect
-        if let poster = model.heroArt[next.id]?.textlessPosterPath {
-            if let url = TMDBImage.url(poster, .poster, pixelWidth: Screen.pixels(w)) {
-                ImagePipeline.shared.prefetch([url], pixel: Screen.pixels(w * 1.5))
-            }
-        } else if let url = TMDBImage.url(next.backdropPath, .backdrop, pixelWidth: Screen.pixels(h * 16 / 9)) {
-            ImagePipeline.shared.prefetch([url], pixel: Screen.pixels(h * 16 / 9))
+        let px = Screen.pixels(max(w, h))
+        if let poster = model.heroArt[next.id]?.textlessPosterPath, let url = TMDBImage.originalURL(poster, .poster) {
+            ImagePipeline.shared.prefetch([url], pixel: px)
+        } else if let url = TMDBImage.originalURL(next.backdropPath, .backdrop) {
+            ImagePipeline.shared.prefetch([url], pixel: px)
         }
+    }
+}
+
+/// Title logo reveal: a soft wipe across with an 8pt rise, once per slide (fade with Reduce Motion).
+struct LogoReveal<Content: View>: View {
+    let key: String
+    let content: () -> Content
+    @State private var shown = false
+
+    init(key: String, @ViewBuilder content: @escaping () -> Content) {
+        self.key = key
+        self.content = content
+    }
+
+    var body: some View {
+        content()
+            .mask {
+                GeometryReader { g in
+                    LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.8), .init(color: .clear, location: 1)],
+                                   startPoint: .leading, endPoint: .trailing)
+                        .frame(width: g.size.width * 1.25)
+                        .offset(x: shown || Motion.reduceMotion ? 0 : -g.size.width * 1.25)
+                }
+            }
+            .offset(y: shown || Motion.reduceMotion ? 0 : 8)
+            .opacity(shown ? 1 : 0)
+            .id(key)
+            .onAppear { reveal() }
+            .onChange(of: key) { _, _ in
+                shown = false
+                reveal()
+            }
+    }
+
+    private func reveal() {
+        withAnimation(Motion.reduceMotion ? Motion.fade : Motion.expoOut(0.7).delay(0.1)) { shown = true }
     }
 }

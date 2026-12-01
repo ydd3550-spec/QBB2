@@ -14,12 +14,13 @@ enum AppTab: String, CaseIterable, Identifiable {
         }
     }
 
+    /// Base symbol; the tab bar adds the .fill variant when selected.
     var icon: String {
         switch self {
-        case .home: "house.fill"
+        case .home: "house"
         case .search: "magnifyingglass"
-        case .mybox: "bookmark.fill"
-        case .downloads: "arrow.down.circle.fill"
+        case .mybox: "bookmark"
+        case .downloads: "arrow.down.circle"
         }
     }
 }
@@ -38,20 +39,47 @@ final class AppState: ObservableObject {
         didSet { UserDefaults.standard.set(tab.rawValue, forKey: "tab") }
     }
     @Published private(set) var tmdb: TMDBClient
-    /// Short confirmation shown at the bottom (one place for the whole app).
-    @Published var toast: String?
+    /// Full-screen trailer (chrome-less), opened from Details, a peek menu or the hero.
+    @Published var trailer: TrailerRequest?
+    /// Full-screen photo viewer.
+    @Published var gallery: GalleryRequest?
+    /// The surprise slot machine over everything.
+    @Published var surprise: SurpriseRequest?
+    /// A page to push in a tab (from overlays that live above the tabs).
+    @Published var pendingRoute: PendingRoute?
+    /// A title or person card sheet opened from an overlay (فاجئني).
+    @Published var sheetRoute: IdentifiedRoute?
+    /// Tapping the selected tab again returns that tab to its first page.
+    @Published var rootSignal: [AppTab: Int] = [:]
     /// Genre names by id (movie + tv), for meta lines.
     @Published private(set) var genreNames: [Int: String] = [:]
     let library = LibraryStore()
     let searchMemory = SearchMemory()
 
     init() {
+        if ProcessInfo.processInfo.arguments.contains("-QBUITestReset") {
+            for k in ["tab", "homeFeed", "myboxFilter", "recentSearches"] { UserDefaults.standard.removeObject(forKey: k) }
+        }
         let lang = AppLanguage(rawValue: UserDefaults.standard.string(forKey: "language") ?? "") ?? .arabic
         L10n.set(lang)
         language = lang
         tab = AppTab(rawValue: UserDefaults.standard.string(forKey: "tab") ?? "") ?? .home
         tmdb = Services.tmdb(lang)
+        if ProcessInfo.processInfo.arguments.contains("-QBUITestReset") {
+            library.removeAll()
+            searchMemory.clearRecent()
+            UsageStore.shared.reset()
+        }
         loadGenreNamesFromCache()
+    }
+
+    func reselect(_ t: AppTab) {
+        rootSignal[t, default: 0] += 1
+    }
+
+    func open(_ route: Route, in t: AppTab) {
+        tab = t
+        pendingRoute = PendingRoute(tab: t, route: route)
     }
 
     private func loadGenreNamesFromCache() {
@@ -69,17 +97,51 @@ final class AppState: ObservableObject {
         if map != genreNames { genreNames = map }
     }
 
-    /// Add or remove from My Box, with a short confirmation.
+    /// Add or remove from My Box. The button itself shows the change (no toast).
     func toggleLibrary(_ item: MediaItem) {
-        let adding = !library.contains(item)
         library.toggle(item)
-        toast = adding ? L("أُضيف إلى صندوقي") : L("أُزيل من صندوقي")
     }
+
+    /// Opens the full-screen trailer for a title (uses the Details data, from cache when possible).
+    func playTrailer(_ item: MediaItem) async -> Bool {
+        let d: MediaDetails?
+        if let c = tmdb.cachedDetails(item.kind, item.tmdbID) { d = c } else { d = try? await tmdb.details(item.kind, item.tmdbID, maxAge: Services.Age.details) }
+        guard let t = d?.trailer else { return false }
+        trailer = TrailerRequest(key: t.key, title: item.title)
+        return true
+    }
+}
+
+struct TrailerRequest: Identifiable, Equatable {
+    var id: String { key }
+    let key: String
+    let title: String
+}
+
+struct GalleryRequest: Identifiable {
+    let id = UUID()
+    let images: [GalleryImage]
+    let start: Int
+    let kind: TMDBImage.Kind
+    let title: String
+}
+
+struct SurpriseRequest: Identifiable {
+    let id = UUID()
+    let pool: [MediaItem]
+}
+
+struct PendingRoute: Equatable {
+    let id = UUID()
+    let tab: AppTab
+    let route: Route
 }
 
 /// Places you can push to from any tab.
 enum Route: Hashable {
-    case title(MediaItem)
+    /// `source` = "rowID|itemID": the row the title was opened from (usage stats).
+    case title(MediaItem, source: String? = nil)
+    case person(id: Int, name: String, profilePath: String?)
     case genre(id: Int, name: String, kind: MediaKind)
     case platform(Platform)
     case list(title: String, path: String, query: [String: String], kind: MediaKind?)
