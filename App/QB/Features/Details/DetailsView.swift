@@ -208,24 +208,21 @@ private struct DetailsContent: View {
 
     private var infoRow: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 12) {
+            // Chips wrap to a second line instead of running off the edge (a cut-off chip looked broken).
+            HStack(alignment: .center, spacing: 12) {
                 if item.ratingText != nil { RatingRing(rating: item.rating) }
-                ScrollView(.horizontal) {
-                    HStack(spacing: 8) {
-                        ForEach(Array(chips.enumerated()), id: \.offset) { i, c in
-                            InfoChip(text: c.text, icon: c.icon, strong: c.strong, index: i)
-                        }
+                FlowLayout(spacing: 8) {
+                    ForEach(Array(chips.enumerated()), id: \.offset) { i, c in
+                        InfoChip(text: c.text, icon: c.icon, strong: c.strong, index: i)
                     }
                 }
-                .scrollIndicators(.hidden)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             if let genres = model.details?.genres, !genres.isEmpty {
-                ScrollView(.horizontal) {
-                    HStack(spacing: 8) {
-                        ForEach(Array(genres.enumerated()), id: \.offset) { i, g in GenreChip(text: g, index: i + 2) }
-                    }
+                FlowLayout(spacing: 8) {
+                    ForEach(Array(genres.enumerated()), id: \.offset) { i, g in GenreChip(text: g, index: i + 2) }
                 }
-                .scrollIndicators(.hidden)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .padding(.horizontal, Theme.pad)
@@ -292,7 +289,7 @@ private struct DetailsContent: View {
     // MARK: story
 
     private var story: some View {
-        let text = model.details?.overview ?? item.overview
+        let text = Format.digits(model.details?.overview ?? item.overview)
         let lang = model.details?.overviewLanguage ?? L10n.language.rawValue
         return VStack(alignment: .leading, spacing: 8) {
             if let tagline = model.details?.tagline, !tagline.isEmpty {
@@ -641,7 +638,7 @@ private struct EpisodeCard: View {
                 .font(Typo.rowTitle())
                 .foregroundStyle(Theme.text)
                 .lineLimit(1)
-            Text(episode.overview.isEmpty ? " " : episode.overview)
+            Text(episode.overview.isEmpty ? " " : Format.digits(episode.overview))
                 .font(.system(size: 13))
                 .lineSpacing(2)
                 .foregroundStyle(Theme.text2)

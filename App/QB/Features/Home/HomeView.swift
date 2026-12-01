@@ -10,6 +10,8 @@ struct HomeView: View {
     @State private var headerVisible = true
     @State private var pull: CGFloat = 0
     @State private var refreshing = false
+    /// Finished pull-to-refresh rounds (read by UI tests as the Home value; nothing on screen).
+    @State private var refreshCount = 0
     @State private var showSettings = false
     @State private var showGenres = false
     @Namespace private var pillNS
@@ -37,7 +39,9 @@ struct HomeView: View {
         .toolbar(.hidden, for: .navigationBar)
         .sheet(isPresented: $showSettings) { SettingsView() }
         .sheet(isPresented: $showGenres) { GenrePanel() }
+        .onChange(of: refreshing) { was, now in if was && !now { refreshCount += 1 } }
         .screenID("home")
+        .accessibilityValue(refreshCount == 0 ? "" : "refreshed \(refreshCount)")
     }
 
     private var header: some View {

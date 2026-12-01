@@ -37,10 +37,17 @@ final class QBUITests: XCTestCase {
         return e
     }
 
-    private func gone(_ id: String, _ timeout: TimeInterval = 8) -> Bool {
+    /// True once the element is gone. Polls directly: on the Intel CI simulator one accessibility snapshot of Home
+    /// can take several seconds, and the predicate waiter (one check a second after a slow snapshot) timed out with
+    /// the card already closed on screen.
+    private func gone(_ id: String, _ timeout: TimeInterval = 15) -> Bool {
         let e = el(id)
-        let p = NSPredicate(format: "exists == false")
-        return XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: p, object: e)], timeout: timeout) == .completed
+        let end = Date().addingTimeInterval(timeout)
+        repeat {
+            if !e.exists { return true }
+            usleep(200_000)
+        } while Date() < end
+        return !e.exists
     }
 
     private func shot(_ name: String) {
@@ -188,7 +195,16 @@ final class QBUITests: XCTestCase {
             wait("gallery.save")
             sleep(1)
             shot("gallery")
-            el("gallery.viewer").swipeLeft()
+            // Next photo: in Arabic the pages run right to left, so the finger moves to the right.
+            let counter = el("gallery.counter").exists ? el("gallery.counter").label : ""
+            if prefix == "ar" { el("gallery.viewer").swipeRight() } else { el("gallery.viewer").swipeLeft() }
+            sleep(1)
+            if !counter.isEmpty && el("gallery.counter").label == counter {
+                // Other direction once (in case the pages do not flip for Arabic on this iOS).
+                if prefix == "ar" { el("gallery.viewer").swipeLeft() } else { el("gallery.viewer").swipeRight() }
+                sleep(1)
+            }
+            if !counter.isEmpty { XCTAssertNotEqual(el("gallery.counter").label, counter, "gallery moves to the next photo") }
             shot("gallery-next")
             tap("gallery.close")
             _ = gone("gallery.viewer")
@@ -287,14 +303,22 @@ final class QBUITests: XCTestCase {
         shot("see-all")
         app.navigationBars.buttons.firstMatch.tap()
 
-        // Pull to refresh: the Q draws.
+        // Pull to refresh: the Q draws, Home reloads. The indicator is up for about a second, often less than one
+        // slow accessibility snapshot here, so a finished refresh round (Home's value) also counts as proof.
         scrollToTop()
+        let before = (el("home").value as? String) ?? ""
         let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
         let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9))
         from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.3)
-        XCTAssertTrue(el("refresh.indicator").waitForExistence(timeout: 3), "refresh indicator")
         shot("pull-to-refresh")
-        sleep(2)
+        var refreshed = el("refresh.indicator").exists
+        let until = Date().addingTimeInterval(10)
+        while !refreshed && Date() < until {
+            refreshed = ((el("home").value as? String) ?? "") != before || el("refresh.indicator").exists
+            if !refreshed { usleep(300_000) }
+        }
+        XCTAssertTrue(refreshed, "pull to refresh ran (indicator shown or Home reloaded)")
+        sleep(1)
 
         // Settings sheet.
         tap("home.settings")
@@ -405,17 +429,31 @@ final class QBUITests: XCTestCase {
         launch(language: "ar")
         waitHome()
         let card = scrollTo("card.top10.1")
+        // Tap the card's centre by screen point (its frame is read before the clock starts), then poll for the
+        // page with plain existence checks. element.tap() first re-finds the element and waitForExistence waits a
+        // full second before its first look; both are test-runner time, not app time, and were most of the 3.8 s.
+        let f = card.frame
+        let point = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: f.midX, dy: f.midY))
+        let details = el("details")
         let start = Date()
-        card.tap()
-        XCTAssertTrue(el("details").waitForExistence(timeout: 5))
+        point.tap()
+        var shown = details.exists
+        while !shown && Date().timeIntervalSince(start) < 5 {
+            usleep(50_000)
+            shown = details.exists
+        }
         let ms = Int(Date().timeIntervalSince(start) * 1000)
+        XCTAssertTrue(shown, "Details opened")
         // The app also measures it from inside (tap → page mounted), without the test runner's own queries.
         let inApp = (el("details.title").value as? String) ?? "n/a"
-        let a = XCTAttachment(string: "tap → details visible: \(ms) ms (includes XCUITest overhead)\nin app: \(inApp)")
+        let a = XCTAttachment(string: "tap → details visible: \(ms) ms (test runner clock, includes XCUITest tap + query time)\nin app: \(inApp)")
         a.name = "latency"
         a.lifetime = .keepAlways
         add(a)
         XCTAssertLessThan(ms, 2500, "Details must open fast")
+        if let n = Int(inApp.components(separatedBy: CharacterSet.decimalDigits.inverted).joined()), inApp.hasPrefix("open") {
+            XCTAssertLessThan(n, 1000, "Details mounts within a second of the tap (in-app clock)")
+        }
     }
 
     // MARK: 5. Offline launch from cache (runs after the others filled the cache)

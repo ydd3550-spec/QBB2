@@ -38,8 +38,17 @@ private final class BrowseModel: ObservableObject {
         case .platform: kind = .movie
         case .list(_, _, _, let k): kind = k ?? .movie
         }
-        if let cached = tmdb.cachedItems(endpoint(page: 1), kind: listKind) {
+        seedFromCache()
+    }
+
+    /// Opens filled: the first page from the cache, else the row Home already showed (same list without a page
+    /// number), so "عرض الكل" never opens on empty boxes.
+    private func seedFromCache() {
+        if let cached = tmdb.cachedItems(endpoint(page: 1), kind: listKind), !cached.isEmpty {
             append(cached)
+        } else if case .list(_, let path, let query, _) = source,
+                  let row = tmdb.cachedItems(Endpoint(path, query), kind: listKind), !row.isEmpty {
+            append(row)
         }
     }
 
@@ -76,7 +85,7 @@ private final class BrowseModel: ObservableObject {
 
     func reset() {
         items = []; seen = []; page = 0; totalPages = 1; error = nil
-        if let cached = tmdb.cachedItems(endpoint(page: 1), kind: listKind) { append(cached) }
+        seedFromCache()
     }
 
     func loadNext() async {

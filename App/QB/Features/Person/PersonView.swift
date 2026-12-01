@@ -100,7 +100,7 @@ struct PersonView: View {
             VStack(alignment: .leading, spacing: 8) {
                 SectionHeader(title: L("نبذة"))
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(p.biography)
+                    Text(Format.digits(p.biography))
                         .font(.system(size: 15))
                         .lineSpacing(4)
                         .foregroundStyle(Theme.text)

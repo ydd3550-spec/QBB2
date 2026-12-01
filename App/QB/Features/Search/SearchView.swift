@@ -131,17 +131,25 @@ struct SearchView: View {
     private var peopleRow: some View {
         VStack(alignment: .leading, spacing: Theme.headerGap) {
             SectionHeader(title: L("ممثلين"))
-            ScrollView(.horizontal) {
-                HStack(alignment: .top, spacing: 16) {
-                    ForEach(Array(people.prefix(10).enumerated()), id: \.element.id) { i, p in
-                        PersonChip(person: p).accessibilityIdentifier("search.people.\(i)")
-                    }
-                }
-                .padding(.horizontal, Theme.pad)
+            // A few people sit in a plain row; only a row wider than the screen scrolls. (A right-to-left scroll
+            // row narrower than the screen put the taps on the wrong side, so a lone actor could not be opened.)
+            ViewThatFits(in: .horizontal) {
+                peopleChips
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                ScrollView(.horizontal) { peopleChips }
+                    .scrollIndicators(.hidden)
             }
-            .scrollIndicators(.hidden)
         }
         .transition(.opacity)
+    }
+
+    private var peopleChips: some View {
+        HStack(alignment: .top, spacing: 16) {
+            ForEach(Array(people.prefix(10).enumerated()), id: \.element.id) { i, p in
+                PersonChip(person: p).accessibilityIdentifier("search.people.\(i)")
+            }
+        }
+        .padding(.horizontal, Theme.pad)
     }
 
     // MARK: results
@@ -177,21 +185,23 @@ struct SearchView: View {
             }
         } else if let error, list.isEmpty {
             ErrorRetry(message: error) { Task { await search(trimmed, force: true) } }
-        } else if list.isEmpty {
-            VStack(alignment: .leading, spacing: 16) {
-                EmptyStateCard(icon: "magnifyingglass", title: L("ما لقينا نتائج"), message: L("جرّب اسمًا آخر أو اكتبه بالإنجليزي"))
-                    .accessibilityIdentifier("search.noresults")
-                if !extra.isEmpty {
-                    SectionHeader(title: L("يمكن تقصد"))
-                    LazyVStack(spacing: 12) {
-                        ForEach(Array(extra.enumerated()), id: \.element.id) { i, item in
-                            ResultRow(item: item, identifier: "search.didyoumean.\(i)")
-                        }
+        } else if list.isEmpty && !extra.isEmpty {
+            // A typo the server did not match: the forgiving local matches are the results (no "nothing found").
+            VStack(alignment: .leading, spacing: Theme.headerGap) {
+                SectionHeader(title: L("يمكن تقصد"))
+                LazyVStack(spacing: 12) {
+                    ForEach(Array(extra.enumerated()), id: \.element.id) { i, item in
+                        ResultRow(item: item, identifier: "search.result.\(i)")
                     }
-                    .padding(.horizontal, Theme.pad)
                 }
+                .padding(.horizontal, Theme.pad)
             }
-            .padding(.top, 8)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("search.didyoumean")
+        } else if list.isEmpty {
+            EmptyStateCard(icon: "magnifyingglass", title: L("ما لقينا نتائج"), message: L("جرّب اسمًا آخر أو اكتبه بالإنجليزي"))
+                .accessibilityIdentifier("search.noresults")
+                .padding(.top, 8)
         } else {
             LazyVStack(spacing: 12) {
                 ForEach(Array(list.enumerated()), id: \.element.id) { i, item in ResultRow(item: item, identifier: "search.result.\(i)") }
@@ -289,6 +299,7 @@ private struct PersonChip: View {
                 Text(person.name).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1)
             }
             .frame(width: 84)
+            .contentShape(Rectangle())
         }
         .buttonStyle(FlatPressStyle())
     }

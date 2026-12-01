@@ -100,6 +100,20 @@ enum DetailsMetrics {
 }
 
 enum Format {
+    /// Text from TMDB with Western digits 0-9 (Arabic bios and stories sometimes carry ٢٠٠٤ or ۲۰۰۴).
+    static func digits(_ s: String) -> String {
+        guard s.unicodeScalars.contains(where: { (0x0660...0x0669).contains($0.value) || (0x06F0...0x06F9).contains($0.value) }) else { return s }
+        var out = String.UnicodeScalarView()
+        for u in s.unicodeScalars {
+            switch u.value {
+            case 0x0660...0x0669: out.append(Unicode.Scalar(u.value - 0x0660 + 48)!)
+            case 0x06F0...0x06F9: out.append(Unicode.Scalar(u.value - 0x06F0 + 48)!)
+            default: out.append(u)
+            }
+        }
+        return String(out)
+    }
+
     /// "2 س 5 د" / "45 د"
     static func runtime(_ minutes: Int?) -> String? {
         guard let m = minutes, m > 0 else { return nil }

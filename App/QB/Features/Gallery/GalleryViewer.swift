@@ -45,6 +45,7 @@ struct GalleryViewer: View {
                         .frame(height: 30)
                         .background(Color.black.opacity(0.55), in: Capsule())
                         .environment(\.layoutDirection, .leftToRight)
+                        .accessibilityIdentifier("gallery.counter")
                     Spacer()
                     if request.images.indices.contains(index) {
                         SavePhotoButton(url: TMDBImage.originalURL(request.images[index].path, request.kind))
