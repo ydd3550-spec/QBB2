@@ -62,10 +62,18 @@ final class DetailsPrefetcher {
             self.done.insert(id)
             self.running += 1
             let endpoint = tmdb.detailsEndpoint(item.kind, item.tmdbID)
-            await Task.detached(priority: .utility) {
-                if let c = tmdb.cachedData(endpoint), Date().timeIntervalSince(c.date) < Services.Age.details { return }
-                _ = try? await tmdb.data(endpoint, maxAge: Services.Age.details)
+            let kind = item.kind, tid = item.tmdbID
+            let needsDecode = DetailsMemory.get(tmdb, kind, tid) == nil
+            // Fetch if stale, then decode off the main thread and keep the result in memory: the page then opens
+            // with its full data in the first frame.
+            let decoded = await Task.detached(priority: .utility) { () async -> MediaDetails? in
+                if let c = tmdb.cachedData(endpoint), Date().timeIntervalSince(c.date) < Services.Age.details {
+                    return needsDecode ? (try? tmdb.details(from: c.data, kind: kind)) : nil
+                }
+                guard let data = try? await tmdb.data(endpoint, maxAge: Services.Age.details) else { return nil }
+                return try? tmdb.details(from: data, kind: kind)
             }.value
+            if let decoded { DetailsMemory.put(tmdb, kind, tid, decoded) }
             self.running -= 1
             self.pending[id] = nil
         }

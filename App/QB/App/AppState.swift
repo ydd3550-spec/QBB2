@@ -47,8 +47,6 @@ final class AppState: ObservableObject {
     @Published var surprise: SurpriseRequest?
     /// A page to push in a tab (from overlays that live above the tabs).
     @Published var pendingRoute: PendingRoute?
-    /// A title or person card sheet opened from an overlay (اقتراحات لك).
-    @Published var sheetRoute: IdentifiedRoute?
     /// Tapping the selected tab again returns that tab to its first page.
     @Published var rootSignal: [AppTab: Int] = [:]
     /// Genre names by id (movie + tv), for meta lines.

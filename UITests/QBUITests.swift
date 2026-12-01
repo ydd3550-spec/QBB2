@@ -134,6 +134,10 @@ final class QBUITests: XCTestCase {
         wait("details", 10)
         wait("details.box")
         shot("details")
+        // The share button sits fully inside the screen (it was cut off at the left edge in RTL).
+        let shareFrame = wait("details.share").frame
+        let winFrame = app.windows.firstMatch.frame
+        XCTAssertTrue(shareFrame.minX >= winFrame.minX && shareFrame.maxX <= winFrame.maxX, "share button inside the screen: \(shareFrame)")
         let dbox = el("details.box")
         dbox.tap()
         XCTAssertEqual(el("details.box").value as? String, "saved")
@@ -336,9 +340,12 @@ final class QBUITests: XCTestCase {
         shot("home")
         scrollTo("card.top10.0").tap()
         wait("details", 10)
+        let shareFrame = wait("details.share").frame
+        let winFrame = app.windows.firstMatch.frame
+        XCTAssertTrue(shareFrame.minX >= winFrame.minX && shareFrame.maxX <= winFrame.maxX, "share button inside the screen (LTR): \(shareFrame)")
         shot("details")
         dismissSheet()
-        _ = gone("details")
+        XCTAssertTrue(gone("details"), "details card closes on swipe down")
         scrollToTop()
         let picks = scrollTo("surprise.button")
         XCTAssertTrue(picks.label.contains("Picks for you"), "English button label")
@@ -380,7 +387,9 @@ final class QBUITests: XCTestCase {
         card.tap()
         XCTAssertTrue(el("details").waitForExistence(timeout: 5))
         let ms = Int(Date().timeIntervalSince(start) * 1000)
-        let a = XCTAttachment(string: "tap → details visible: \(ms) ms (includes XCUITest overhead)")
+        // The app also measures it from inside (tap → page mounted), without the test runner's own queries.
+        let inApp = (el("details.title").value as? String) ?? "n/a"
+        let a = XCTAttachment(string: "tap → details visible: \(ms) ms (includes XCUITest overhead)\nin app: \(inApp)")
         a.name = "latency"
         a.lifetime = .keepAlways
         add(a)

@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import QBKit
 
 /// Home category pill (40pt hit, 38pt tall, radius 13, gradient fill, 0.5pt border; selected white with black text).
@@ -167,36 +168,71 @@ struct Top10Card: View {
     }
 }
 
-/// Stroked number with an extruded grey shadow for depth. Flattened into one layer (drawingGroup) so
-/// ten of them cost one texture each.
+/// Stroked number with an extruded grey shadow for depth. Drawn once per number and size into a bitmap
+/// (cached for the session), so each Top 10 card shows one picture instead of eleven text layers: less to draw
+/// while scrolling, and a much smaller element tree for UI queries.
 struct OutlinedNumber: View {
+    let text: String
+    let size: CGFloat
+    @Environment(\.displayScale) private var displayScale
+
+    var body: some View {
+        Group {
+            if let image = OutlinedNumberCache.image(text: text, size: size, scale: displayScale) {
+                Image(uiImage: image)
+                    .resizable()
+                    .frame(width: image.size.width, height: image.size.height)
+            } else {
+                OutlinedNumberArt(text: text, size: size).drawingGroup()
+            }
+        }
+        .offset(y: size * 0.14)
+        .accessibilityHidden(true)
+    }
+}
+
+/// The number itself: two grey depth layers, an eight-way white outline, a dark face.
+struct OutlinedNumberArt: View {
     let text: String
     let size: CGFloat
 
     var body: some View {
         let font = Font.system(size: size, weight: .black, design: .rounded)
         ZStack {
-            // depth: two grey layers stepping down-right
             Text(text).font(font).foregroundStyle(Theme.depth2).offset(x: 6, y: 6)
             Text(text).font(font).foregroundStyle(Theme.depth1).offset(x: 3, y: 3)
-            // outline
             ForEach(0..<8, id: \.self) { i in
                 let a = Double(i) * .pi / 4
                 Text(text).font(font).foregroundStyle(Color.white)
                     .offset(x: cos(a) * 1.8, y: sin(a) * 1.8)
             }
-            // face
             Text(text).font(font)
                 .foregroundStyle(LinearGradient(colors: [Color(white: 0.10), Color.black], startPoint: .top, endPoint: .bottom))
         }
         .lineLimit(1)
         .fixedSize()
         .padding(8)
-        .drawingGroup()
-        .offset(y: size * 0.14)
-        .accessibilityHidden(true)
+        .environment(\.layoutDirection, .leftToRight)
     }
 }
+
+@MainActor
+enum OutlinedNumberCache {
+    private static var store: [String: UIImage] = [:]
+
+    static func image(text: String, size: CGFloat, scale: CGFloat) -> UIImage? {
+        let s = scale > 0 ? scale : 3
+        let key = "\(text)|\(Int(size * 10))|\(Int(s * 10))"
+        if let hit = store[key] { return hit }
+        let renderer = ImageRenderer(content: OutlinedNumberArt(text: text, size: size))
+        renderer.scale = s
+        renderer.isOpaque = false
+        guard let image = renderer.uiImage else { return nil }
+        store[key] = image
+        return image
+    }
+}
+
 
 /// Shown on a card with no artwork.
 struct TitleFallback: View {

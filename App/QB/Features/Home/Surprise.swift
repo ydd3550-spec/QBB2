@@ -53,7 +53,7 @@ struct SurpriseOverlay: View {
                         PrimaryButton(title: L("شاهد"), icon: "play.fill") {
                             let item = pick
                             close()
-                            app.sheetRoute = IdentifiedRoute(route: .title(item, source: "surprise|\(item.id)"))
+                            CardStack.shared.present(.title(item, source: "surprise|\(item.id)"))
                         }
                         .accessibilityIdentifier("surprise.watch")
                         SecondaryButton(title: L("مرة ثانية"), icon: "dice.fill") { spin() }

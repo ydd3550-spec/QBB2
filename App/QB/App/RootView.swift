@@ -1,17 +1,18 @@
 import SwiftUI
 import QBKit
 
-// MARK: - Title and person pages open as Apple TV style card sheets
+// MARK: - Title and person pages open as Apple TV style cards (CardSheet.swift)
 
-/// Opens a title or person page as a card sheet over the current screen (the screen behind stays visible,
-/// scaled down and dimmed; swipe down follows the finger and closes it, only when scrolled to the top).
+/// Opens a title or person page as a card over the current screen.
 struct PresentAction {
     let action: (Route) -> Void
     func callAsFunction(_ route: Route) { action(route) }
 }
 
 private struct PresentKey: EnvironmentKey {
-    static let defaultValue = PresentAction { _ in }
+    static let defaultValue = PresentAction { route in
+        MainActor.assumeIsolated { CardStack.shared.present(route) }
+    }
 }
 
 extension EnvironmentValues {
@@ -24,41 +25,6 @@ extension EnvironmentValues {
 struct IdentifiedRoute: Identifiable {
     let id = UUID()
     let route: Route
-}
-
-/// Gives everything inside it a `present` action that stacks a new card sheet on top.
-struct SheetHost: ViewModifier {
-    @State private var sheet: IdentifiedRoute?
-
-    func body(content: Content) -> some View {
-        content
-            .environment(\.present, PresentAction { route in
-                // A second tap while the first sheet opens is ignored (no double pages).
-                guard sheet == nil else { return }
-                sheet = IdentifiedRoute(route: route)
-            })
-            .sheet(item: $sheet) { s in
-                SheetPage(route: s.route)
-            }
-    }
-}
-
-/// One card sheet: its own navigation stack (lists push inside it) and its own host (titles stack on top).
-struct SheetPage: View {
-    let route: Route
-
-    var body: some View {
-        NavigationStack {
-            RouteView(route: route)
-                .navigationDestination(for: Route.self) { r in RouteView(route: r) }
-        }
-        .modifier(SheetHost())
-        .presentationDetents([.large])
-        .presentationDragIndicator(.visible)
-        .presentationCornerRadius(Theme.Radius.sheet)
-        .presentationBackground(Theme.bg)
-        .onDisappear { Haptics.confirm() }
-    }
 }
 
 /// The page for any route.
@@ -87,22 +53,35 @@ struct RouteView: View {
 struct RootView: View {
     @EnvironmentObject private var app: AppState
     @State private var loaded: Set<AppTab> = []
+    @ObservedObject private var cards = CardStack.shared
     @State private var launching = !RootView.didLaunch && !ProcessInfo.processInfo.arguments.contains("-QBSkipLaunch")
     /// The launch animation plays once per app run (not again after a language switch).
     static var didLaunch = false
+    /// How far the screen behind a card steps back.
+    static let recede: CGFloat = 0.94
 
     var body: some View {
+        let covered = !cards.isEmpty
         ZStack(alignment: .bottom) {
             Theme.bg.ignoresSafeArea()
-            ForEach(AppTab.allCases) { tab in
-                if loaded.contains(tab) || tab == app.tab {
-                    TabRoot(tab: tab)
-                        .opacity(tab == app.tab ? 1 : 0)
-                        .allowsHitTesting(tab == app.tab)
-                        .accessibilityHidden(tab != app.tab)
+            ZStack(alignment: .bottom) {
+                ForEach(AppTab.allCases) { tab in
+                    if loaded.contains(tab) || tab == app.tab {
+                        TabRoot(tab: tab)
+                            .opacity(tab == app.tab ? 1 : 0)
+                            .allowsHitTesting(tab == app.tab)
+                            .accessibilityHidden(tab != app.tab)
+                    }
                 }
+                QTabBar(selection: $app.tab) { app.reselect($0) }
             }
-            QTabBar(selection: $app.tab) { app.reselect($0) }
+            // Behind a card the screen steps back; it is hidden from VoiceOver and UI queries (the card is modal).
+            .scaleEffect(covered && !Motion.reduceMotion ? Self.recede : 1)
+            .allowsHitTesting(!covered)
+            .accessibilityHidden(covered)
+            .animation(Motion.reduceMotion ? Motion.fade : Motion.smoothOut(0.28), value: covered)
+            CardLayer(stack: cards)
+                .zIndex(4)
             if let s = app.surprise {
                 SurpriseOverlay(request: s)
                     .transition(.opacity)
@@ -117,9 +96,6 @@ struct RootView: View {
             }
         }
         .animation(Motion.fade, value: app.surprise?.id)
-        .sheet(item: $app.sheetRoute) { r in
-            SheetPage(route: r.route)
-        }
         .fullScreenCover(item: $app.trailer) { t in
             TrailerScreen(request: t)
         }
@@ -135,7 +111,7 @@ struct RootView: View {
     }
 }
 
-/// One tab: its own navigation stack; titles and people open as card sheets on top.
+/// One tab: its own navigation stack; titles and people open as cards on top.
 private struct TabRoot: View {
     let tab: AppTab
     @EnvironmentObject private var app: AppState
@@ -155,7 +131,6 @@ private struct TabRoot: View {
                 RouteView(route: route)
             }
         }
-        .modifier(SheetHost())
         .onChange(of: app.rootSignal[tab] ?? 0) { _, _ in
             if !path.isEmpty { path = NavigationPath() }
         }

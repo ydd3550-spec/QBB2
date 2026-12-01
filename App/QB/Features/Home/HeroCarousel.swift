@@ -13,6 +13,8 @@ struct HeroCarousel: View {
     @EnvironmentObject private var app: AppState
     @EnvironmentObject private var library: LibraryStore
     @ObservedObject private var policy = AutoplayPolicy.shared
+    /// A card covers Home: the hero holds still (no rotation, no trailer) until it closes.
+    @ObservedObject private var cards = CardStack.shared
     @Environment(\.scenePhase) private var phase
     @Environment(\.layoutDirection) private var direction
     @Environment(\.present) private var present
@@ -30,7 +32,8 @@ struct HeroCarousel: View {
 
     private var index: Int { min(model.heroIndex, max(0, model.hero.count - 1)) }
     /// May keep playing (on screen, app active, allowed).
-    private var mayPlay: Bool { active && onScreen && phase == .active && policy.allowed }
+    private var mayPlay: Bool { active && onScreen && !covered && phase == .active && policy.allowed }
+    private var covered: Bool { !cards.isEmpty }
     /// May start (also not while scrolling).
     private var canPlay: Bool { mayPlay && !scrolling }
     private var trailerRunning: Bool { trailerKey != nil && engine.phase != .failed && engine.phase != .ended }
@@ -94,7 +97,7 @@ struct HeroCarousel: View {
         }
         .aspectRatio(1 / Self.aspect, contentMode: .fit)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-        .task(id: "\(index)-\(active)-\(onScreen)-\(phase == .active)-\(model.hero.count)-\(trailerRunning)-\(held)-\(holdCount)") { await rotate() }
+        .task(id: "\(index)-\(active)-\(onScreen)-\(covered)-\(phase == .active)-\(model.hero.count)-\(trailerRunning)-\(held)-\(holdCount)") { await rotate() }
         .task(id: "\(index)-\(canPlay)-\(model.heroTrailers.count)") {
             if trailerKey == nil { await mountTrailer() }
         }
@@ -283,7 +286,7 @@ struct HeroCarousel: View {
             held = false
             return
         }
-        guard active, onScreen, phase == .active, model.hero.count > 1, !trailerRunning else { return }
+        guard active, onScreen, !covered, phase == .active, model.hero.count > 1, !trailerRunning else { return }
         prefetchNext()
         withAnimation(.linear(duration: Self.slideSeconds)) { fill = 1 }
         try? await Task.sleep(nanoseconds: UInt64(Self.slideSeconds * 1_000_000_000))

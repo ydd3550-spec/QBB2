@@ -26,7 +26,11 @@ private struct DetailsContent: View {
     @EnvironmentObject private var library: LibraryStore
     @Environment(\.present) private var present
     @Environment(\.scenePhase) private var phase
+    /// False while another card covers this page.
+    @Environment(\.cardIsTop) private var isTop
     @State private var storyExpanded = false
+    /// Tap → page on screen, measured in the app (read by the UI latency test).
+    @State private var openMs: Int?
     @State private var headerOnScreen = true
     @State private var scrolling = false
     @State private var trailerKey: String?
@@ -40,7 +44,9 @@ private struct DetailsContent: View {
     /// Card data at once, richer data when it arrives.
     private var item: MediaItem { model.details?.item ?? model.item }
     private var loading: Bool { model.details == nil && model.error == nil }
-    private var mayPlay: Bool { headerOnScreen && phase == .active && policy.allowed && app.trailer == nil }
+    private var mayPlay: Bool {
+        headerOnScreen && isTop && phase == .active && policy.allowed && app.trailer == nil && app.gallery == nil
+    }
 
     var body: some View {
         GeometryReader { geo in
@@ -70,6 +76,9 @@ private struct DetailsContent: View {
                         }
                     }
                     .padding(.top, -40)
+                    // The page is exactly the screen wide: nothing inside can push the column past the edges
+                    // (the loading skeleton once did, which cut the share button off at the left).
+                    .frame(width: w, alignment: .leading)
                     .animation(Motion.reveal, value: loading)
                     TabBarSpacer()
                 }
@@ -89,6 +98,12 @@ private struct DetailsContent: View {
         .background(Theme.bg.ignoresSafeArea())
         .toolbarBackground(.hidden, for: .navigationBar)
         .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            guard openMs == nil, let ms = OpenClock.sinceTap() else { return }
+            OpenClock.tapAt = 0
+            // Shown on the next turn of the main loop, after the first frame of the page has been committed.
+            Task { @MainActor in openMs = ms }
+        }
         .task { await model.load() }
         .task(id: "\(model.details?.trailer?.key ?? "")-\(mayPlay && !scrolling)") { await mountTrailer() }
         .onChange(of: mayPlay) { _, ok in if !ok { trailerKey = nil } }
@@ -172,6 +187,9 @@ private struct DetailsContent: View {
             }
         }
         .padding(.horizontal, Theme.pad)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("details.title")
+        .accessibilityValue(openMs.map { "open \($0) ms" } ?? "")
     }
 
     // MARK: rating ring + chips + genres
@@ -528,23 +546,29 @@ private struct DetailsContent: View {
 private struct DetailsSkeleton: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
+            // Every row fits the width it is given (fixed sizes here used to make the page wider than the screen).
             HStack(spacing: 12) {
                 SkeletonBox(width: 46, height: 46, radius: 23)
-                ForEach(0..<4, id: \.self) { _ in SkeletonBox(width: 64, height: 28, radius: 8) }
+                ForEach(0..<4, id: \.self) { _ in SkeletonBox(height: 28, radius: 8).frame(maxWidth: 64) }
+                Spacer(minLength: 0)
             }
             HStack(spacing: 8) {
-                ForEach(0..<3, id: \.self) { _ in SkeletonBox(width: 72, height: 28, radius: 14) }
+                ForEach(0..<3, id: \.self) { _ in SkeletonBox(height: 28, radius: 14).frame(maxWidth: 72) }
+                Spacer(minLength: 0)
             }
             VStack(alignment: .leading, spacing: 8) {
                 SkeletonBox(height: 12, radius: 4)
                 SkeletonBox(height: 12, radius: 4)
-                SkeletonBox(width: 200, height: 12, radius: 4)
+                SkeletonBox(height: 12, radius: 4).frame(maxWidth: 200, alignment: .leading)
             }
             HStack(spacing: 12) {
-                ForEach(0..<4, id: \.self) { _ in SkeletonBox(width: 80, height: 80, radius: 40) }
+                // 4 × 64 + gaps = 292pt: fits the narrowest phone (311pt inside the panel).
+                ForEach(0..<4, id: \.self) { _ in SkeletonBox(width: 64, height: 64, radius: 32) }
+                Spacer(minLength: 0)
             }
         }
         .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
         .padding(.horizontal, Theme.pad)

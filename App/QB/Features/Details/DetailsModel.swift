@@ -16,17 +16,29 @@ final class DetailsModel: ObservableObject {
     init(item: MediaItem, tmdb: TMDBClient) {
         self.item = item
         self.tmdb = tmdb
-        if let cached = tmdb.cachedDetails(item.kind, item.tmdbID) {
-            details = cached
-            season = cached.seasons.first?.number
-            if let s = season, let eps = tmdb.cachedEpisodes(item.tmdbID, s) { episodes[s] = eps }
+        // Only an already-decoded copy is used here (a dictionary lookup). Reading and decoding the cached JSON
+        // used to happen right here, on the main thread, while the page was being presented.
+        if let ready = DetailsMemory.get(tmdb, item.kind, item.tmdbID) {
+            details = ready
+            season = ready.seasons.first?.number
         }
     }
 
     func load() async {
+        let tmdb = self.tmdb, kind = item.kind, id = item.tmdbID
+        if details == nil {
+            // Cached copy (any age), read and decoded off the main thread; the page is already on screen.
+            let cached = await Task.detached(priority: .userInitiated) { () -> MediaDetails? in tmdb.cachedDetails(kind, id) }.value
+            if let cached, details == nil {
+                withAnimation(Motion.fade) { details = cached }
+                if season == nil { season = cached.seasons.first?.number }
+                DetailsMemory.put(tmdb, kind, id, cached)
+            }
+        }
         do {
-            let d = try await tmdb.details(item.kind, item.tmdbID, maxAge: Services.Age.details)
+            let d = try await tmdb.details(kind, id, maxAge: Services.Age.details)
             if d != details { withAnimation(Motion.fade) { details = d } }
+            DetailsMemory.put(tmdb, kind, id, d)
             error = nil
             if season == nil { season = d.seasons.first?.number }
             if let s = season { await loadSeason(s) }
@@ -53,6 +65,32 @@ final class DetailsModel: ObservableObject {
         let w = DetailsMetrics.gridPoster
         let urls = d.similar.prefix(6).compactMap { TMDBImage.url($0.posterPath, .poster, pixelWidth: Screen.pixels(w)) }
         ImagePipeline.shared.prefetch(urls, pixel: Screen.pixels(w * 1.5))
+    }
+}
+
+/// Decoded Details kept in memory for the session (filled by the card prefetch and by each page), so a page
+/// opens with its full data in the first frame without touching the disk or decoding JSON on the main thread.
+@MainActor
+enum DetailsMemory {
+    private static var store: [String: MediaDetails] = [:]
+    private static var order: [String] = []
+    private static let limit = 80
+
+    private static func key(_ tmdb: TMDBClient, _ kind: MediaKind, _ id: Int) -> String {
+        "\(tmdb.language)|\(kind.rawValue)|\(id)"
+    }
+
+    static func get(_ tmdb: TMDBClient, _ kind: MediaKind, _ id: Int) -> MediaDetails? {
+        store[key(tmdb, kind, id)]
+    }
+
+    static func put(_ tmdb: TMDBClient, _ kind: MediaKind, _ id: Int, _ d: MediaDetails) {
+        let k = key(tmdb, kind, id)
+        if store[k] == nil {
+            order.append(k)
+            if order.count > limit { store[order.removeFirst()] = nil }
+        }
+        store[k] = d
     }
 }
 
