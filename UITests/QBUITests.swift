@@ -554,4 +554,87 @@ final class QBUITests: XCTestCase {
         XCTAssertTrue(scrollTo("card.top10.0").exists, "cached rows show offline")
         shot("offline-home")
     }
+
+    // MARK: 6. Sources (add-ons he adds himself) and the preparing screen, with a local test add-on only
+
+    func test6_SourcesAndPreparing() {
+        guard let server = TestAddonServer(), server.start() else {
+            XCTFail("local test add-on server did not start")
+            return
+        }
+        defer { server.stop() }
+        launch(language: "ar")
+        waitHome()
+
+        // Settings → المصادر: empty state with a button to add one.
+        tap("home.settings")
+        wait("settings.sheet")
+        tap("settings.sources")
+        wait("sources.screen", 10)
+        wait("sources.empty", 10)
+        XCTAssertTrue(el("sources.emptyAdd").exists, "empty state offers a button to add a source")
+        shot("sources-empty")
+        tap("sources.back")
+        XCTAssertTrue(gone("sources.screen"), "back closes the sources page")
+        tap("settings.close")
+        _ = gone("settings.sheet", 5)
+
+        // Play with no add-ons: the preparing screen ends calmly at once, with a button to add one.
+        scrollTo("card.top10.0").tap()
+        wait("details", 10)
+        tap("details.play")
+        wait("prepare.screen", 10)
+        wait("prepare.message", 10)
+        XCTAssertTrue(el("prepare.addSource").exists, "no add-ons: button to add one")
+        XCTAssertFalse(el("toast").exists, "no toast anywhere")
+        shot("prepare-no-sources")
+        tap("prepare.addSource")
+        wait("sources.screen", 10)
+
+        // Add the local test add-on by its link; a bad link answers inside the field.
+        let field = wait("sources.field")
+        field.tap()
+        field.typeText("hello")
+        tap("sources.add")
+        wait("sources.error", 10)
+        shot("sources-bad-link")
+        tap("sources.clear")
+        field.tap()
+        field.typeText(server.manifestURL)
+        tap("sources.add")
+        wait("sources.row.0", 15)
+        XCTAssertFalse(el("sources.empty").exists, "empty state goes once an add-on is in")
+        let toggle = wait("sources.toggle.0")
+        XCTAssertEqual(toggle.value as? String, "on")
+        toggle.tap()
+        XCTAssertEqual(el("sources.toggle.0").value as? String, "off")
+        el("sources.toggle.0").tap()
+        XCTAssertEqual(el("sources.toggle.0").value as? String, "on")
+        shot("sources-added")
+        tap("sources.back")
+        XCTAssertTrue(gone("sources.screen"), "back closes the sources page")
+
+        // Play again: the preparing screen (landscape) searches, shows the add-on that answered, then checks.
+        wait("details", 10)
+        tap("details.play")
+        wait("prepare.screen", 10)
+        XCUIDevice.shared.orientation = .landscapeLeft
+        sleep(2)
+        shot("prepare-searching")
+        if el("prepare.addons").waitForExistence(timeout: 30) {
+            sleep(1)
+            shot("prepare-checking")
+        } else {
+            XCTFail("the test add-on should appear on the preparing screen")
+        }
+        // The fixture video never answers, so it ends with a calm message (never a black screen).
+        wait("prepare.message", 60)
+        XCTAssertTrue(el("prepare.back").exists)
+        XCTAssertFalse(el("player.close").exists, "the film is never shown when no source plays")
+        shot("prepare-ended")
+        tap("prepare.back")
+        XCTAssertTrue(gone("prepare.screen", 10), "back closes the player")
+        XCUIDevice.shared.orientation = .portrait
+        wait("details", 10)
+    }
 }

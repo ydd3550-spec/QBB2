@@ -113,6 +113,20 @@ struct RootView: View {
         .fullScreenCover(item: $app.gallery) { g in
             GalleryViewer(request: g)
         }
+        .fullScreenCover(isPresented: $app.showSources) {
+            SourcesScreen(store: app.addons)
+                .environmentObject(app)
+                .environment(\.layoutDirection, app.language.direction)
+                .environment(\.locale, app.language.locale)
+                .preferredColorScheme(.dark)
+        }
+        .fullScreenCover(item: $app.playback) { r in
+            PlayerScreen(request: r)
+                .environmentObject(app)
+                .environment(\.layoutDirection, app.language.direction)
+                .environment(\.locale, app.language.locale)
+                .preferredColorScheme(.dark)
+        }
         .onAppear {
             loaded.insert(app.tab)
             Haptics.prepare()

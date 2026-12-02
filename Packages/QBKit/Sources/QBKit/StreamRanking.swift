@@ -1,0 +1,145 @@
+import Foundation
+
+/// Reads audio languages from release names ("Movie.2019.1080p.ITA.ENG", "🇮🇹 Dubbed", "Hindi ESub").
+public enum LanguageTags {
+    /// Words (lowercased) that name an audio language, as ISO 639-1.
+    static let words: [String: String] = [
+        "hindi": "hi", "hin": "hi", "tamil": "ta", "tam": "ta", "telugu": "te", "tel": "te",
+        "malayalam": "ml", "mal": "ml", "kannada": "kn", "kan": "kn", "bengali": "bn", "punjabi": "pa",
+        "ita": "it", "italian": "it", "italiano": "it",
+        "fre": "fr", "fra": "fr", "french": "fr", "vf": "fr", "vff": "fr", "vfq": "fr", "vfi": "fr", "truefrench": "fr", "francais": "fr",
+        "lat": "es", "latino": "es", "castellano": "es", "spanish": "es", "esp": "es", "spa": "es", "espanol": "es",
+        "rus": "ru", "russian": "ru",
+        "ger": "de", "german": "de", "deu": "de", "deutsch": "de",
+        "por": "pt", "portuguese": "pt", "dublado": "pt", "ptbr": "pt",
+        "tur": "tr", "turkish": "tr", "turkce": "tr",
+        "kor": "ko", "korean": "ko",
+        "jpn": "ja", "japanese": "ja", "jap": "ja",
+        "ara": "ar", "arabic": "ar", "arab": "ar", "العربية": "ar", "عربي": "ar",
+        "eng": "en", "english": "en",
+        "chi": "zh", "chinese": "zh", "mandarin": "zh", "zho": "zh", "cantonese": "zh",
+        "pol": "pl", "polish": "pl", "ukr": "uk", "ukrainian": "uk",
+        "tha": "th", "thai": "th", "vie": "vi", "vietnamese": "vi", "indonesian": "id",
+        "dutch": "nl", "swedish": "sv", "danish": "da", "norwegian": "no", "persian": "fa", "farsi": "fa",
+        "hebrew": "he", "greek": "el", "czech": "cs", "hungarian": "hu", "romanian": "ro"
+    ]
+    static let dubWords: Set<String> = ["dub", "dubs", "dubbed", "dublado", "doblado", "doppiato", "lektor"]
+    /// A plain subtitle word right after a language ("Eng Subs") makes that language the subtitles, not the audio.
+    /// ESub / MSub name their own subtitle language, so "Hindi ESub" is Hindi audio.
+    static let plainSubWords: Set<String> = ["sub", "subs", "subbed", "subtitle", "subtitles", "softsub", "hardsub"]
+    static let multiWords: Set<String> = ["multi", "multiaudio", "dual"]
+    /// Flag country → language.
+    static let flags: [String: String] = [
+        "IT": "it", "FR": "fr", "ES": "es", "MX": "es", "AR": "es", "RU": "ru", "DE": "de", "IN": "hi", "BR": "pt",
+        "PT": "pt", "TR": "tr", "GB": "en", "US": "en", "JP": "ja", "KR": "ko", "SA": "ar", "EG": "ar", "AE": "ar",
+        "CN": "zh", "TW": "zh", "HK": "zh", "PL": "pl", "UA": "uk", "TH": "th", "VN": "vi", "IR": "fa", "IL": "he"
+    ]
+
+    public struct Reading: Equatable, Sendable {
+        public var languages: Set<String> = []
+        public var dub = false
+        public var multi = false
+    }
+
+    /// Tokens: letters and digits, lowercased, accents folded.
+    static func tokens(_ text: String) -> [String] {
+        let folded = text.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+        return folded.split { !($0.isLetter || $0.isNumber) }.map { String($0) }
+    }
+
+    public static func read(_ text: String) -> Reading {
+        var r = Reading()
+        let t = tokens(text)
+        for (i, w) in t.enumerated() {
+            if multiWords.contains(w) { r.multi = true }
+            if dubWords.contains(w) { r.dub = true }
+            guard let lang = words[w] else { continue }
+            // "Eng Subs", "English subtitles": a subtitle language, not the audio.
+            if i + 1 < t.count, plainSubWords.contains(t[i + 1]) { continue }
+            r.languages.insert(lang)
+        }
+        // Flag emojis: two regional indicator letters.
+        let scalars = Array(text.unicodeScalars)
+        var i = 0
+        while i + 1 < scalars.count {
+            let a = scalars[i].value, b = scalars[i + 1].value
+            if (0x1F1E6...0x1F1FF).contains(a), (0x1F1E6...0x1F1FF).contains(b) {
+                let code = String(UnicodeScalar(UInt8(a - 0x1F1E6 + 65))) + String(UnicodeScalar(UInt8(b - 0x1F1E6 + 65)))
+                if let lang = flags[code] { r.languages.insert(lang) }
+                i += 2
+            } else {
+                i += 1
+            }
+        }
+        return r
+    }
+}
+
+/// Orders the links: original language first, then unlabeled, then multi-audio; clearly dubbed links are dropped
+/// unless nothing else exists. Within a class: 1080p, 4K, 720p, unlabeled, then lower (sized for a phone).
+public enum StreamRanker {
+    public enum Audio: Int, Comparable, Sendable {
+        case original = 0, unknown = 1, multi = 2, dubbed = 3
+        public static func < (a: Audio, b: Audio) -> Bool { a.rawValue < b.rawValue }
+    }
+
+    public static func audio(of stream: AddonStream, original: String?) -> Audio {
+        let r = LanguageTags.read(stream.label)
+        let o = original?.lowercased()
+        guard let o, !o.isEmpty else { return r.dub ? .dubbed : .unknown }
+        let hasOriginal = r.languages.contains(o)
+        if r.dub { return hasOriginal ? .multi : .dubbed }
+        if hasOriginal { return .original }
+        if r.multi { return .multi }
+        return r.languages.isEmpty ? .unknown : .dubbed
+    }
+
+    static func qualityRank(_ q: Int?) -> Int {
+        switch q {
+        case 1080: 0
+        case 2160: 1
+        case 720: 2
+        case nil: 3
+        default: 4
+        }
+    }
+
+    public static func rank(_ streams: [AddonStream], original: String?) -> [AddonStream] {
+        var seen = Set<URL>()
+        let scored = streams.enumerated().compactMap { i, s -> (AddonStream, Audio, Int, Int)? in
+            guard seen.insert(s.url).inserted else { return nil }
+            return (s, audio(of: s, original: original), qualityRank(s.quality), i)
+        }
+        let kept = scored.contains { $0.1 != .dubbed } ? scored.filter { $0.1 != .dubbed } : scored
+        return kept.sorted { a, b in
+            if a.1 != b.1 { return a.1 < b.1 }
+            if a.2 != b.2 { return a.2 < b.2 }
+            return a.3 < b.3
+        }.map(\.0)
+    }
+}
+
+/// Picks the audio track in the original language from the player's track names ("Track 2 - [English]").
+public enum AudioTrackPicker {
+    public enum Choice: Equatable, Sendable {
+        /// Switch to this track id.
+        case pick(Int32)
+        /// Nothing to go on (unlabeled tracks or unknown original): keep what plays.
+        case keep
+        /// Every track is labeled and none is the original language.
+        case missing
+    }
+
+    public static func pick(names: [String], ids: [Int32], original: String?) -> Choice {
+        guard let o = original?.lowercased(), !o.isEmpty else { return .keep }
+        var labeled = 0
+        for (name, id) in zip(names, ids) where id >= 0 {
+            let langs = LanguageTags.read(name).languages
+            if langs.isEmpty { continue }
+            labeled += 1
+            if langs.contains(o) { return .pick(id) }
+        }
+        let real = zip(names, ids).filter { $0.1 >= 0 }.count
+        return labeled > 0 && labeled == real ? .missing : .keep
+    }
+}

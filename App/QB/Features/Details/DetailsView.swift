@@ -260,35 +260,16 @@ private struct DetailsContent: View {
 
     private var actions: some View {
         let saved = library.contains(item)
+        let target = playTarget
         return VStack(spacing: 12) {
-            if let key = model.details?.trailer?.key {
-                PrimaryButton(title: L("شاهد الإعلان"), icon: "play.fill") {
-                    app.trailer = TrailerRequest(key: key, title: item.title)
-                }
-                .accessibilityIdentifier("details.trailer")
-            } else if model.details != nil {
-                // No trailer: the button stays honest and shakes if tapped.
-                Button {
-                    Haptics.error()
-                    trailerShakes += 1
-                } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "play.slash.fill").font(.system(size: 15, weight: .bold))
-                        Text(L("لا يوجد إعلان")).font(Typo.button())
-                    }
-                    .foregroundStyle(Theme.text2)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 48)
-                    .background(Theme.layer2, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
-                }
-                .buttonStyle(FlatPressStyle())
-                .shake(trailerShakes)
-                .accessibilityIdentifier("details.trailer")
+            PrimaryButton(title: playTitle(target), icon: "play.fill") {
+                play(season: target.season, episode: target.episode, name: target.name)
             }
+            .accessibilityIdentifier("details.play")
             HStack(spacing: 12) {
                 BoxButton(saved: saved) { app.toggleLibrary(item) }
                     .accessibilityIdentifier("details.box")
+                if model.details != nil { trailerButton }
                 if let url = URL(string: "https://www.themoviedb.org/\(item.kind.rawValue)/\(item.tmdbID)") {
                     ShareIconButton(url: url, title: item.title)
                         .accessibilityIdentifier("details.share")
@@ -296,6 +277,70 @@ private struct DetailsContent: View {
             }
         }
         .padding(.horizontal, Theme.pad)
+    }
+
+    /// Trailer as a square-ish icon button beside My Box; without a trailer it stays honest and shakes if tapped.
+    private var trailerButton: some View {
+        let key = model.details?.trailer?.key
+        return Button {
+            if let key {
+                app.trailer = TrailerRequest(key: key, title: item.title)
+            } else {
+                Haptics.error()
+                trailerShakes += 1
+            }
+        } label: {
+            Image(systemName: key == nil ? "film" : "film.fill")
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(key == nil ? Theme.text3 : Color.white)
+                .frame(width: 48, height: 48)
+                .background(Color.white.opacity(key == nil ? 0.08 : 0.16), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.hairlineStrong, lineWidth: 0.5))
+        }
+        .buttonStyle(LiftPressStyle())
+        .shake(trailerShakes)
+        .accessibilityLabel(key == nil ? L("لا يوجد إعلان") : L("شاهد الإعلان"))
+        .accessibilityIdentifier("details.trailer")
+    }
+
+    // MARK: play (a film, or the episode he is on)
+
+    /// Film: no episode. Series: the episode he played last (the next one when he finished it), else the first.
+    private var playTarget: (season: Int?, episode: Int?, name: String?) {
+        guard item.kind == .tv else { return (nil, nil, nil) }
+        let store = PlaybackServices.resume
+        if let last = store.lastEpisode(tvID: item.tmdbID), let s = last.season, let e = last.episode {
+            if store.isFinished(last) {
+                if let eps = model.episodes[s], eps.contains(where: { $0.number == e + 1 }) {
+                    return (s, e + 1, episodeName(s, e + 1))
+                }
+                if model.details?.seasons.contains(where: { $0.number == s + 1 }) == true {
+                    return (s + 1, 1, episodeName(s + 1, 1))
+                }
+            }
+            return (s, e, episodeName(s, e))
+        }
+        let seasons = model.details?.seasons ?? []
+        let first = seasons.first(where: { $0.number > 0 })?.number ?? seasons.first?.number ?? 1
+        return (first, 1, episodeName(first, 1))
+    }
+
+    private func episodeName(_ s: Int, _ e: Int) -> String? {
+        model.episodes[s]?.first(where: { $0.number == e })?.name
+    }
+
+    private func playTitle(_ t: (season: Int?, episode: Int?, name: String?)) -> String {
+        let key = PlaybackKey(tmdbID: item.tmdbID, kind: item.kind, season: t.season, episode: t.episode)
+        let resume = PlaybackServices.resume.resume(key)
+        if item.kind == .tv, let s = t.season, let e = t.episode {
+            return resume != nil ? L("متابعة م%@ ح%@", "\(s)", "\(e)") : L("تشغيل م%@ ح%@", "\(s)", "\(e)")
+        }
+        if let r = resume { return L("متابعة %@", PlaybackServices.clock(r)) }
+        return L("تشغيل")
+    }
+
+    private func play(season: Int?, episode: Int?, name: String?) {
+        app.playback = PlaybackRequest(item: item, details: model.details, season: season, episode: episode, episodeName: name)
     }
 
     // MARK: story
@@ -404,8 +449,13 @@ private struct DetailsContent: View {
                     ScrollView(.horizontal) {
                         LazyHStack(alignment: .top, spacing: 12) {
                             ForEach(eps) { ep in
-                                EpisodeCard(episode: ep, width: Self.episodeW)
-                                    .accessibilityIdentifier("episode.\(ep.number)")
+                                Button {
+                                    play(season: n, episode: ep.number, name: ep.name)
+                                } label: {
+                                    EpisodeCard(episode: ep, width: Self.episodeW)
+                                }
+                                .buttonStyle(CardPressStyle())
+                                .accessibilityIdentifier("episode.\(ep.number)")
                                     .scrollTransition(axis: .horizontal) { content, phase in
                                         content.opacity(1 - abs(phase.value) * 0.35)
                                     }

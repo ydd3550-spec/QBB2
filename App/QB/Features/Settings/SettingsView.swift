@@ -87,6 +87,22 @@ struct SettingsView: View {
                         .frame(width: 190)
                 }
                 Rectangle().fill(Theme.hairline).frame(height: 0.5).padding(.horizontal, 14)
+                Button { app.showSources = true } label: {
+                    row(icon: "puzzlepiece.extension", title: L("المصادر")) {
+                        HStack(spacing: 8) {
+                            Text(sourcesCount)
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(Theme.text2)
+                            Image(systemName: "chevron.forward")
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundStyle(Color.white)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(FlatPressStyle())
+                .accessibilityIdentifier("settings.sources")
+                Rectangle().fill(Theme.hairline).frame(height: 0.5).padding(.horizontal, 14)
                 row(icon: "info.circle", title: L("الإصدار")) {
                     Text(Services.version)
                         .font(.system(size: 14, weight: .semibold))
@@ -107,6 +123,12 @@ struct SettingsView: View {
         .padding(.horizontal, Theme.pad)
         .frame(maxWidth: .infinity)
         .screenID("settings.sheet")
+    }
+
+    /// "2" when he has add-ons, "لا يوجد" when none.
+    private var sourcesCount: String {
+        let n = app.addons.items.count
+        return n == 0 ? L("لا يوجد") : "\(n)"
     }
 
     private func row<Trailing: View>(icon: String, title: String, @ViewBuilder trailing: () -> Trailing) -> some View {

@@ -524,3 +524,21 @@ public final class TMDBClient: @unchecked Sendable {
                              department: r.known_for_department, credits: Array(credits.prefix(60)), photos: Array(photos.prefix(20)))
     }
 }
+
+// MARK: external ids (IMDb id for add-on stream requests)
+
+extension TMDBClient {
+    private struct RawExternalIDs: Decodable { let imdb_id: String? }
+
+    public func externalIDsEndpoint(_ kind: MediaKind, _ id: Int) -> Endpoint {
+        Endpoint("\(kind.rawValue)/\(id)/external_ids", ["language": "en-US"])
+    }
+
+    /// "tt0944947", from cache when known (it never changes), else from TMDB. Nil when TMDB has none.
+    public func imdbID(_ kind: MediaKind, _ id: Int) async throws -> String? {
+        let data = try await data(externalIDsEndpoint(kind, id), maxAge: 90 * 86_400)
+        let raw = try Self.decode(RawExternalIDs.self, data)
+        guard let v = raw.imdb_id?.trimmingCharacters(in: .whitespaces), v.hasPrefix("tt") else { return nil }
+        return v
+    }
+}

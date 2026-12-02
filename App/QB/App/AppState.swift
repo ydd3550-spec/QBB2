@@ -45,6 +45,10 @@ final class AppState: ObservableObject {
     @Published var gallery: GalleryRequest?
     /// The settings panel over everything.
     @Published var showSettings = false
+    /// The sources page (his add-ons), full screen.
+    @Published var showSources = false
+    /// The player (preparing screen first), full screen.
+    @Published var playback: PlaybackRequest?
     /// The surprise slot machine over everything.
     @Published var surprise: SurpriseRequest?
     /// A page to push in a tab (from overlays that live above the tabs).
@@ -55,6 +59,7 @@ final class AppState: ObservableObject {
     @Published private(set) var genreNames: [Int: String] = [:]
     let library = LibraryStore()
     let searchMemory = SearchMemory()
+    let addons = AddonsStore()
 
     init() {
         if ProcessInfo.processInfo.arguments.contains("-QBUITestReset") {
@@ -69,6 +74,8 @@ final class AppState: ObservableObject {
             library.removeAll()
             searchMemory.clearRecent()
             UsageStore.shared.reset()
+            addons.removeAll()
+            PlaybackServices.resume.removeAll()
         }
         loadGenreNamesFromCache()
     }
@@ -110,6 +117,19 @@ final class AppState: ObservableObject {
         trailer = TrailerRequest(key: t.key, title: item.title)
         return true
     }
+}
+
+/// Play a film, or one episode of a series.
+struct PlaybackRequest: Identifiable {
+    let id = UUID()
+    let item: MediaItem
+    let details: MediaDetails?
+    let season: Int?
+    let episode: Int?
+    /// Episode name for the badge ("م1 ح2 · Pilot").
+    let episodeName: String?
+
+    var key: PlaybackKey { PlaybackKey(tmdbID: item.tmdbID, kind: item.kind, season: season, episode: episode) }
 }
 
 struct TrailerRequest: Identifiable, Equatable {
