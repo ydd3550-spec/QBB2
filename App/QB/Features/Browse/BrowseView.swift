@@ -6,7 +6,7 @@ struct BrowseView: View {
     enum Source: Hashable {
         case genre(id: Int, name: String, kind: MediaKind)
         case platform(Platform)
-        case list(title: String, path: String, query: [String: String], kind: MediaKind?)
+        case list(title: String, path: String, query: [String: String], kind: MediaKind?, ranked: Bool = false)
     }
 
     let source: Source
@@ -36,7 +36,7 @@ private final class BrowseModel: ObservableObject {
         switch source {
         case .genre(_, _, let k): kind = k
         case .platform: kind = .movie
-        case .list(_, _, _, let k): kind = k ?? .movie
+        case .list(_, _, _, let k, _): kind = k ?? .movie
         }
         seedFromCache()
     }
@@ -46,7 +46,7 @@ private final class BrowseModel: ObservableObject {
     private func seedFromCache() {
         if let cached = tmdb.cachedItems(endpoint(page: 1), kind: listKind), !cached.isEmpty {
             append(cached)
-        } else if case .list(_, let path, let query, _) = source,
+        } else if case .list(_, let path, let query, _, _) = source,
                   let row = tmdb.cachedItems(Endpoint(path, query), kind: listKind), !row.isEmpty {
             append(row)
         }
@@ -58,13 +58,20 @@ private final class BrowseModel: ObservableObject {
     }
 
     /// Category pages (genre, platform) open with their own Top 10: the 10 most popular, then the rest once each.
+    /// A "عرض الكل" list does too when it was opened from a Top 10 row (its title already says Top 10).
     var hasTop10: Bool {
+        if case .list(_, _, _, _, let ranked) = source { return ranked }
+        return true
+    }
+
+    /// The "أفضل 10" heading above the strip; a list opened from a Top 10 row has it in its page title already.
+    var showsTop10Header: Bool {
         if case .list = source { return false }
         return true
     }
 
     private var listKind: MediaKind? {
-        if case .list(_, _, _, let k) = source { return k }
+        if case .list(_, _, _, let k, _) = source { return k }
         return kind
     }
 
@@ -76,7 +83,7 @@ private final class BrowseModel: ObservableObject {
         case .platform(let platform):
             return Endpoint("discover/\(kind.rawValue)", ["with_watch_providers": "\(platform.id)", "watch_region": tmdb.region,
                                                          "with_watch_monetization_types": "flatrate", "sort_by": "popularity.desc", "page": p])
-        case .list(_, let path, let query, _):
+        case .list(_, let path, let query, _, _):
             var q = query
             q["page"] = p
             return Endpoint(path, q)
@@ -123,7 +130,7 @@ private struct BrowseGrid: View {
         switch source {
         case .genre(_, let name, _): name
         case .platform(let p): PlatformList.shortName(p.name)
-        case .list(let t, _, _, _): t
+        case .list(let t, _, _, _, _): t
         }
     }
 
@@ -144,7 +151,9 @@ private struct BrowseGrid: View {
                     }
                     if !top.isEmpty {
                         VStack(alignment: .leading, spacing: Theme.headerGap) {
-                            SectionHeader(title: L("أفضل 10"))
+                            if model.showsTop10Header {
+                                SectionHeader(title: L("أفضل 10"))
+                            }
                             ScrollView(.horizontal) {
                                 LazyHStack(alignment: .top, spacing: 10) {
                                     ForEach(Array(top.enumerated()), id: \.element.id) { i, item in

@@ -86,7 +86,8 @@ struct PersonView: View {
                     Text(b).font(Typo.secondary()).foregroundStyle(Theme.text2)
                 }
                 if let place = person?.placeOfBirth {
-                    Text(L10n.language == .arabic ? PlaceName.arabic(place) : place)
+                    // The right-to-left mark keeps the Arabic order when a part stays in English ("Concord").
+                    Text(L10n.language == .arabic ? "\u{200F}" + PlaceName.arabic(place) : place)
                         .font(Typo.secondary()).foregroundStyle(Theme.text2).lineLimit(2)
                 }
             }

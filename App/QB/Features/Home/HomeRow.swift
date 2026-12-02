@@ -29,11 +29,17 @@ struct HomeRow: View {
                     }
                 }
             }
-            .frame(height: rowHeight, alignment: .topLeading)
+            // A failed row is only as tall as its retry card (no empty band under it).
+            .frame(height: isFailed(state) ? nil : rowHeight, alignment: .topLeading)
             .animation(Motion.reveal, value: stateKey(state))
         }
         .screenID("row.\(spec.id)")
         .task { await model.load(spec) }
+    }
+
+    private func isFailed(_ s: RowState) -> Bool {
+        if case .failed = s, spec.style != .platforms, spec.style != .genreTiles { return true }
+        return false
     }
 
     private func stateKey(_ s: RowState) -> Int {
@@ -47,7 +53,7 @@ struct HomeRow: View {
     private var seeAll: Route? {
         switch spec.style {
         case .platforms, .genreTiles: nil
-        default: .list(title: spec.title, path: spec.path, query: spec.query, kind: spec.kind)
+        default: .list(title: spec.title, path: spec.path, query: spec.query, kind: spec.kind, ranked: spec.style == .top10)
         }
     }
 

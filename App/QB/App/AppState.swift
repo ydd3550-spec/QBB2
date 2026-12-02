@@ -144,7 +144,8 @@ enum Route: Hashable {
     case person(id: Int, name: String, profilePath: String?)
     case genre(id: Int, name: String, kind: MediaKind)
     case platform(Platform)
-    case list(title: String, path: String, query: [String: String], kind: MediaKind?)
+    /// `ranked`: opened from a Top 10 row, so the page starts with the same ranked Top 10.
+    case list(title: String, path: String, query: [String: String], kind: MediaKind?, ranked: Bool = false)
     /// The genre grid (التصنيفات), opened as a card from the Home pill.
     case genres
 }

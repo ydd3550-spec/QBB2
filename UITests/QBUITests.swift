@@ -329,6 +329,7 @@ final class QBUITests: XCTestCase {
         scrollToTop()
         scrollTo("seeAll.top10").tap()
         wait("browse", 10)
+        XCTAssertTrue(el("browse.top.0").waitForExistence(timeout: 10), "Top 10 see-all opens with its ranked Top 10")
         shot("see-all")
         app.navigationBars.buttons.firstMatch.tap()
 

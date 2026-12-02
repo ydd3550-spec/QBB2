@@ -41,8 +41,8 @@ struct RouteView: View {
             BrowseView(source: .genre(id: id, name: name, kind: kind))
         case .platform(let p):
             BrowseView(source: .platform(p))
-        case .list(let title, let path, let query, let kind):
-            BrowseView(source: .list(title: title, path: path, query: query, kind: kind))
+        case .list(let title, let path, let query, let kind, let ranked):
+            BrowseView(source: .list(title: title, path: path, query: query, kind: kind, ranked: ranked))
         case .genres:
             GenrePanel()
         }
@@ -75,7 +75,7 @@ struct RootView: View {
                             .accessibilityHidden(tab != app.tab)
                     }
                 }
-                StatusBarFade()
+                StatusBarFade(covered: covered)
                 if !keyboardUp {
                     QTabBar(selection: $app.tab) { app.reselect($0) }
                         .ignoresSafeArea(.keyboard, edges: .bottom)
@@ -134,19 +134,32 @@ struct RootView: View {
 
 /// A soft black fade under the status bar on every tab, so scrolling content never clashes with the clock and
 /// battery. Drawn above the pages, under cards and the tab bar; it never takes touches.
+/// While a card is open the strip above the card is solid black, so nothing of the page behind peeks out above it.
 struct StatusBarFade: View {
+    var covered = false
+
     var body: some View {
         GeometryReader { geo in
             let top = geo.safeAreaInsets.top
             let tail: CGFloat = 12
-            // Nearly black behind the clock and battery, then a short soft tail that ends just under the status
-            // bar (so page titles at the top are not dimmed).
-            LinearGradient(stops: [.init(color: .black.opacity(0.95), location: 0),
-                                   .init(color: .black.opacity(0.82), location: top / max(1, top + tail)),
-                                   .init(color: .black.opacity(0), location: 1)],
-                           startPoint: .top, endPoint: .bottom)
-                .frame(width: geo.size.width + geo.safeAreaInsets.leading + geo.safeAreaInsets.trailing, height: top + tail)
-                .offset(x: -geo.safeAreaInsets.leading, y: -top)
+            let h = top + tail
+            let width = geo.size.width + geo.safeAreaInsets.leading + geo.safeAreaInsets.trailing
+            ZStack(alignment: .top) {
+                // Solid black behind the clock and battery, then a short soft tail that ends just under the
+                // status bar (so page titles at the top are not dimmed).
+                LinearGradient(stops: [.init(color: .black, location: 0),
+                                       .init(color: .black, location: top * 0.7 / max(1, h)),
+                                       .init(color: .black.opacity(0.9), location: top / max(1, h)),
+                                       .init(color: .black.opacity(0), location: 1)],
+                               startPoint: .top, endPoint: .bottom)
+                    .frame(width: width, height: h)
+                // Down to the card's top edge (cards start 10 pt under the status bar).
+                Color.black
+                    .frame(width: width, height: top + 14)
+                    .opacity(covered ? 1 : 0)
+            }
+            .offset(x: -geo.safeAreaInsets.leading, y: -top)
+            .animation(Motion.quickFade, value: covered)
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)

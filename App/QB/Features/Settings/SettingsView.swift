@@ -10,7 +10,8 @@ struct SettingsPanel: View {
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            Color.black.opacity(shown ? 0.6 : 0)
+            // Dark enough that nothing of the page behind shows beside the panel's rounded top corners.
+            Color.black.opacity(shown ? 0.78 : 0)
                 .ignoresSafeArea()
                 .contentShape(Rectangle())
                 .onTapGesture { close() }
