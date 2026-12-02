@@ -37,7 +37,8 @@ struct SearchView: View {
                     .padding(.horizontal, Theme.pad)
                     .padding(.top, 8)
                 field
-                if trimmed.isEmpty {
+                // One letter is not a search yet (it showed "nothing found"): suggestions stay until two letters.
+                if SmartSearch.fold(trimmed).count < 2 {
                     emptyState
                 } else {
                     Segmented(options: SearchFilter.allCases, title: { $0.title }, selection: $filter, idPrefix: "search.filter")
@@ -246,8 +247,11 @@ struct SearchView: View {
         async let b = try? other.data(e, maxAge: Services.Age.search)
         let (da, db) = await (a, b)
         guard !Task.isCancelled else { return }
-        var merged = (da.flatMap { try? TMDBClient.items(from: $0, kind: nil) }) ?? []
-        for item in (db.flatMap { try? TMDBClient.items(from: $0, kind: nil) }) ?? [] where !merged.contains(where: { $0.id == item.id }) {
+        let first = (da.flatMap { try? TMDBClient.items(from: $0, kind: nil) }) ?? []
+        let second = (db.flatMap { try? TMDBClient.items(from: $0, kind: nil) }) ?? []
+        // Titles with no Arabic name show their English one (from the English search), never French or Korean.
+        var merged = app.language == .arabic ? TMDBClient.withEnglishTitles(first, english: second) : first
+        for item in second where !merged.contains(where: { $0.id == item.id }) {
             merged.append(item)
         }
         // Arabic letters for a Latin title: one more try with the Latin spelling.
@@ -375,31 +379,50 @@ struct FlowChips: View {
     }
 }
 
-/// Simple wrapping layout.
+/// Simple wrapping layout. Measuring and placing use the same width (the one offered), with a hair of tolerance,
+/// so a chip that fitted when the height was measured never wraps when placed (that put a second row on top of
+/// the text below it).
 struct FlowLayout: Layout {
     var spacing: CGFloat = 8
 
+    private func rows(_ subviews: Subviews, maxW: CGFloat) -> [[(index: Int, size: CGSize)]] {
+        var out: [[(index: Int, size: CGSize)]] = [[]]
+        var x: CGFloat = 0
+        for (i, v) in subviews.enumerated() {
+            let s = v.sizeThatFits(.unspecified)
+            if x > 0 && x + s.width > maxW + 0.5 {
+                out.append([])
+                x = 0
+            }
+            out[out.count - 1].append((i, s))
+            x += s.width + spacing
+        }
+        return out
+    }
+
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let maxW = proposal.width ?? .infinity
-        var x: CGFloat = 0, y: CGFloat = 0, rowH: CGFloat = 0, widest: CGFloat = 0
-        for v in subviews {
-            let s = v.sizeThatFits(.unspecified)
-            if x > 0 && x + s.width > maxW { y += rowH + spacing; x = 0; rowH = 0 }
-            x += s.width + spacing
-            rowH = max(rowH, s.height)
-            widest = max(widest, x - spacing)
+        let lines = rows(subviews, maxW: maxW)
+        var height: CGFloat = 0, widest: CGFloat = 0
+        for (n, line) in lines.enumerated() where !line.isEmpty {
+            let w = line.reduce(0) { $0 + $1.size.width } + spacing * CGFloat(max(0, line.count - 1))
+            widest = max(widest, w)
+            height += (line.map(\.size.height).max() ?? 0) + (n > 0 ? spacing : 0)
         }
-        return CGSize(width: min(widest, maxW), height: y + rowH)
+        return CGSize(width: maxW.isFinite ? maxW : widest, height: height)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var x = bounds.minX, y = bounds.minY, rowH: CGFloat = 0
-        for v in subviews {
-            let s = v.sizeThatFits(.unspecified)
-            if x > bounds.minX && x + s.width > bounds.maxX { y += rowH + spacing; x = bounds.minX; rowH = 0 }
-            v.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(s))
-            x += s.width + spacing
-            rowH = max(rowH, s.height)
+        let maxW = proposal.width ?? bounds.width
+        var y = bounds.minY
+        for line in rows(subviews, maxW: max(maxW, bounds.width)) where !line.isEmpty {
+            var x = bounds.minX
+            let h = line.map(\.size.height).max() ?? 0
+            for item in line {
+                subviews[item.index].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(item.size))
+                x += item.size.width + spacing
+            }
+            y += h + spacing
         }
     }
 }

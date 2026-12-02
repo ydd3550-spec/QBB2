@@ -2,8 +2,9 @@ import SwiftUI
 import UIKit
 import QBKit
 
-/// Full-bleed hero: textless poster art (or the backdrop) with parallax depth, the title logo revealed per slide,
-/// progress segments for the rotation, and the trailer playing muted after the art has shown for 1.5 s.
+/// Full-bleed hero: textless poster art (or the backdrop), the title logo revealed per slide, one dash per slide,
+/// and the trailer playing muted after the art has shown for 1.5 s. The slide never changes by itself: only a swipe,
+/// a tap on a dash, or a new pick after pull to refresh changes it. Tapping the picture opens the title.
 struct HeroCarousel: View {
     @ObservedObject var model: HomeModel
     let active: Bool
@@ -21,15 +22,9 @@ struct HeroCarousel: View {
     @Environment(\.present) private var present
     @StateObject private var engine = TrailerEngine()
     @State private var width: CGFloat = 0
-    @State private var fill: CGFloat = 0
     @State private var trailerKey: String?
-    /// He just touched the hero (My Box): the slide holds still for a while so it never changes under his finger.
-    @State private var held = false
-    @State private var holdCount = 0
 
     static let aspect: CGFloat = 1.42   // height / width
-    private static let slideSeconds: Double = 7
-    private static let holdSeconds: Double = 20
 
     private var index: Int { min(model.heroIndex, max(0, model.hero.count - 1)) }
     /// May keep playing (on screen, app active, allowed).
@@ -37,12 +32,6 @@ struct HeroCarousel: View {
     private var covered: Bool { !cards.isEmpty }
     /// May start (also not while scrolling).
     private var canPlay: Bool { mayPlay && !scrolling }
-    private var trailerRunning: Bool { trailerKey != nil && engine.phase != .failed && engine.phase != .ended }
-    /// The slides move on by themselves, except with VoiceOver or Switch Control (content that changes on its own
-    /// under the reader is hard to follow) and in UI tests. Swiping and the segments still change the slide.
-    private var autoAdvances: Bool {
-        !Services.uiTest && !UIAccessibility.isVoiceOverRunning && !UIAccessibility.isSwitchControlRunning
-    }
 
     var body: some View {
         GeometryReader { geo in
@@ -58,26 +47,36 @@ struct HeroCarousel: View {
                     }
                 } else {
                     let item = model.hero[index]
+                    // The picture and its shading are one layer: on pull to refresh the whole layer stretches up
+                    // from its bottom edge, so the pulled area is filled by the same picture with no band or seam.
+                    // Scrolling up moves it with the page (no parallax: a picture sliding out under its own shading
+                    // left a hard-edged dim copy below the hero).
                     ZStack {
-                        artwork(item, w: w, h: h)
-                            .id(item.id)
-                            .transition(.opacity.animation(Motion.hero))
-                        if let key = trailerKey {
-                            TrailerLayer(key: key, engine: engine)
-                                .frame(width: w, height: h)
-                                .id(key)
+                        ZStack {
+                            artwork(item, w: w, h: h)
+                                .id(item.id)
+                                .transition(.opacity.animation(Motion.hero))
+                            if let key = trailerKey {
+                                TrailerLayer(key: key, engine: engine)
+                                    .frame(width: w, height: h)
+                                    .id(key)
+                            }
                         }
+                        .frame(width: w, height: h)
+                        .clipped()
+                        scrims
                     }
                     .frame(width: w, height: h)
-                    .clipped()
+                    .contentShape(Rectangle())
+                    .onTapGesture { present(.title(item, source: "hero|\(item.id)")) }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(item.title)
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityIdentifier("hero.art")
                     .visualEffect { content, proxy in
-                        // Stretch when pulled down, move slower than the page when scrolled up (depth).
                         let y = proxy.frame(in: .scrollView).minY
-                        return content
-                            .offset(y: y < 0 ? -y * 0.45 : 0)
-                            .scaleEffect(y > 0 ? 1 + y / max(1, proxy.size.height) : 1, anchor: .bottom)
+                        return content.scaleEffect(y > 0 ? 1 + y / max(1, proxy.size.height) : 1, anchor: .bottom)
                     }
-                    scrims
                     info(item, w: w)
                         .padding(.horizontal, 24)
                         .padding(.bottom, 16)
@@ -103,7 +102,7 @@ struct HeroCarousel: View {
         }
         .aspectRatio(1 / Self.aspect, contentMode: .fit)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-        .task(id: "\(index)-\(active)-\(onScreen)-\(covered)-\(phase == .active)-\(model.hero.count)-\(trailerRunning)-\(held)-\(holdCount)") { await rotate() }
+        .task(id: "\(index)-\(active)-\(onScreen)-\(model.hero.count)-\(width)") { prefetchNeighbours() }
         .task(id: model.hero.isEmpty ? "" : model.hero[index].id) {
             // The slide on screen is the likeliest tap: its Details page is warmed so it opens complete.
             guard !model.hero.isEmpty else { return }
@@ -113,9 +112,10 @@ struct HeroCarousel: View {
             if trailerKey == nil { await mountTrailer() }
         }
         .onChange(of: engine.phase) { _, p in
+            // A trailer that ends leaves its picture on screen; the slide does not move on by itself.
             if p == .ended {
                 if let key = trailerKey { model.playedTrailers.insert(key) }
-                step(1)
+                trailerKey = nil
             }
             if p == .failed { trailerKey = nil }
         }
@@ -195,7 +195,6 @@ struct HeroCarousel: View {
 
                 BoxButton(saved: library.contains(item)) {
                     app.toggleLibrary(item)
-                    hold()
                 }
                     .accessibilityIdentifier("hero.box")
             }
@@ -230,29 +229,26 @@ struct HeroCarousel: View {
         return parts.joined(separator: "  ·  ")
     }
 
-    /// One segment per slide: passed full, current filling (time or trailer progress), next empty. Tap to jump.
+    /// One dash per slide: the slide on screen is white, the others dim. Tap a dash to jump to its slide.
     private var segments: some View {
         let n = model.hero.count
-        let trailerFill: CGFloat? = trailerRunning && engine.duration > 4
-            ? CGFloat(min(1, engine.time / max(1, engine.duration - 3.2))) : nil
         return HStack(spacing: 4) {
             ForEach(0..<n, id: \.self) { i in
-                let f: CGFloat = i < index ? 1 : (i == index ? (trailerFill ?? fill) : 0)
                 Button {
                     guard i != index else { return }
                     Haptics.tick()
                     jump(to: i)
                 } label: {
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(Color.white.opacity(0.28))
-                        Capsule().fill(Color.white).frame(width: (24 * f).rounded())
-                    }
-                    .frame(width: 24, height: 3)
-                    .frame(width: 28, height: 24)
-                    .contentShape(Rectangle())
+                    Capsule()
+                        .fill(i == index ? Color.white : Color.white.opacity(0.28))
+                        .frame(width: 24, height: 3)
+                        .frame(width: 28, height: 24)
+                        .contentShape(Rectangle())
+                        .animation(Motion.fade, value: index)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("hero.segment.\(i)")
+                .accessibilityAddTraits(i == index ? .isSelected : [])
             }
         }
         .environment(\.layoutDirection, direction)
@@ -274,7 +270,6 @@ struct HeroCarousel: View {
 
     private func jump(to i: Int) {
         trailerKey = nil
-        held = false
         withAnimation(Motion.hero) { model.heroIndex = i }
     }
 
@@ -282,31 +277,6 @@ struct HeroCarousel: View {
         let n = model.hero.count
         guard n > 1 else { return }
         jump(to: (index + delta + n) % n)
-    }
-
-    /// Keeps the current slide (progress paused) after he acts on it; rotation resumes by itself after holdSeconds.
-    private func hold() {
-        held = true
-        holdCount += 1   // each touch restarts the hold
-    }
-
-    private func rotate() async {
-        fill = 0
-        if held {
-            // Paused: no progress animation, no slide change, until the hold ends or he swipes.
-            try? await Task.sleep(nanoseconds: UInt64(Self.holdSeconds * 1_000_000_000))
-            guard !Task.isCancelled else { return }
-            held = false
-            return
-        }
-        guard active, onScreen, !covered, phase == .active, model.hero.count > 1, !trailerRunning else { return }
-        prefetchNext()
-        // Still slide: no progress animation and no timer, so nothing on Home moves until he does.
-        guard autoAdvances else { return }
-        withAnimation(.linear(duration: Self.slideSeconds)) { fill = 1 }
-        try? await Task.sleep(nanoseconds: UInt64(Self.slideSeconds * 1_000_000_000))
-        guard !Task.isCancelled, !trailerRunning else { return }
-        step(1)
     }
 
     /// After the art has shown for 1.5 s, mount the muted trailer (it fades in only once it plays cleanly).
@@ -321,21 +291,23 @@ struct HeroCarousel: View {
         trailerKey = key
     }
 
-    /// Warm the next slide's art (the exact file and size the slide will ask for) so the cross-fade never shows a gap.
-    private func prefetchNext() {
+    /// Warm the slides either side (the exact file and size each will ask for) so a swipe never shows a gap.
+    private func prefetchNeighbours() {
         let n = model.hero.count
-        guard n > 1, width > 0 else { return }
-        let next = model.hero[(index + 1) % n]
-        let w = width, h = w * Self.aspect
-        let plan: RemoteImage.Plan
-        if let poster = model.heroArt[next.id]?.textlessPosterPath {
-            plan = RemoteImage.plan(path: poster, kind: .poster, width: w, height: h, quality: Self.artQuality)
-        } else {
-            plan = RemoteImage.plan(path: next.backdropPath, kind: .backdrop, width: w, height: h, quality: Self.artQuality)
+        guard n > 1, width > 0, active, onScreen else { return }
+        for delta in [1, n - 1] {
+            let next = model.hero[(index + delta) % n]
+            let w = width, h = w * Self.aspect
+            let plan: RemoteImage.Plan
+            if let poster = model.heroArt[next.id]?.textlessPosterPath {
+                plan = RemoteImage.plan(path: poster, kind: .poster, width: w, height: h, quality: Self.artQuality)
+            } else {
+                plan = RemoteImage.plan(path: next.backdropPath, kind: .backdrop, width: w, height: h, quality: Self.artQuality)
+            }
+            if let url = plan.url { ImagePipeline.shared.prefetch([url], pixel: plan.pixel) }
         }
-        if let url = plan.url { ImagePipeline.shared.prefetch([url], pixel: plan.pixel) }
         // The next title's page is a likely tap: warm its Details too.
-        DetailsPrefetcher.shared.appeared(next, tmdb: app.tmdb)
+        DetailsPrefetcher.shared.appeared(model.hero[(index + 1) % n], tmdb: app.tmdb)
     }
 
     private static let artQuality = ImageQuality.original(decodeScale: 1)

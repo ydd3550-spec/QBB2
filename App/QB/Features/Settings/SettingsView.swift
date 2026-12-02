@@ -1,34 +1,95 @@
 import SwiftUI
 
-/// One small sheet: language and version. No advanced options.
+/// Settings: one small panel (language and version, no advanced options). Drawn by the app over everything, full
+/// width from the bottom edge, so nothing of the screen behind peeks out at its sides (the system's floating sheet
+/// left slivers of Home showing at the edges). Tap outside, the close button, or a swipe down closes it.
+struct SettingsPanel: View {
+    @EnvironmentObject private var app: AppState
+    @State private var shown = false
+    @State private var drag: CGFloat = 0
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            Color.black.opacity(shown ? 0.6 : 0)
+                .ignoresSafeArea()
+                .contentShape(Rectangle())
+                .onTapGesture { close() }
+                .accessibilityHidden(true)
+            SettingsView { close() }
+                .background {
+                    UnevenRoundedRectangle(topLeadingRadius: Theme.Radius.sheet, bottomLeadingRadius: 0,
+                                           bottomTrailingRadius: 0, topTrailingRadius: Theme.Radius.sheet, style: .continuous)
+                        .fill(Theme.layer1)
+                        .overlay(alignment: .top) {
+                            UnevenRoundedRectangle(topLeadingRadius: Theme.Radius.sheet, bottomLeadingRadius: 0,
+                                                   bottomTrailingRadius: 0, topTrailingRadius: Theme.Radius.sheet, style: .continuous)
+                                .stroke(Theme.hairline, lineWidth: 0.5)
+                        }
+                        .ignoresSafeArea(edges: .bottom)
+                }
+                .offset(y: Motion.reduceMotion ? 0 : (shown ? drag : 420))
+                .opacity(Motion.reduceMotion && !shown ? 0 : 1)
+                .gesture(
+                    DragGesture(minimumDistance: 8)
+                        .onChanged { v in drag = max(0, v.translation.height) }
+                        .onEnded { v in
+                            if v.translation.height > 80 || v.predictedEndTranslation.height > 200 {
+                                close()
+                            } else {
+                                withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { drag = 0 }
+                            }
+                        }
+                )
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        .onAppear {
+            withAnimation(Motion.reduceMotion ? Motion.fade : Motion.smoothOut(0.3)) { shown = true }
+        }
+        .accessibilityAddTraits(.isModal)
+        .accessibilityAction(.escape) { close() }
+    }
+
+    private func close() {
+        withAnimation(Motion.reduceMotion ? Motion.fade : Motion.smoothOut(0.24), completionCriteria: .logicallyComplete) {
+            shown = false
+            drag = 0
+        } completion: {
+            app.showSettings = false
+        }
+    }
+}
+
+/// The panel's content: language and version.
 struct SettingsView: View {
     @EnvironmentObject private var app: AppState
-    @Environment(\.dismiss) private var dismiss
+    let onClose: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
+            Capsule()
+                .fill(Color.white.opacity(0.3))
+                .frame(width: 36, height: 5)
+                .frame(maxWidth: .infinity)
+                .padding(.top, 8)
+                .accessibilityHidden(true)
             HStack {
                 Text(L("الإعدادات")).font(.system(size: 20, weight: .bold)).foregroundStyle(Theme.text)
                 Spacer()
-                CircleButton(icon: "xmark", size: 32) { dismiss() }
+                CircleButton(icon: "xmark", size: 32) { onClose() }
                     .accessibilityLabel(L("إغلاق"))
                     .accessibilityIdentifier("settings.close")
             }
-            .padding(.top, 8)
 
             VStack(spacing: 0) {
                 row(icon: "globe", title: L("اللغة")) {
                     Segmented(options: AppLanguage.allCases, title: { $0.nativeName }, selection: $app.language, idPrefix: "settings.lang")
                         .frame(width: 190)
                 }
-                Divider().overlay(Theme.hairline).padding(.leading, 64)
+                Rectangle().fill(Theme.hairline).frame(height: 0.5).padding(.horizontal, 14)
                 row(icon: "info.circle", title: L("الإصدار")) {
                     Text(Services.version)
-                        .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                        .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(Theme.text)
-                        .padding(.horizontal, 10)
-                        .frame(height: 26)
-                        .background(Theme.control, in: Capsule())
                         .environment(\.layoutDirection, .leftToRight)
                 }
             }
@@ -40,15 +101,10 @@ struct SettingsView: View {
                 Text(L("بيانات الأعمال من TMDB")).font(Typo.caption()).foregroundStyle(Theme.text3)
             }
             .frame(maxWidth: .infinity)
-            Spacer(minLength: 0)
+            .padding(.bottom, 12)
         }
         .padding(.horizontal, Theme.pad)
-        .padding(.top, 12)
-        .presentationDetents([.height(300)])
-        .presentationDragIndicator(.visible)
-        .presentationCornerRadius(Theme.Radius.sheet)
-        .presentationBackground(Theme.bg)
-        .environment(\.layoutDirection, app.language.direction)
+        .frame(maxWidth: .infinity)
         .screenID("settings.sheet")
     }
 

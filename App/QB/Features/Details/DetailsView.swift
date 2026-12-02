@@ -133,34 +133,40 @@ private struct DetailsContent: View {
     private func header(w: CGFloat) -> some View {
         let h = (w * 1.05).rounded()
         return ZStack(alignment: .bottom) {
+            // Picture and shading are one layer that ends in solid black, the page colour: one continuous backdrop
+            // with no seam. It scrolls with the page (no parallax: the picture used to slide out under its own
+            // shading as a dark blurred strip below the logo) and stretches from its bottom edge when pulled.
             ZStack {
-                Theme.placeholder
-                // The tall header crops a wide picture to about half its width, so it needs more pixels than
-                // the w1280 size: full-size file decoded to the exact screen pixels (small copy first).
-                RemoteImage(path: item.backdropPath ?? model.item.backdropPath, kind: .backdrop, width: w, height: h,
-                            quality: .original(decodeScale: 1))
-                    .frame(width: w, height: h)
-                if loading { Color.clear.shimmer() }
-                if let key = trailerKey {
-                    TrailerLayer(key: key, engine: engine)
+                ZStack {
+                    Theme.placeholder
+                    // The tall header crops a wide picture to about half its width, so it needs more pixels than
+                    // the w1280 size: full-size file decoded to the exact screen pixels (small copy first).
+                    RemoteImage(path: item.backdropPath ?? model.item.backdropPath, kind: .backdrop, width: w, height: h,
+                                quality: .original(decodeScale: 1))
                         .frame(width: w, height: h)
-                        .id(key)
+                    if loading { Color.clear.shimmer() }
+                    if let key = trailerKey {
+                        TrailerLayer(key: key, engine: engine)
+                            .frame(width: w, height: h)
+                            .id(key)
+                    }
                 }
+                .frame(width: w, height: h)
+                .clipped()
+                LinearGradient(stops: [.init(color: .black.opacity(0.55), location: 0),
+                                       .init(color: .clear, location: 0.26),
+                                       .init(color: .clear, location: 0.42),
+                                       .init(color: .black.opacity(0.55), location: 0.66),
+                                       .init(color: .black.opacity(0.9), location: 0.86),
+                                       .init(color: .black, location: 1)],
+                               startPoint: .top, endPoint: .bottom)
+                    .allowsHitTesting(false)
             }
             .frame(width: w, height: h)
-            .clipped()
             .visualEffect { content, proxy in
                 let y = proxy.frame(in: .scrollView).minY
-                return content
-                    .offset(y: y < 0 ? -y * 0.4 : 0)
-                    .scaleEffect(y > 0 ? 1 + y / max(1, proxy.size.height) : 1, anchor: .bottom)
+                return content.scaleEffect(y > 0 ? 1 + y / max(1, proxy.size.height) : 1, anchor: .bottom)
             }
-            LinearGradient(stops: [.init(color: .black.opacity(0.55), location: 0),
-                                   .init(color: .clear, location: 0.28),
-                                   .init(color: .clear, location: 0.5),
-                                   .init(color: .black, location: 1)],
-                           startPoint: .top, endPoint: .bottom)
-                .allowsHitTesting(false)
             if engine.visible {
                 MuteButton(muted: engine.muted) { engine.muted.toggle() }
                     .accessibilityIdentifier("details.mute")
@@ -194,10 +200,9 @@ private struct DetailsContent: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityLabel(item.title)
-                Text(item.title).font(Typo.rowTitle()).foregroundStyle(Theme.text2)
+                // The logo is the title: no second copy of the name under it.
             } else if loading {
                 SkeletonBox(width: 200, height: 56, radius: 12)
-                Text(item.title).font(Typo.rowTitle()).foregroundStyle(Theme.text2)
             } else {
                 Text(item.title)
                     .font(.system(size: 30, weight: .heavy))
@@ -217,7 +222,7 @@ private struct DetailsContent: View {
         VStack(alignment: .leading, spacing: 12) {
             // Chips wrap to a second line instead of running off the edge (a cut-off chip looked broken).
             HStack(alignment: .center, spacing: 12) {
-                if item.ratingText != nil { RatingRing(rating: item.rating) }
+                if item.ratingText != nil { RatingRing(rating: item.shownRating) }
                 FlowLayout(spacing: 8) {
                     ForEach(Array(chips.enumerated()), id: \.offset) { i, c in
                         InfoChip(text: c.text, icon: c.icon, strong: c.strong, index: i)
@@ -452,7 +457,7 @@ private struct DetailsContent: View {
         if let gallery = model.details?.gallery, !gallery.isEmpty {
             let logos = model.details?.logos ?? []
             VStack(alignment: .leading, spacing: Theme.headerGap) {
-                SectionHeader(title: L("الصور"))
+                SectionHeader(title: L("لقطات"))
                 ScrollView(.horizontal) {
                     LazyHStack(spacing: 8) {
                         ForEach(Array(gallery.enumerated()), id: \.element.id) { i, img in
@@ -517,12 +522,19 @@ private struct DetailsContent: View {
                                         }
                                         .clipShape(Circle())
                                         .overlay(Circle().strokeBorder(Color.white.opacity(0.18), lineWidth: 1))
-                                    Text(c.name).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1)
+                                    // Full names on up to two lines (no dots); the role under it the same way.
+                                    Text(c.name).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.text)
+                                        .multilineTextAlignment(.center)
+                                        .lineLimit(2)
+                                        .fixedSize(horizontal: false, vertical: true)
                                     if !c.role.isEmpty {
-                                        Text(c.role).font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.text3).lineLimit(1)
+                                        Text(c.role).font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.text3)
+                                            .multilineTextAlignment(.center)
+                                            .lineLimit(2)
+                                            .fixedSize(horizontal: false, vertical: true)
                                     }
                                 }
-                                .frame(width: 88)
+                                .frame(width: 92, alignment: .top)
                             }
                             .buttonStyle(FlatPressStyle())
                             .accessibilityIdentifier("cast.\(i)")

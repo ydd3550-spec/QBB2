@@ -34,10 +34,71 @@ public struct MediaItem: Codable, Hashable, Sendable, Identifiable {
         return String(date.prefix(4))
     }
 
+    /// The score shown everywhere for this title: one value per title for the whole session (the title page's own
+    /// figure once it has been read, otherwise the first one seen), so a list never says 6.8 where another says 6.9.
+    public var shownRating: Double { RatingBook.shared.rating(for: self) }
+
     /// Rating with one decimal, nil when there are too few votes to mean anything.
     public var ratingText: String? {
-        guard rating > 0, voteCount >= 5 else { return nil }
-        return String(format: "%.1f", rating)
+        guard voteCount >= 5 else { return nil }
+        return RatingFormat.text(shownRating)
+    }
+
+    /// The same title under another name (English title filled in for a list).
+    public func renamed(_ newTitle: String) -> MediaItem {
+        MediaItem(tmdbID: tmdbID, kind: kind, title: newTitle, originalTitle: originalTitle, overview: overview,
+                  posterPath: posterPath, backdropPath: backdropPath, date: date, rating: rating, voteCount: voteCount,
+                  genreIDs: genreIDs, originalLanguage: originalLanguage)
+    }
+}
+
+/// The one rating formatter: one decimal, Western digits, nil for no score.
+public enum RatingFormat {
+    public static func text(_ rating: Double) -> String? {
+        guard rating > 0 else { return nil }
+        // Rounded once, half away from zero, so 6.85 is 6.9 on every screen.
+        let r = (rating * 10).rounded(.toNearestOrAwayFromZero) / 10
+        return String(format: "%.1f", locale: Locale(identifier: "en_US_POSIX"), r)
+    }
+}
+
+/// One rating per title for the session.
+public final class RatingBook: @unchecked Sendable {
+    public static let shared = RatingBook()
+    private let lock = NSLock()
+    private var values: [String: (rating: Double, fromDetails: Bool)] = [:]
+
+    public init() {}
+
+    public func record(_ item: MediaItem, fromDetails: Bool) {
+        guard item.rating > 0 else { return }
+        lock.lock(); defer { lock.unlock() }
+        if let old = values[item.id], old.fromDetails || !fromDetails, !(fromDetails && old.fromDetails) { return }
+        values[item.id] = (item.rating, fromDetails)
+    }
+
+    public func rating(for item: MediaItem) -> Double {
+        lock.lock()
+        let known = values[item.id]
+        lock.unlock()
+        if let known { return known.rating }
+        record(item, fromDetails: false)
+        return item.rating
+    }
+
+    public func reset() {
+        lock.lock(); defer { lock.unlock() }
+        values = [:]
+    }
+}
+
+/// Genre names as the app says them.
+public enum GenreName {
+    public static func display(_ name: String) -> String {
+        switch name.trimmingCharacters(in: .whitespaces) {
+        case "كوميديا": return "كوميدي"
+        default: return name
+        }
     }
 }
 

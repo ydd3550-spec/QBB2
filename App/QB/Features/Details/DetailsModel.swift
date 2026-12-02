@@ -161,6 +161,16 @@ enum Format {
         return f.string(from: d)
     }
 
+    /// "4 أبريل 1965" / "4 April 1965": day, month name, year, Western digits.
+    static func longDate(_ s: String?) -> String? {
+        guard let d = date(s) else { return nil }
+        let f = DateFormatter()
+        f.calendar = Calendar(identifier: .gregorian)
+        f.locale = Locale(identifier: L10n.language == .arabic ? "ar_SA@numbers=latn" : "en_US")
+        f.dateFormat = "d MMMM y"
+        return f.string(from: d)
+    }
+
     /// Simple series status.
     static func status(_ s: String?) -> String? {
         switch s ?? "" {

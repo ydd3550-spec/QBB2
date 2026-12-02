@@ -239,7 +239,7 @@ struct TrailerScreen: View {
                 if engine.phase == .failed {
                     VStack(spacing: 12) {
                         Image(systemName: "play.slash.fill").font(.system(size: 26, weight: .bold)).foregroundStyle(Theme.text2)
-                        Text(L("ما قدرنا نشغّل الإعلان")).font(Typo.secondary()).foregroundStyle(Theme.text2)
+                        Text(L("لا يوجد إعلان")).font(Typo.secondary()).foregroundStyle(Theme.text2)
                     }
                 }
                 Color.clear

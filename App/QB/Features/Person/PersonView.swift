@@ -82,11 +82,12 @@ struct PersonView: View {
                 if let d = person?.department {
                     InfoChip(text: d == "Acting" ? L("تمثيل") : (d == "Directing" ? L("إخراج") : d), strong: true)
                 }
-                if let b = person?.birthday {
-                    Text(b).font(Typo.mono(13)).foregroundStyle(Theme.text2).environment(\.layoutDirection, .leftToRight)
+                if let b = Format.longDate(person?.birthday) {
+                    Text(b).font(Typo.secondary()).foregroundStyle(Theme.text2)
                 }
                 if let place = person?.placeOfBirth {
-                    Text(place).font(Typo.secondary()).foregroundStyle(Theme.text2).lineLimit(2)
+                    Text(L10n.language == .arabic ? PlaceName.arabic(place) : place)
+                        .font(Typo.secondary()).foregroundStyle(Theme.text2).lineLimit(2)
                 }
             }
             Spacer(minLength: 0)
@@ -128,7 +129,7 @@ struct PersonView: View {
     private func photos(_ p: PersonDetails) -> some View {
         if p.photos.count > 1 {
             VStack(alignment: .leading, spacing: Theme.headerGap) {
-                SectionHeader(title: L("الصور"))
+                SectionHeader(title: L("ألبوم"))
                 ScrollView(.horizontal) {
                     LazyHStack(spacing: 8) {
                         ForEach(Array(p.photos.enumerated()), id: \.element.id) { i, img in

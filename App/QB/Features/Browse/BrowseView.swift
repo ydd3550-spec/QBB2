@@ -122,7 +122,7 @@ private struct BrowseGrid: View {
     private var title: String {
         switch source {
         case .genre(_, let name, _): name
-        case .platform(let p): p.name
+        case .platform(let p): PlatformList.shortName(p.name)
         case .list(let t, _, _, _): t
         }
     }
@@ -146,7 +146,7 @@ private struct BrowseGrid: View {
                         VStack(alignment: .leading, spacing: Theme.headerGap) {
                             SectionHeader(title: L("أفضل 10"))
                             ScrollView(.horizontal) {
-                                LazyHStack(alignment: .top, spacing: 4) {
+                                LazyHStack(alignment: .top, spacing: 10) {
                                     ForEach(Array(top.enumerated()), id: \.element.id) { i, item in
                                         CardLink(item: item, source: "browse-top|\(item.id)", identifier: "browse.top.\(i)") {
                                             Top10Card(item: item, rank: i + 1, posterWidth: RowMetrics.top10)
@@ -158,7 +158,7 @@ private struct BrowseGrid: View {
                             }
                             .scrollIndicators(.hidden)
                             .scrollTargetBehavior(.viewAligned)
-                            .frame(height: RowMetrics.top10 * 1.5 + 8)
+                            .frame(height: RowMetrics.top10 * 1.5)
                         }
                         .transition(.opacity)
                     }
@@ -199,10 +199,7 @@ private struct BrowseGrid: View {
     private var headerTitle: some View {
         HStack(spacing: 12) {
             if case .platform(let p) = source {
-                RemoteImage(path: p.logoPath, kind: .logo, width: 40, height: 40, aspect: 1)
-                    .frame(width: 40, height: 40)
-                    .saturation(0)
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                PlatformLogo(path: p.logoPath, size: 40, radius: 12)
             }
             Text(title).font(Typo.largeTitle()).foregroundStyle(Theme.text).lineLimit(2)
         }

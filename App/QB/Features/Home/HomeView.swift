@@ -1,7 +1,7 @@
 import SwiftUI
 import QBKit
 
-/// Home: header with pills, full-bleed hero, greeting + moods + اقتراحات لك (Picks for you), then rows in his order.
+/// Home: header with pills, full-bleed hero, اقتراحات لك (Picks for you) + moods, then rows in his order.
 /// The header hides while scrolling down and returns at the top. Pull down to refresh: the Q draws itself.
 struct HomeView: View {
     @EnvironmentObject private var app: AppState
@@ -12,8 +12,6 @@ struct HomeView: View {
     @State private var refreshing = false
     /// Finished pull-to-refresh rounds (read by UI tests as the Home value; nothing on screen).
     @State private var refreshCount = 0
-    @State private var showSettings = false
-    @State private var showGenres = false
     @Namespace private var pillNS
 
     private var feed: HomeFeed { HomeFeed(rawValue: feedRaw) ?? .all }
@@ -37,8 +35,6 @@ struct HomeView: View {
         }
         .animation(Motion.fade, value: refreshing)
         .toolbar(.hidden, for: .navigationBar)
-        .sheet(isPresented: $showSettings) { SettingsView() }
-        .sheet(isPresented: $showGenres) { GenrePanel() }
         .onChange(of: refreshing) { was, now in if was && !now { refreshCount += 1 } }
         .screenID("home")
         .accessibilityValue(refreshCount == 0 ? "" : "refreshed \(refreshCount)")
@@ -54,7 +50,7 @@ struct HomeView: View {
                     .foregroundStyle(Theme.text)
                     .contentTransition(.opacity)
                 Spacer()
-                Button { showSettings = true } label: {
+                Button { app.showSettings = true } label: {
                     Image(systemName: "person.fill")
                         .font(.system(size: 15, weight: .bold))
                         .foregroundStyle(.black)
@@ -85,7 +81,9 @@ struct HomeView: View {
             HStack(spacing: 8) {
                 Button {
                     Haptics.tick()
-                    showGenres = true
+                    // Genres open as a card: a genre opened from it is pushed inside the card, so going back
+                    // returns to the genre grid where it was, not to Home.
+                    CardStack.shared.present(.genres)
                 } label: {
                     CategoryPill(title: L("التصنيفات"), menu: true)
                 }
@@ -123,55 +121,60 @@ struct HomeView: View {
     }
 }
 
-/// "التصنيفات": every genre once (movie and series genres merged), as artwork tiles.
-private struct GenrePanel: View {
+/// "التصنيفات": every genre once (movie and series genres merged, two-in-one series genres joined to their movie
+/// genre), as artwork tiles. Shown in a card under a solid black header; a genre opens inside the same card.
+struct GenrePanel: View {
     @EnvironmentObject private var app: AppState
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.closeCard) private var closeCard
     @State private var genres: [MergedGenre] = []
+
     var body: some View {
-        NavigationStack {
-            ScrollView(.vertical) {
-                let cols = [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)]
-                LazyVGrid(columns: cols, spacing: 8) {
-                    if genres.isEmpty {
-                        ForEach(0..<10, id: \.self) { _ in SkeletonBox(height: 96, radius: 16) }
-                    }
-                    ForEach(Array(genres.enumerated()), id: \.element.id) { i, g in
-                        Button {
-                            let r: Route? = g.movieID.map { .genre(id: $0, name: g.name, kind: .movie) }
-                                ?? g.tvID.map { .genre(id: $0, name: g.name, kind: .tv) }
-                            guard let r else { return }
-                            dismiss()
-                            app.open(r, in: .home)
-                        } label: {
-                            GeometryReader { geo in
-                                GenreTile(name: g.name, index: i, genreID: g.movieID ?? g.tvID,
-                                          kind: g.movieID != nil ? .movie : .tv, width: geo.size.width, height: 96)
-                            }
-                            .frame(height: 96)
-                        }
-                        .buttonStyle(ColorOnPressStyle())
-                        .accessibilityIdentifier("genre.panel.\(i)")
-                        .riseIn(i)
-                    }
-                }
-                .padding(Theme.pad)
-            }
-            .scrollIndicators(.hidden)
-            .background(Theme.bg)
-            .navigationTitle(L("التصنيفات"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    CircleButton(icon: "xmark", size: 32) { dismiss() }
+        VStack(spacing: 0) {
+            ZStack {
+                Text(L("التصنيفات"))
+                    .font(.system(size: 17, weight: .bold))
+                    .foregroundStyle(Theme.text)
+                    .accessibilityAddTraits(.isHeader)
+                HStack {
+                    Spacer(minLength: 0)
+                    CircleButton(icon: "xmark", size: 32) { closeCard() }
                         .accessibilityIdentifier("genres.close")
                         .accessibilityLabel(L("إغلاق"))
                 }
             }
+            .padding(.horizontal, 8)
+            .padding(.top, 14)
+            .padding(.bottom, 6)
+            .background(Theme.bg)
+            .overlay(alignment: .bottom) { Rectangle().fill(Theme.hairline).frame(height: 0.5) }
+            .zIndex(1)
+            GeometryReader { geo in
+                let tileW = floor((geo.size.width - Theme.pad * 2 - 8) / 2)
+                ScrollView(.vertical) {
+                    let cols = [GridItem(.fixed(tileW), spacing: 8), GridItem(.fixed(tileW), spacing: 8)]
+                    LazyVGrid(columns: cols, spacing: 8) {
+                        if genres.isEmpty {
+                            ForEach(0..<10, id: \.self) { _ in SkeletonBox(width: tileW, height: 96, radius: 16) }
+                        }
+                        ForEach(Array(genres.enumerated()), id: \.element.id) { i, g in
+                            if let r = route(g) {
+                                NavigationLink(value: r) {
+                                    GenreTile(name: g.name, index: i, genreID: g.movieID ?? g.tvID,
+                                              kind: g.movieID != nil ? .movie : .tv, width: tileW, height: 96)
+                                }
+                                .buttonStyle(ColorOnPressStyle())
+                                .accessibilityIdentifier("genre.panel.\(i)")
+                            }
+                        }
+                    }
+                    .padding(.horizontal, Theme.pad)
+                    .padding(.top, 12)
+                    TabBarSpacer()
+                }
+                .scrollIndicators(.hidden)
+            }
         }
-        .presentationDetents([.large])
-        .presentationCornerRadius(Theme.Radius.sheet)
-        .presentationBackground(Theme.bg)
+        .background(Theme.bg)
         .screenID("genres.panel")
         .task {
             let cm = app.tmdb.cachedGenres(.movie) ?? [], ct = app.tmdb.cachedGenres(.tv) ?? []
@@ -179,8 +182,15 @@ private struct GenrePanel: View {
             async let m = app.tmdb.genres(.movie)
             async let t = app.tmdb.genres(.tv)
             let (mg, tg) = await (m, t)
-            if !mg.isEmpty || !tg.isEmpty { genres = GenreMerge.merge(movie: mg, tv: tg) }
+            if !mg.isEmpty || !tg.isEmpty {
+                let merged = GenreMerge.merge(movie: mg, tv: tg)
+                if merged != genres { genres = merged }
+            }
         }
+    }
+
+    private func route(_ g: MergedGenre) -> Route? {
+        g.movieID.map { .genre(id: $0, name: g.name, kind: .movie) } ?? g.tvID.map { .genre(id: $0, name: g.name, kind: .tv) }
     }
 }
 
@@ -255,13 +265,14 @@ private struct FeedPage: View {
         ScrollView(.vertical) {
             LazyVStack(alignment: .leading, spacing: Theme.rowGap) {
                 HeroCarousel(model: model, active: active && app.tab == .home, onScreen: atTop, scrolling: scrolling)
-                greeting
+                picksRow
+                    .padding(.top, -16)
                 if let mood, feed.allowsMoods {
                     HomeRow(spec: HomeFeed.moodRow(mood, kind: feed.moodKind), model: model, width: width)
                         .id("mood-\(mood.rawValue)")
                         .transition(.rise)
                 }
-                ForEach(model.specs) { spec in
+                ForEach(model.visibleSpecs) { spec in
                     HomeRow(spec: spec, model: model, width: width)
                 }
                 TabBarSpacer()
@@ -312,43 +323,15 @@ private struct FeedPage: View {
         refreshing = false
     }
 
-    // MARK: greeting, moods, surprise
+    // MARK: اقتراحات لك + moods (no greeting: one row under the hero)
 
-    private var greeting: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .center, spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(Self.greetingText())
-                        .font(.system(size: 22, weight: .heavy))
-                        .foregroundStyle(.white)
-                    Text(L("وش مزاجك اليوم؟"))
-                        .font(Typo.secondary())
-                        .foregroundStyle(Theme.text2)
-                }
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("greeting")
-                Spacer(minLength: 8)
-                Button {
-                    let pool = model.surprisePool(mood: mood)
-                    guard pool.count >= 2 else { Haptics.error(); return }
-                    app.surprise = SurpriseRequest(pool: pool)
-                } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "dice.fill").font(.system(size: 14, weight: .bold))
-                        Text(L("اقتراحات لك")).font(.system(size: 14, weight: .bold))
-                    }
-                    .foregroundStyle(.black)
-                    .padding(.horizontal, 16)
-                    .frame(height: 40)
-                    .background(Color.white, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                }
-                .buttonStyle(PressStyle())
-                .accessibilityIdentifier("surprise.button")
-            }
-            .padding(.horizontal, Theme.pad)
+    /// اقتراحات لك first, then the mood chips, in one row that slides sideways on the pages that have moods.
+    private var picksRow: some View {
+        Group {
             if feed.allowsMoods {
                 ScrollView(.horizontal) {
                     HStack(spacing: 8) {
+                        picksButton
                         ForEach(Mood.allCases) { m in
                             MoodChip(mood: m, selected: mood == m) {
                                 Haptics.tick()
@@ -359,17 +342,34 @@ private struct FeedPage: View {
                     .padding(.horizontal, Theme.pad)
                 }
                 .scrollIndicators(.hidden)
+            } else {
+                HStack {
+                    picksButton
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, Theme.pad)
             }
         }
+        .frame(height: 40)
     }
 
-    static func greetingText() -> String {
-        switch DayPeriod.at(hour: Calendar.current.component(.hour, from: Date())) {
-        case .morning: L("صباح الخير")
-        case .afternoon: L("طاب يومك")
-        case .evening: L("مساء الخير")
-        case .night: L("سهرة سعيدة")
+    private var picksButton: some View {
+        Button {
+            let pool = model.surprisePool(mood: mood)
+            guard pool.count >= 2 else { Haptics.error(); return }
+            app.surprise = SurpriseRequest(pool: pool)
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "dice.fill").font(.system(size: 14, weight: .bold))
+                Text(L("اقتراحات لك")).font(.system(size: 14, weight: .bold))
+            }
+            .foregroundStyle(.black)
+            .padding(.horizontal, 16)
+            .frame(height: 40)
+            .background(Color.white, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
+        .buttonStyle(PressStyle())
+        .accessibilityIdentifier("surprise.button")
     }
 }
 

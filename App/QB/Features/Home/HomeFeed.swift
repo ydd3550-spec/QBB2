@@ -24,8 +24,6 @@ enum RowStyle {
     case featured
     /// Bold typographic genre tiles.
     case genreTiles
-    /// Cover-flow poster slider: side cards turn and shrink in 3D.
-    case coverflow
 }
 
 /// One Home row: a TMDB list and its look.
@@ -90,28 +88,28 @@ enum HomeFeed: String, CaseIterable, Identifiable {
                 RowSpec(id: "popular-tv", title: L("مسلسلات يتابعها الكل"), path: "tv/popular", query: [:], kind: .tv, style: .logoWide, hidesSeen: true),
                 RowSpec(id: "platforms", title: L("المنصات"), path: "", query: [:], kind: nil, style: .platforms),
                 RowSpec(id: "ar-tv", title: L("مسلسلات عربية"), path: "discover/tv", query: Q.arabicPopularTV, kind: .tv, style: .seriesWide),
-                RowSpec(id: "top-rated", title: L("الأعلى تقييمًا"), path: "movie/top_rated", query: [:], kind: .movie, style: .coverflow),
-                RowSpec(id: "upcoming", title: L("قريبًا"), path: "movie/upcoming", query: ["region": "SA"], kind: .movie, style: .upcoming)
+                RowSpec(id: "top-rated", title: L("الأعلى تقييمًا"), path: "movie/top_rated", query: [:], kind: .movie, style: .poster),
+                RowSpec(id: "upcoming", title: L("قريبًا"), path: "discover/movie", query: Q.upcoming, kind: .movie, style: .upcoming)
             ]
         case .movies:
             [
                 RowSpec(id: "m-top10", title: L("أفضل 10 أفلام اليوم"), path: "trending/movie/day", query: [:], kind: .movie, style: .top10),
                 RowSpec(id: "m-genres", title: L("تصنيفات الأفلام"), path: "", query: [:], kind: .movie, style: .genreTiles),
                 RowSpec(id: "m-now", title: L("في السينما الآن"), path: "movie/now_playing", query: ["region": "SA"], kind: .movie, style: .bigPoster),
-                RowSpec(id: "m-top", title: L("الأعلى تقييمًا"), path: "movie/top_rated", query: [:], kind: .movie, style: .coverflow),
+                RowSpec(id: "m-top", title: L("الأعلى تقييمًا"), path: "movie/top_rated", query: [:], kind: .movie, style: .poster),
                 RowSpec(id: "m-ar", title: L("أفلام عربية"), path: "discover/movie", query: Q.arabicMovies, kind: .movie, style: .wide),
                 RowSpec(id: "m-thriller", title: L("إثارة وتشويق"), path: "discover/movie", query: Q.genre(53), kind: .movie, style: .poster),
                 RowSpec(id: "m-scifi", title: L("خيال علمي"), path: "discover/movie", query: Q.genre(878), kind: .movie, style: .poster),
                 RowSpec(id: "m-animation", title: L("أفلام أنيميشن"), path: "discover/movie", query: Q.genre(16), kind: .movie, style: .wide),
                 RowSpec(id: "m-indian", title: L("أفلام هندية"), path: "discover/movie", query: Q.lang("hi"), kind: .movie, style: .poster),
-                RowSpec(id: "m-upcoming", title: L("قريبًا"), path: "movie/upcoming", query: ["region": "SA"], kind: .movie, style: .upcoming)
+                RowSpec(id: "m-upcoming", title: L("قريبًا"), path: "discover/movie", query: Q.upcoming, kind: .movie, style: .upcoming)
             ]
         case .series:
             [
                 RowSpec(id: "s-top10", title: L("أفضل 10 مسلسلات اليوم"), path: "trending/tv/day", query: [:], kind: .tv, style: .top10),
                 RowSpec(id: "s-genres", title: L("تصنيفات المسلسلات"), path: "", query: [:], kind: .tv, style: .genreTiles),
                 RowSpec(id: "s-air", title: L("تُعرض هذا الأسبوع"), path: "tv/on_the_air", query: [:], kind: .tv, style: .seriesWide),
-                RowSpec(id: "s-top", title: L("الأعلى تقييمًا"), path: "tv/top_rated", query: [:], kind: .tv, style: .coverflow),
+                RowSpec(id: "s-top", title: L("الأعلى تقييمًا"), path: "tv/top_rated", query: [:], kind: .tv, style: .poster),
                 RowSpec(id: "s-ar", title: L("مسلسلات عربية"), path: "discover/tv", query: Q.arabicPopularTV, kind: .tv, style: .bigPoster),
                 RowSpec(id: "s-tr", title: L("مسلسلات تركية"), path: "discover/tv", query: Q.lang("tr"), kind: .tv, style: .poster),
                 RowSpec(id: "s-kr", title: L("مسلسلات كورية"), path: "discover/tv", query: Q.lang("ko"), kind: .tv, style: .seriesWide),
@@ -128,14 +126,14 @@ enum HomeFeed: String, CaseIterable, Identifiable {
                 RowSpec(id: "a-eg", title: L("مصري"), path: "discover/tv", query: Q.country("EG"), kind: .tv, style: .poster),
                 RowSpec(id: "a-sy", title: L("شامي"), path: "discover/tv", query: Q.country("SY|LB|JO"), kind: .tv, style: .wide),
                 RowSpec(id: "a-rated", title: L("الأعلى تقييمًا عربيًا"), path: "discover/tv", query: Q.arabicTopRated, kind: .tv, style: .poster),
-                RowSpec(id: "a-comedy", title: L("كوميديا عربية"), path: "discover/tv", query: Q.arabicGenre(35), kind: .tv, style: .poster),
+                RowSpec(id: "a-comedy", title: L("كوميدي عربي"), path: "discover/tv", query: Q.arabicGenre(35), kind: .tv, style: .poster),
                 RowSpec(id: "a-movies-new", title: L("أحدث الأفلام العربية"), path: "discover/movie", query: Q.arabicNewMovies, kind: .movie, style: .wide)
             ]
         case .anime:
             [
                 RowSpec(id: "an-top10", title: L("أفضل 10 أنمي"), path: "discover/tv", query: Q.anime, kind: .tv, style: .top10),
                 RowSpec(id: "an-new", title: L("أنمي جديد"), path: "discover/tv", query: Q.animeNew, kind: .tv, style: .seriesWide),
-                RowSpec(id: "an-rated", title: L("الأعلى تقييمًا في الأنمي"), path: "discover/tv", query: Q.animeTopRated, kind: .tv, style: .coverflow),
+                RowSpec(id: "an-rated", title: L("الأعلى تقييمًا في الأنمي"), path: "discover/tv", query: Q.animeTopRated, kind: .tv, style: .poster),
                 RowSpec(id: "an-movies", title: L("أفلام أنمي"), path: "discover/movie", query: Q.animeMovies, kind: .movie, style: .bigPoster),
                 RowSpec(id: "an-action", title: L("أنمي أكشن ومغامرة"), path: "discover/tv", query: Q.animeGenre(10759), kind: .tv, style: .poster),
                 RowSpec(id: "an-fantasy", title: L("أنمي خيال"), path: "discover/tv", query: Q.animeGenre(10765), kind: .tv, style: .wide)
@@ -144,7 +142,7 @@ enum HomeFeed: String, CaseIterable, Identifiable {
             [
                 RowSpec(id: "ko-top10", title: L("أفضل 10 كوري"), path: "discover/tv", query: Q.lang("ko"), kind: .tv, style: .top10),
                 RowSpec(id: "ko-new", title: L("مسلسلات كورية جديدة"), path: "discover/tv", query: Q.newIn("ko"), kind: .tv, style: .seriesWide),
-                RowSpec(id: "ko-rated", title: L("الأعلى تقييمًا كوريًا"), path: "discover/tv", query: Q.topRatedIn("ko"), kind: .tv, style: .coverflow),
+                RowSpec(id: "ko-rated", title: L("الأعلى تقييمًا كوريًا"), path: "discover/tv", query: Q.topRatedIn("ko"), kind: .tv, style: .poster),
                 RowSpec(id: "ko-drama", title: L("دراما كورية"), path: "discover/tv", query: Q.langGenre("ko", 18), kind: .tv, style: .poster),
                 RowSpec(id: "ko-crime", title: L("جريمة وغموض كوري"), path: "discover/tv", query: Q.langGenre("ko", 80), kind: .tv, style: .wide),
                 RowSpec(id: "ko-movies", title: L("أفلام كورية"), path: "discover/movie", query: Q.lang("ko"), kind: .movie, style: .bigPoster)
@@ -154,7 +152,7 @@ enum HomeFeed: String, CaseIterable, Identifiable {
                 RowSpec(id: "k-top10", title: L("أفضل 10 للأطفال"), path: "discover/movie", query: Q.kidsMovies, kind: .movie, style: .top10),
                 RowSpec(id: "k-tv", title: L("مسلسلات أطفال"), path: "discover/tv", query: Q.genre(10762), kind: .tv, style: .seriesWide),
                 RowSpec(id: "k-animation", title: L("أفلام أنيميشن"), path: "discover/movie", query: Q.genre(16), kind: .movie, style: .bigPoster),
-                RowSpec(id: "k-family", title: L("أفلام عائلية"), path: "discover/movie", query: Q.genre(10751), kind: .movie, style: .coverflow),
+                RowSpec(id: "k-family", title: L("أفلام عائلية"), path: "discover/movie", query: Q.genre(10751), kind: .movie, style: .poster),
                 RowSpec(id: "k-ar", title: L("كرتون عربي"), path: "discover/tv", query: Q.arabicGenre(16), kind: .tv, style: .poster)
             ]
         }
@@ -192,7 +190,7 @@ enum Mood: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .laugh: L("ضحك")
+        case .laugh: L("كوميدي")
         case .horror: L("رعب")
         case .action: L("أكشن")
         case .family: L("عائلي")
@@ -270,6 +268,19 @@ enum Q {
     }
     static var arabicNewMovies: [String: String] {
         ["with_original_language": "ar", "sort_by": "primary_release_date.desc", "primary_release_date.lte": today, "vote_count.gte": "2"]
+    }
+    /// Coming soon: films opening after today anywhere (popular first). The Saudi-only upcoming list had a single
+    /// film some weeks, so the row showed one lonely poster.
+    static var upcoming: [String: String] {
+        ["primary_release_date.gte": tomorrow, "sort_by": "popularity.desc", "with_release_type": "2|3",
+         "include_adult": "false"]
+    }
+    static var tomorrow: String {
+        let f = DateFormatter()
+        f.calendar = Calendar(identifier: .gregorian)
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd"
+        return f.string(from: Date().addingTimeInterval(86_400))
     }
     /// Day-stable value so the cache key changes only once a day.
     static var today: String {

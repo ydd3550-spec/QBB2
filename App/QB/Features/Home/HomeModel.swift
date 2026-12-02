@@ -41,6 +41,9 @@ final class HomeModel: ObservableObject {
     private var version = 0
     private var displayVersion = -1
     private var display: [String: [MediaItem]] = [:]
+    /// Rows left with fewer than three cards after the once-per-screen pass: hidden instead of showing a lonely
+    /// poster and an empty strip.
+    private var thin: Set<String> = []
 
     init(feed: HomeFeed, tmdb: TMDBClient, saved: [MediaItem]) {
         self.feed = feed
@@ -85,13 +88,25 @@ final class HomeModel: ObservableObject {
         var d = ScreenDedupe()
         d.mark(hero)
         var next: [String: [MediaItem]] = [:]
+        var few: Set<String> = []
         for spec in ([moodSpec].compactMap { $0 } + specs) where spec.endpointBacked {
             guard case .some(.loaded(let items)) = rows[spec.id] else { continue }
             var list = items + (extra[spec.id] ?? [])
             if spec.hidesSeen { list = SeenFilter.apply(list, seen: seen, minimum: 8) }
-            next[spec.id] = d.take(list, limit: spec.style == .top10 ? 10 : 20)
+            let shown = d.take(list, limit: spec.style == .top10 ? 10 : 20)
+            next[spec.id] = shown
+            // A row only waits for page 2 when page 1 was short; once both are in, a thin row is hidden.
+            let done = extra[spec.id] != nil || spec.style == .top10 || items.count < 20
+            if shown.count < 3 && done { few.insert(spec.id) }
         }
         display = next
+        thin = few
+    }
+
+    /// The rows to draw, in order, without the ones too thin to show.
+    var visibleSpecs: [RowSpec] {
+        if displayVersion != version { rebuildDisplay() }
+        return specs.filter { !thin.contains($0.id) }
     }
 
     // MARK: hero
@@ -213,7 +228,7 @@ final class HomeModel: ObservableObject {
             let px = max(1280, Screen.pixels(RowMetrics.wide))
             let urls = first.compactMap { TMDBImage.url($0.backdropPath, .backdrop, pixelWidth: px) }
             ImagePipeline.shared.prefetch(urls, pixel: Screen.pixels(RowMetrics.wide))
-        case .poster, .top10, .bigPoster, .upcoming, .coverflow:
+        case .poster, .top10, .bigPoster, .upcoming:
             let w = (spec.style == .bigPoster || spec.style == .upcoming) ? RowMetrics.bigPoster : RowMetrics.poster
             let urls = first.compactMap { TMDBImage.url($0.posterPath, .poster, pixelWidth: Screen.pixels(w)) }
             ImagePipeline.shared.prefetch(urls, pixel: Screen.pixels(w * 1.5))
@@ -242,10 +257,11 @@ final class HomeModel: ObservableObject {
         return picked.count >= 6 ? picked : all
     }
 
-    /// Full refresh (pull to refresh).
+    /// Full refresh (pull to refresh). The hero shows a new pick: the next slide (it never moves on by itself).
     func refresh() async {
         started.removeAll()
         await loadHero(force: true)
+        if hero.count > 1 { withAnimation(Motion.hero) { heroIndex = (heroIndex + 1) % hero.count } }
         for spec in specs.prefix(4) { await load(spec, force: true) }
     }
 }

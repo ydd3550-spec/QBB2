@@ -147,18 +147,58 @@ public final class TMDBClient: @unchecked Sendable {
     // MARK: lists
 
     public func cachedItems(_ e: Endpoint, kind: MediaKind?) -> [MediaItem]? {
-        guard let entry = cachedData(e) else { return nil }
-        return try? Self.items(from: entry.data, kind: kind)
+        guard let entry = cachedData(e), let items = try? Self.items(from: entry.data, kind: kind) else { return nil }
+        guard Self.needsEnglish(items, endpoint: e), let en = cachedData(Self.englishEndpoint(e)),
+              let english = try? Self.items(from: en.data, kind: kind) else { return items }
+        return Self.withEnglishTitles(items, english: english)
     }
 
     public func items(_ e: Endpoint, kind: MediaKind?, maxAge: TimeInterval) async throws -> [MediaItem] {
-        try Self.items(from: try await data(e, maxAge: maxAge), kind: kind)
+        await englishFilled(try Self.items(from: try await data(e, maxAge: maxAge), kind: kind), endpoint: e, kind: kind, maxAge: maxAge)
+    }
+
+    // MARK: titles: Arabic, else English (never French, Korean and so on)
+
+    /// A title shown in neither Arabic nor English: TMDB has no Arabic title and fell back to the original one.
+    public static func wantsEnglish(_ item: MediaItem) -> Bool {
+        guard !SmartSearch.hasArabic(item.title) else { return false }
+        let lang = item.originalLanguage ?? ""
+        return lang != "en" && lang != "ar"
+    }
+
+    static func needsEnglish(_ items: [MediaItem], endpoint e: Endpoint) -> Bool {
+        e.query["language"] == nil && items.contains(where: wantsEnglish)
+    }
+
+    static func englishEndpoint(_ e: Endpoint) -> Endpoint {
+        var q = e.query
+        q["language"] = "en-US"
+        return Endpoint(e.path, q)
+    }
+
+    /// Titles TMDB only has in the original language get their English title from the same list in English.
+    public static func withEnglishTitles(_ items: [MediaItem], english: [MediaItem]) -> [MediaItem] {
+        var titles: [String: String] = [:]
+        for i in english where !i.title.isEmpty { titles[i.id] = i.title }
+        return items.map { i in
+            guard wantsEnglish(i), let t = titles[i.id], t != i.title else { return i }
+            return i.renamed(t)
+        }
+    }
+
+    /// One extra request (cached like any other) only when a list has such titles; a failure keeps the list as is.
+    func englishFilled(_ items: [MediaItem], endpoint e: Endpoint, kind: MediaKind?, maxAge: TimeInterval) async -> [MediaItem] {
+        guard Self.needsEnglish(items, endpoint: e) else { return items }
+        guard let d = try? await data(Self.englishEndpoint(e), maxAge: maxAge),
+              let english = try? Self.items(from: d, kind: kind) else { return items }
+        return Self.withEnglishTitles(items, english: english)
     }
 
     /// Items plus the page count, for paged grids.
     public func page(_ e: Endpoint, kind: MediaKind?, maxAge: TimeInterval) async throws -> (items: [MediaItem], totalPages: Int) {
         let d = try await data(e, maxAge: maxAge)
-        return (try Self.items(from: d, kind: kind), Self.totalPages(from: d))
+        let items = await englishFilled(try Self.items(from: d, kind: kind), endpoint: e, kind: kind, maxAge: maxAge)
+        return (items, Self.totalPages(from: d))
     }
 
     // MARK: details
@@ -202,6 +242,7 @@ public final class TMDBClient: @unchecked Sendable {
                              date: (kind == .movie ? r.release_date : r.first_air_date).nonEmpty,
                              rating: r.vote_average ?? 0, voteCount: r.vote_count ?? 0,
                              genreIDs: (r.genres ?? []).compactMap(\.id), originalLanguage: r.original_language)
+        RatingBook.shared.record(item, fromDetails: true)
         let cast: [CastMember] = (r.credits?.cast ?? []).prefix(20).compactMap { p in
             guard let pid = p.id, let name = p.name.nonEmpty else { return nil }
             return CastMember(id: pid, name: name, role: p.character ?? "", profilePath: p.profile_path.nonEmpty)
@@ -221,7 +262,7 @@ public final class TMDBClient: @unchecked Sendable {
         }.sorted { a, b in (a.number == 0 ? Int.max : a.number) < (b.number == 0 ? Int.max : b.number) }
         return MediaDetails(item: item, overview: story.text, overviewLanguage: story.language,
                             tagline: (r.tagline ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
-                            genres: (r.genres ?? []).compactMap { $0.name.nonEmpty },
+                            genres: (r.genres ?? []).compactMap { $0.name.nonEmpty }.map(GenreName.display),
                             runtime: r.runtime ?? r.episode_run_time?.first,
                             seasonCount: r.number_of_seasons, episodeCount: r.number_of_episodes,
                             seasons: seasons, cast: cast, directors: Array(directors.prefix(3)),
@@ -386,7 +427,7 @@ public final class TMDBClient: @unchecked Sendable {
     public static func genres(from data: Data) -> [Genre] {
         ((try? JSONDecoder().decode(RawGenreList.self, from: data))?.genres ?? []).compactMap { g in
             guard let id = g.id, let n = g.name.nonEmpty else { return nil }
-            return Genre(id: id, name: n)
+            return Genre(id: id, name: GenreName.display(n))
         }
     }
 
@@ -409,10 +450,8 @@ public final class TMDBClient: @unchecked Sendable {
             guard let id = p.provider_id, let n = p.provider_name.nonEmpty, p.logo_path.nonEmpty != nil else { return nil }
             return Platform(id: id, name: n, logoPath: p.logo_path, priority: p.display_priorities?[region] ?? p.display_priority ?? 999)
         }
-        var seen = Set<String>()
-        return Array(list.sorted { $0.priority < $1.priority }
-            .filter { seen.insert($0.name.lowercased()).inserted }
-            .prefix(limit))
+        // Cleaned and de-duplicated before the limit, so a dropped duplicate never costs a real platform its place.
+        return Array(PlatformList.unique(list.sorted { $0.priority < $1.priority }).prefix(limit))
     }
 
     public func cachedPlatforms() -> [Platform]? {

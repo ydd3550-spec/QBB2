@@ -57,11 +57,21 @@ private struct CardIsTopKey: EnvironmentKey {
     static let defaultValue = true
 }
 
+private struct CloseCardKey: EnvironmentKey {
+    static let defaultValue: () -> Void = {}
+}
+
 extension EnvironmentValues {
     /// False while another card covers this one (trailers pause, nothing autoplays underneath).
     var cardIsTop: Bool {
         get { self[CardIsTopKey.self] }
         set { self[CardIsTopKey.self] = newValue }
+    }
+
+    /// Closes the card this view is in (its own close button), with the same slide down as a swipe.
+    var closeCard: () -> Void {
+        get { self[CloseCardKey.self] }
+        set { self[CloseCardKey.self] = newValue }
     }
 }
 
@@ -72,15 +82,8 @@ struct CardLayer: View {
     var body: some View {
         GeometryReader { geo in
             let inset = geo.safeAreaInsets
-            let fullW = geo.size.width + inset.leading + inset.trailing
             let fullH = geo.size.height + inset.top + inset.bottom
             ZStack(alignment: .top) {
-                if !stack.cards.isEmpty && !Motion.reduceMotion {
-                    // The screen behind recedes (scaled in RootView); these caps round its corners.
-                    BackdropCaps(anchor: CGPoint(x: inset.leading + geo.size.width / 2, y: inset.top + geo.size.height / 2),
-                                 size: CGSize(width: fullW, height: fullH), scale: RootView.recede)
-                        .transition(.opacity)
-                }
                 ForEach(Array(stack.cards.enumerated()), id: \.element.id) { i, card in
                     CardSheet(card: card, depth: stack.cards.count - 1 - i, topGap: inset.top + 10, fullHeight: fullH) {
                         stack.remove(card.id)
@@ -93,28 +96,6 @@ struct CardLayer: View {
         }
         .allowsHitTesting(!stack.cards.isEmpty)
         .animation(Motion.fade, value: stack.cards.isEmpty)
-    }
-}
-
-/// Black corners around the receded screen so its edges stay rounded (drawn only while a card is open).
-private struct BackdropCaps: View {
-    let anchor: CGPoint
-    let size: CGSize
-    let scale: CGFloat
-
-    var body: some View {
-        let inner = CGRect(x: anchor.x - anchor.x * scale,
-                           y: anchor.y - anchor.y * scale,
-                           width: size.width * scale,
-                           height: size.height * scale)
-        Path { p in
-            p.addRect(CGRect(origin: .zero, size: size))
-            p.addRoundedRect(in: inner, cornerSize: CGSize(width: 34, height: 34), style: .continuous)
-        }
-        .fill(Color.black, style: FillStyle(eoFill: true))
-        .frame(width: size.width, height: size.height)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
     }
 }
 
@@ -146,6 +127,7 @@ struct CardSheet: View {
 
             CardPage(route: card.route, isTop: depth == 0)
                 .equatable()
+                .environment(\.closeCard, closeAction)
                 .frame(maxWidth: .infinity)
                 .frame(height: height, alignment: .top)
                 .background(Theme.bg)
@@ -192,6 +174,11 @@ struct CardSheet: View {
         }
     }
 
+    /// Close requests from inside the page (its own close button).
+    private var closeAction: () -> Void {
+        { close() }
+    }
+
     private func close() {
         guard !closing, depth == 0 else { return }
         closing = true
@@ -220,6 +207,7 @@ private struct CardPage: View, Equatable {
                 .navigationDestination(for: Route.self) { r in RouteView(route: r) }
         }
         .environment(\.cardIsTop, isTop)
+        .environment(\.inCard, true)
     }
 }
 

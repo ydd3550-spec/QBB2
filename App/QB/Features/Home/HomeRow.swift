@@ -59,11 +59,9 @@ struct HomeRow: View {
     private func content(_ items: [MediaItem]) -> some View {
         if spec.style == .featured {
             featured(items)
-        } else if spec.style == .coverflow {
-            coverflow(items)
         } else {
             ScrollView(.horizontal) {
-                LazyHStack(alignment: .top, spacing: spec.style == .top10 ? 4 : 12) {
+                LazyHStack(alignment: .top, spacing: spec.style == .top10 ? 10 : 12) {
                     ForEach(Array(items.prefix(spec.style == .top10 ? 10 : 20).enumerated()), id: \.element.id) { i, item in
                         CardLink(item: item, source: source(item), identifier: "card.\(spec.id).\(i)") {
                             card(item, rank: i + 1)
@@ -119,42 +117,16 @@ struct HomeRow: View {
         }
     }
 
-    /// Cover flow: the centre poster faces you, side posters turn away and shrink (scroll transition).
-    private func coverflow(_ items: [MediaItem]) -> some View {
-        let card: CGFloat = 168
-        return ScrollView(.horizontal) {
-            LazyHStack(spacing: 0) {
-                ForEach(Array(items.prefix(20).enumerated()), id: \.element.id) { i, item in
-                    CardLink(item: item, source: source(item), identifier: "card.\(spec.id).\(i)") {
-                        PosterCard(item: item, width: card)
-                    }
-                    .frame(width: card + 16)
-                    .scrollTransition(axis: .horizontal) { content, phase in
-                        content
-                            .rotation3DEffect(.degrees(phase.value * -30), axis: (x: 0, y: 1, z: 0), perspective: 0.55)
-                            .scaleEffect(1 - abs(phase.value) * 0.14)
-                            .opacity(1 - abs(phase.value) * 0.3)
-                    }
-                }
-            }
-            .scrollTargetLayout()
-        }
-        .contentMargins(.horizontal, max(0, (width - card - 16) / 2), for: .scrollContent)
-        .scrollIndicators(.hidden)
-        .scrollTargetBehavior(.viewAligned)
-    }
-
     private var rowHeight: CGFloat {
         switch spec.style {
-        case .top10: RowMetrics.top10 * 1.5 + 8
+        case .top10: RowMetrics.top10 * 1.5
         case .wide, .seriesWide: (RowMetrics.wide * 9 / 16).rounded() + 48
         case .logoWide: (RowMetrics.logoWide * 9 / 16).rounded()
         case .bigPoster, .upcoming: RowMetrics.bigPoster * 1.5
-        case .platforms: RowMetrics.platform + 28
+        case .platforms: RowMetrics.platform + 8 + 32
         case .poster: RowMetrics.poster * 1.5
         case .genreTiles: 88 * 2 + 8
         case .featured: (max(200, width - Theme.pad * 2) * 9 / 16).rounded() + 12 + 144
-        case .coverflow: 168 * 1.5 + 24
         }
     }
 
@@ -176,10 +148,8 @@ struct HomeRow: View {
                     SkeletonBox(width: max(200, width - Theme.pad * 2), height: (max(200, width - Theme.pad * 2) * 9 / 16).rounded(), radius: Theme.Radius.card)
                 case .bigPoster, .upcoming:
                     SkeletonBox(width: RowMetrics.bigPoster, height: RowMetrics.bigPoster * 1.5)
-                case .coverflow:
-                    SkeletonBox(width: 168, height: 252)
                 case .top10:
-                    SkeletonBox(width: RowMetrics.top10, height: RowMetrics.top10 * 1.5).padding(.leading, 56)
+                    SkeletonBox(width: RowMetrics.top10, height: RowMetrics.top10 * 1.5).padding(.leading, Top10Card.numberWidth(rank: 1, posterWidth: RowMetrics.top10))
                 default:
                     SkeletonBox(width: RowMetrics.poster, height: RowMetrics.poster * 1.5)
                 }
@@ -229,19 +199,14 @@ struct HomeRow: View {
                     ForEach(Array(model.platforms.enumerated()), id: \.element.id) { i, p in
                         NavigationLink(value: Route.platform(p)) {
                             VStack(spacing: 8) {
-                                RemoteImage(path: p.logoPath, kind: .logo, width: RowMetrics.platform, height: RowMetrics.platform, aspect: 1)
-                                    .frame(width: RowMetrics.platform, height: RowMetrics.platform)
-                                    .saturation(0)
-                                    .contrast(1.1)
-                                    .background(Theme.cardHigh)
-                                    .sheenOnce()
-                                    .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-                                    .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Color.white.opacity(0.16), lineWidth: 0.5))
-                                Text(p.name)
+                                PlatformLogo(path: p.logoPath, size: RowMetrics.platform, radius: 24)
+                                Text(PlatformList.shortName(p.name))
                                     .font(.system(size: 12, weight: .semibold))
                                     .foregroundStyle(Theme.text2)
-                                    .lineLimit(1)
-                                    .frame(width: RowMetrics.platform)
+                                    .multilineTextAlignment(.center)
+                                    .lineLimit(2)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .frame(width: RowMetrics.platform + 8, height: 32, alignment: .top)
                             }
                         }
                         .buttonStyle(CardPressStyle())
@@ -337,17 +302,20 @@ struct SeriesWideCard: View {
                             width: width, height: h, quality: .row)
                     .frame(width: width, height: h)
                     .background(Theme.placeholder)
-                HStack(spacing: 4) {
-                    Image(systemName: "tv").font(.system(size: 10, weight: .bold))
-                    Text(badge ?? [L("مسلسل"), item.year].compactMap { $0 }.joined(separator: " · "))
-                        .font(.system(size: 11, weight: .bold))
+                // Type and year are already in the line under the card; the badge only carries something new
+                // (such as "on air now").
+                if let badge {
+                    HStack(spacing: 4) {
+                        Image(systemName: "tv").font(.system(size: 10, weight: .bold))
+                        Text(badge).font(.system(size: 11, weight: .bold))
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 8)
+                    .frame(height: 24)
+                    .background(Color.black.opacity(0.72), in: Capsule())
+                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.25), lineWidth: 0.5))
+                    .padding(8)
                 }
-                .foregroundStyle(.white)
-                .padding(.horizontal, 8)
-                .frame(height: 24)
-                .background(Color.black.opacity(0.72), in: Capsule())
-                .overlay(Capsule().strokeBorder(Color.white.opacity(0.25), lineWidth: 0.5))
-                .padding(8)
             }
             .frame(width: width, height: h)
             .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
@@ -420,8 +388,8 @@ struct FeaturedCard: View {
     }
 }
 
-/// Genre: a rounded card with a representative backdrop from that genre (grey, color while pressed) and a
-/// bold title.
+/// Genre: a rounded card with its own backdrop (grey, colour while pressed), evened out with one dark layer so
+/// every tile has the same brightness, and a bold title.
 struct GenreTile: View {
     let name: String
     let index: Int
@@ -434,13 +402,14 @@ struct GenreTile: View {
 
     var body: some View {
         ZStack(alignment: .bottomLeading) {
-            RoundedRectangle(cornerRadius: 16, style: .continuous).fill(index % 2 == 0 ? Theme.layer2 : Theme.card)
+            RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.layer2)
             if let art {
                 RemoteImage(path: art, kind: .backdrop, width: width, height: height)
                     .frame(width: width, height: height)
                     .transition(.opacity)
             }
-            LinearGradient(colors: [.black.opacity(0.15), .black.opacity(0.8)], startPoint: .top, endPoint: .bottom)
+            Color.black.opacity(0.38)
+            LinearGradient(colors: [.black.opacity(0), .black.opacity(0.7)], startPoint: .center, endPoint: .bottom)
             Text(name)
                 .font(.system(size: 18, weight: .heavy))
                 .foregroundStyle(.white)
@@ -459,10 +428,14 @@ struct GenreTile: View {
     }
 }
 
-/// One representative backdrop per genre (the most popular title with art), remembered for the session.
+/// One backdrop per genre, never the same picture for two genres: each genre takes the first popular title that
+/// truly belongs to it (its first listed genre, when possible) whose picture no other genre has taken yet.
+/// Remembered for the session.
 @MainActor
 enum GenreArt {
     private static var cache: [String: String] = [:]
+    private static var used: Set<String> = []
+    private static var titlesUsed: Set<String> = []
 
     static func backdrop(_ id: Int, kind: MediaKind, tmdb: TMDBClient) async -> String? {
         let key = "\(kind.rawValue)-\(id)"
@@ -470,8 +443,13 @@ enum GenreArt {
         let e = Endpoint("discover/\(kind.rawValue)", Q.genre(id))
         var items = tmdb.cachedItems(e, kind: kind) ?? []
         if items.isEmpty, let fresh = try? await tmdb.items(e, kind: kind, maxAge: 86_400) { items = fresh }
-        let path = items.first { $0.backdropPath != nil }?.backdropPath
-        if let path { cache[key] = path }
+        if let hit = cache[key] { return hit }
+        let free = items.filter { $0.backdropPath != nil && !used.contains($0.backdropPath ?? "") && !titlesUsed.contains("\($0.tmdbID)") }
+        let pick = free.first { $0.genreIDs.first == id } ?? free.first
+        guard let pick, let path = pick.backdropPath else { return nil }
+        cache[key] = path
+        used.insert(path)
+        titlesUsed.insert("\(pick.tmdbID)")
         return path
     }
 }

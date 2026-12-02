@@ -153,6 +153,13 @@ final class QBUITests: XCTestCase {
         wait("hero.segments")
         shot("hero-swiped")
 
+        // Tapping the hero picture opens its title.
+        tap("hero.art")
+        wait("details", 10)
+        shot("details-from-hero-art")
+        dismissSheet()
+        XCTAssertTrue(gone("details"), "details sheet should close on swipe down")
+
         // Hero play opens Details (card sheet).
         tap("hero.play")
         wait("details", 10)
@@ -219,7 +226,9 @@ final class QBUITests: XCTestCase {
             _ = gone("gallery.viewer")
         }
         if el("cast.0").waitForExistence(timeout: 5) {
-            scrollTo("cast.0").tap()
+            scrollTo("cast.0")
+            shot("details-cast")
+            el("cast.0").tap()
             wait("person", 10)
             sleep(1)
             shot("person")
@@ -277,11 +286,21 @@ final class QBUITests: XCTestCase {
         wait("browse", 10)
         wait("browse.top.0", 15)
         shot("genre-page-top10")
+        // Back returns to the genre grid (inside the same card), not to Home.
         app.navigationBars.buttons.firstMatch.tap()
+        wait("genre.panel.0", 10)
+        XCTAssertTrue(el("genres.panel").exists, "back from a genre returns to the genres card")
+        shot("genres-panel-after-back")
+        for _ in 0..<4 { app.swipeUp(velocity: .fast) }
+        sleep(1)
+        shot("genres-panel-bottom")
+        tap("genres.close")
+        _ = gone("genres.panel")
 
-        // Greeting, moods, surprise.
+        // Picks for you, moods (no greeting).
         scrollToTop()
-        wait("greeting")
+        wait("surprise.button")
+        XCTAssertFalse(el("greeting").exists, "no time-of-day greeting")
         let mood = scrollTo("mood.laugh")
         mood.tap()
         wait("row.mood-laugh-movie", 10)
@@ -299,6 +318,7 @@ final class QBUITests: XCTestCase {
 
         // Platforms (once, lower down) and see-all.
         let plat = scrollTo("platform.0")
+        shot("platforms-row")
         let platLabels = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'platform.'")).allElementsBoundByIndex.map(\.label)
         XCTAssertEqual(platLabels.count, Set(platLabels).count, "each platform once")
         plat.tap()
@@ -311,6 +331,15 @@ final class QBUITests: XCTestCase {
         wait("browse", 10)
         shot("see-all")
         app.navigationBars.buttons.firstMatch.tap()
+
+        // The rest of Home down to the end (top rated, coming soon, the last row above the tab bar).
+        scrollToTop()
+        for i in 0..<14 {
+            app.swipeUp(velocity: .slow)
+            if i == 2 || i == 7 { shot("home-scroll-\(i)") }
+        }
+        sleep(1)
+        shot("home-end")
 
         // Pull to refresh: the Q draws, Home reloads. The indicator is up for about a second, often less than one
         // slow accessibility snapshot here, so a finished refresh round (Home's value) also counts as proof.
@@ -340,6 +369,13 @@ final class QBUITests: XCTestCase {
         wait("search")
         shot("search-empty")
         let field = wait("search.field")
+        field.tap()
+        // One letter is not a search yet: suggestions stay, never "nothing found".
+        field.typeText("b")
+        sleep(1)
+        XCTAssertFalse(el("search.noresults").exists, "no 'nothing found' for one letter")
+        shot("search-one-letter")
+        tap("search.clear")
         field.tap()
         field.typeText("breaking bad")
         wait("search.result.0", 15)
@@ -376,7 +412,7 @@ final class QBUITests: XCTestCase {
         tap("search.clear")
         if el("search.recent.0").waitForExistence(timeout: 3) { shot("search-recent") }
 
-        // My Box with an item.
+        // My Box with an item (the keyboard goes down when the tab changes).
         tap("tab.mybox")
         wait("mybox")
         wait("mybox.item.0", 5)

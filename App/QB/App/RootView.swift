@@ -43,6 +43,8 @@ struct RouteView: View {
             BrowseView(source: .platform(p))
         case .list(let title, let path, let query, let kind):
             BrowseView(source: .list(title: title, path: path, query: query, kind: kind))
+        case .genres:
+            GenrePanel()
         }
     }
 }
@@ -57,8 +59,8 @@ struct RootView: View {
     @State private var launching = !RootView.didLaunch && !ProcessInfo.processInfo.arguments.contains("-QBSkipLaunch")
     /// The launch animation plays once per app run (not again after a language switch).
     static var didLaunch = false
-    /// How far the screen behind a card steps back.
-    static let recede: CGFloat = 0.94
+    /// The keyboard is up: the tab bar steps out of the way (it used to sit on top of the keyboard).
+    @State private var keyboardUp = false
 
     var body: some View {
         let covered = !cards.isEmpty
@@ -73,17 +75,24 @@ struct RootView: View {
                             .accessibilityHidden(tab != app.tab)
                     }
                 }
-                QTabBar(selection: $app.tab) { app.reselect($0) }
-                    // The bar stays at the bottom under the keyboard instead of riding up over the results.
-                    .ignoresSafeArea(.keyboard, edges: .bottom)
+                StatusBarFade()
+                if !keyboardUp {
+                    QTabBar(selection: $app.tab) { app.reselect($0) }
+                        .ignoresSafeArea(.keyboard, edges: .bottom)
+                        .transition(.opacity)
+                }
             }
-            // Behind a card the screen steps back; it is hidden from VoiceOver and UI queries (the card is modal).
-            .scaleEffect(covered && !Motion.reduceMotion ? Self.recede : 1)
+            // Behind a card the screen stays exactly as it is (full size, still); the card slides over it.
+            // It is hidden from VoiceOver and UI queries while covered (the card is modal).
             .allowsHitTesting(!covered)
             .accessibilityHidden(covered)
-            .animation(Motion.reduceMotion ? Motion.fade : Motion.smoothOut(0.28), value: covered)
+            .animation(Motion.quickFade, value: keyboardUp)
             CardLayer(stack: cards)
                 .zIndex(4)
+            if app.showSettings {
+                SettingsPanel()
+                    .zIndex(4.5)
+            }
             if let s = app.surprise {
                 SurpriseOverlay(request: s)
                     .transition(.opacity)
@@ -109,7 +118,35 @@ struct RootView: View {
             Haptics.prepare()
         }
         .task { await app.loadGenreNames() }
-        .onChange(of: app.tab) { _, t in loaded.insert(t) }
+        .onChange(of: app.tab) { _, t in
+            loaded.insert(t)
+            // Switching tabs puts the keyboard away (it stayed up over the next tab).
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+            keyboardUp = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            keyboardUp = false
+        }
+    }
+}
+
+/// A soft black fade under the status bar on every tab, so scrolling content never clashes with the clock and
+/// battery. Drawn above the pages, under cards and the tab bar; it never takes touches.
+struct StatusBarFade: View {
+    var body: some View {
+        GeometryReader { geo in
+            let top = geo.safeAreaInsets.top
+            LinearGradient(stops: [.init(color: .black.opacity(0.85), location: 0),
+                                   .init(color: .black.opacity(0.6), location: 0.7),
+                                   .init(color: .black.opacity(0), location: 1)],
+                           startPoint: .top, endPoint: .bottom)
+                .frame(width: geo.size.width + geo.safeAreaInsets.leading + geo.safeAreaInsets.trailing, height: top + 6)
+                .offset(x: -geo.safeAreaInsets.leading, y: -top)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 
@@ -195,10 +232,11 @@ struct QTabBar: View {
         }
         .padding(.horizontal, 8)
         .background {
-            // Dark neutral glass as a fixed background layer (icons and labels stay sharp on top).
+            // Dark neutral glass as a fixed background layer (icons and labels stay sharp on top). The glass alone
+            // picked up the colour of posters under it (a brown tint); a strong neutral black layer keeps it grey.
             ZStack {
                 Rectangle().fill(.ultraThinMaterial)
-                Color.black.opacity(0.5)
+                Color.black.opacity(0.84)
             }
             .environment(\.colorScheme, .dark)
             .overlay(alignment: .top) { Rectangle().fill(Color.white.opacity(0.10)).frame(height: 0.5) }
@@ -207,7 +245,21 @@ struct QTabBar: View {
     }
 }
 
-/// Space so the last content clears the tab bar.
+/// Space at the end of a page: clears the tab bar (its 56pt plus a small margin) on a tab page, or just a small
+/// margin inside a card, where there is no tab bar. The scroll view already keeps clear of the home indicator.
 struct TabBarSpacer: View {
-    var body: some View { Color.clear.frame(height: 96) }
+    @Environment(\.inCard) private var inCard
+    var body: some View { Color.clear.frame(height: inCard ? 16 : 72) }
+}
+
+private struct InCardKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// True inside a title or person card (no tab bar under it).
+    var inCard: Bool {
+        get { self[InCardKey.self] }
+        set { self[InCardKey.self] = newValue }
+    }
 }

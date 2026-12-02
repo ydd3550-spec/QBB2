@@ -240,10 +240,11 @@ final class GenreAndPlatformTests: XCTestCase {
         let movie = [Genre(id: 18, name: "دراما"), Genre(id: 35, name: "كوميديا"), Genre(id: 28, name: "أكشن")]
         let tv = [Genre(id: 18, name: "دراما"), Genre(id: 35, name: "كوميديا"), Genre(id: 10759, name: "حركة ومغامرة"), Genre(id: 99, name: "Drama")]
         let merged = GenreMerge.merge(movie: movie, tv: tv)
-        XCTAssertEqual(merged.map(\.name), ["دراما", "كوميديا", "أكشن", "حركة ومغامرة", "Drama"])
+        // "حركة ومغامرة" (series) joins the movie action genre instead of a second tile.
+        XCTAssertEqual(merged.map(\.name), ["دراما", "كوميديا", "أكشن", "Drama"])
         XCTAssertEqual(merged.first?.movieID, 18)
         XCTAssertEqual(merged.first?.tvID, 18)
-        XCTAssertNil(merged[2].tvID)
+        XCTAssertEqual(merged[2].tvID, 10759)
         XCTAssertNil(merged[3].movieID)
         XCTAssertEqual(Set(merged.map(\.name)).count, merged.count)
     }
@@ -254,5 +255,88 @@ final class GenreAndPlatformTests: XCTestCase {
                     Platform(id: 1796, name: "netflix", logoPath: "/b.png", priority: 3),
                     Platform(id: 2, name: "Shahid", logoPath: "/s.png", priority: 2)]
         XCTAssertEqual(PlatformList.unique(list).map(\.id), [8, 2])
+    }
+}
+
+final class QBB24Tests: XCTestCase {
+    func testSeriesGenresJoinTheirMovieGenreAndNewsIsHidden() {
+        let movie = [Genre(id: 28, name: "حركة"), Genre(id: 12, name: "مغامرة"), Genre(id: 878, name: "خيال علمي"),
+                     Genre(id: 14, name: "فانتازيا"), Genre(id: 35, name: "كوميدي")]
+        let tv = [Genre(id: 10759, name: "حركة ومغامرة"), Genre(id: 10765, name: "خيال علمي وفانتازيا"),
+                  Genre(id: 10763, name: "أخبار"), Genre(id: 10767, name: "حوارات"), Genre(id: 35, name: "كوميدي"),
+                  Genre(id: 10762, name: "أطفال")]
+        let merged = GenreMerge.merge(movie: movie, tv: tv)
+        XCTAssertEqual(merged.map(\.name), ["حركة", "مغامرة", "خيال علمي", "فانتازيا", "كوميدي", "أطفال"])
+        XCTAssertEqual(merged[0].tvID, 10759)
+        XCTAssertEqual(merged[2].tvID, 10765)
+        XCTAssertEqual(merged[4].tvID, 35)
+    }
+
+    func testComedyIsKomedi() {
+        let json = #"{"genres":[{"id":35,"name":"كوميديا"},{"id":18,"name":"دراما"}]}"#
+        XCTAssertEqual(TMDBClient.genres(from: Data(json.utf8)).map(\.name), ["كوميدي", "دراما"])
+    }
+
+    func testPlatformsMergeStoreAndDropNonPlatforms() {
+        let list = [Platform(id: 2, name: "Apple TV Store", logoPath: "/a.png", priority: 1),
+                    Platform(id: 350, name: "Apple TV", logoPath: "/b.png", priority: 2),
+                    Platform(id: 119, name: "Amazon Prime Video", logoPath: "/p.png", priority: 3),
+                    Platform(id: 10, name: "Amazon Video", logoPath: "/v.png", priority: 4),
+                    Platform(id: 8, name: "Netflix", logoPath: "/n.png", priority: 5),
+                    Platform(id: 1796, name: "Netflix Standard with Ads", logoPath: "/n2.png", priority: 6),
+                    Platform(id: 1, name: "JustWatch TV", logoPath: "/j.png", priority: 7),
+                    Platform(id: 1853, name: "Paramount Plus Apple TV Channel", logoPath: "/c.png", priority: 8),
+                    Platform(id: 337, name: "Disney Plus", logoPath: "/d.png", priority: 9)]
+        XCTAssertEqual(PlatformList.unique(list).map(\.id), [2, 119, 8, 337])
+        XCTAssertEqual(PlatformList.shortName("Amazon Prime Video"), "Prime Video")
+        XCTAssertEqual(PlatformList.shortName("Apple TV Store"), "Apple TV")
+        XCTAssertEqual(PlatformList.shortName("Netflix"), "Netflix")
+    }
+
+    func testRatingIsOneValuePerTitle() {
+        let book = RatingBook.shared
+        let a = MediaItem(tmdbID: 990001, kind: .movie, title: "x", rating: 6.85, voteCount: 100)
+        let b = MediaItem(tmdbID: 990001, kind: .movie, title: "x", rating: 6.81, voteCount: 100)
+        XCTAssertEqual(a.ratingText, "6.9")
+        XCTAssertEqual(b.ratingText, "6.9", "the first value seen wins until the title page reads its own")
+        book.record(MediaItem(tmdbID: 990001, kind: .movie, title: "x", rating: 7.04, voteCount: 100), fromDetails: true)
+        XCTAssertEqual(a.ratingText, "7.0")
+        book.record(b, fromDetails: false)
+        XCTAssertEqual(b.ratingText, "7.0", "a list never overrides the title page")
+        XCTAssertNil(RatingFormat.text(0))
+    }
+
+    func testForeignTitlesTakeEnglish() {
+        let fr = MediaItem(tmdbID: 5, kind: .movie, title: "Quasimodo, l'âme de Paris", originalTitle: "Quasimodo, l'âme de Paris", originalLanguage: "fr")
+        let ar = MediaItem(tmdbID: 6, kind: .movie, title: "عنوان", originalLanguage: "fr")
+        let en = MediaItem(tmdbID: 7, kind: .movie, title: "Dune", originalLanguage: "en")
+        let english = [fr.renamed("Quasimodo, Soul of Paris"), ar.renamed("Title"), en.renamed("Dune 2")]
+        let out = TMDBClient.withEnglishTitles([fr, ar, en], english: english)
+        XCTAssertEqual(out.map(\.title), ["Quasimodo, Soul of Paris", "عنوان", "Dune"])
+    }
+
+    func testListFetchesEnglishOnlyWhenNeeded() async throws {
+        let calls = Counter()
+        let ar = #"{"results":[{"id":5,"title":"Quasimodo, l'âme de Paris","original_language":"fr"}]}"#
+        let en = #"{"results":[{"id":5,"title":"Quasimodo, Soul of Paris","original_language":"fr"}]}"#
+        let client = TMDBClient(apiKey: "k", cache: ResponseCache(directory: nil), fetch: { req in
+            _ = calls.next()
+            let english = req.url?.query?.contains("language=en-US") == true
+            return (Data((english ? en : ar).utf8), 200)
+        })
+        let items = try await client.items(Endpoint("discover/movie"), kind: .movie, maxAge: 60)
+        XCTAssertEqual(items.first?.title, "Quasimodo, Soul of Paris")
+        XCTAssertEqual(calls.value, 2)
+        XCTAssertEqual(client.cachedItems(Endpoint("discover/movie"), kind: .movie)?.first?.title, "Quasimodo, Soul of Paris")
+    }
+}
+
+final class PlaceNameTests: XCTestCase {
+    func testPlaceInArabic() {
+        XCTAssertEqual(PlaceName.arabic("New York City, New York, USA"), "نيويورك، نيويورك، الولايات المتحدة")
+        XCTAssertEqual(PlaceName.arabic("Cairo, Egypt"), "القاهرة، مصر")
+        XCTAssertEqual(PlaceName.arabic("Smallville, Kansas, USA"), "Smallville، كانساس، الولايات المتحدة")
+        XCTAssertTrue(PlaceName.fullyArabic("London, England, UK"))
+        XCTAssertFalse(PlaceName.fullyArabic("Smallville, Kansas, USA"))
     }
 }

@@ -43,6 +43,8 @@ final class AppState: ObservableObject {
     @Published var trailer: TrailerRequest?
     /// Full-screen photo viewer.
     @Published var gallery: GalleryRequest?
+    /// The settings panel over everything.
+    @Published var showSettings = false
     /// The surprise slot machine over everything.
     @Published var surprise: SurpriseRequest?
     /// A page to push in a tab (from overlays that live above the tabs).
@@ -143,4 +145,6 @@ enum Route: Hashable {
     case genre(id: Int, name: String, kind: MediaKind)
     case platform(Platform)
     case list(title: String, path: String, query: [String: String], kind: MediaKind?)
+    /// The genre grid (التصنيفات), opened as a card from the Home pill.
+    case genres
 }

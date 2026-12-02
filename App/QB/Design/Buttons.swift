@@ -136,7 +136,7 @@ struct CircleButton: View {
     }
 }
 
-// MARK: - My Box button: "+" draws out, a white fill sweeps in, a black check draws itself, the label cross-fades
+// MARK: - My Box button: dark with "+" → white with a black checkmark; the label changes with it
 
 struct BoxButton: View {
     enum Look { case wide, icon }
@@ -150,38 +150,30 @@ struct BoxButton: View {
             Haptics.confirm()
             action()
         } label: {
-            ZStack {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(Color.white.opacity(0.16))
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(LinearGradient(colors: [Theme.accent, Theme.accentSoft], startPoint: .top, endPoint: .bottom))
-                    .scaleEffect(x: saved ? 1 : 0.001, y: 1, anchor: .leading)
-                    .opacity(saved ? 1 : 0)
-                HStack(spacing: 8) {
-                    ZStack {
-                        PlusShape()
-                            .trim(from: 0, to: saved ? 0 : 1)
-                            .stroke(Color.white, style: StrokeStyle(lineWidth: 2.4, lineCap: .round))
-                            .animation(.easeOut(duration: 0.16), value: saved)
-                        CheckShape()
-                            .trim(from: 0, to: saved ? 1 : 0)
-                            .stroke(Theme.onAccent, style: StrokeStyle(lineWidth: 2.4, lineCap: .round, lineJoin: .round))
-                            .animation(saved ? .easeOut(duration: 0.26).delay(0.08) : .easeOut(duration: 0.12), value: saved)
-                    }
-                    .frame(width: 16, height: 16)
-                    if look == .wide {
-                        Text(saved ? L("في صندوقي") : L("صندوقي"))
-                            .font(Typo.button())
-                            .foregroundStyle(saved ? Theme.onAccent : Color.white)
-                            .contentTransition(.opacity)
-                            .animation(Motion.fade, value: saved)
-                    }
+            // Icon and label side by side in one row (the drawn check used to sit on top of the text and read as a
+            // chevron): a plain checkmark symbol beside "في صندوقي", a plus beside "صندوقي".
+            HStack(spacing: 8) {
+                Image(systemName: saved ? "checkmark" : "plus")
+                    .font(.system(size: 15, weight: .bold))
+                    .contentTransition(.symbolEffect(.replace))
+                    .frame(width: 18, height: 18)
+                if look == .wide {
+                    Text(saved ? L("في صندوقي") : L("صندوقي"))
+                        .font(Typo.button())
+                        .lineLimit(1)
+                        .fixedSize()
                 }
+            }
+            .foregroundStyle(saved ? Theme.onAccent : Color.white)
+            .frame(maxWidth: look == .wide ? .infinity : height)
+            .frame(width: look == .icon ? height : nil, height: height)
+            .background {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(saved ? AnyShapeStyle(Color.white) : AnyShapeStyle(Color.white.opacity(0.16)))
             }
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .strokeBorder(saved ? Color.clear : Theme.hairlineStrong, lineWidth: 0.5))
-            .frame(maxWidth: look == .wide ? .infinity : height)
-            .frame(width: look == .icon ? height : nil, height: height)
+            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             .animation(Motion.reduceMotion ? Motion.fade : Motion.snappy, value: saved)
         }
         .buttonStyle(PressStyle(haptic: false))

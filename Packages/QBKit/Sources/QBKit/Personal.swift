@@ -123,16 +123,32 @@ public struct MergedGenre: Hashable, Sendable, Identifiable {
 }
 
 public enum GenreMerge {
+    /// Series genres that are two movie genres in one ("Action & Adventure", "Sci-Fi & Fantasy", "War & Politics"):
+    /// they join the movie genre instead of showing a second, near-identical tile.
+    public static let seriesIntoMovie: [Int: [Int]] = [10759: [28, 12], 10765: [878, 14], 10768: [10752]]
+    /// Series genres left out of the genre grid: news and talk shows (their art is channel logos and studio sets,
+    /// not something to browse by).
+    public static let hiddenSeries: Set<Int> = [10763, 10767]
+
     /// Movie and series genres in one list, each name once (Arabic letter variants and case ignored),
     /// movie order first, then series-only genres.
     public static func merge(movie: [Genre], tv: [Genre]) -> [MergedGenre] {
         var order: [String] = []
         var map: [String: (name: String, m: Int?, t: Int?)] = [:]
+        var keyForMovie: [Int: String] = [:]
         for g in movie {
             let k = SmartSearch.fold(g.name)
             if map[k] == nil { order.append(k); map[k] = (g.name, g.id, nil) }
+            keyForMovie[g.id] = k
         }
-        for g in tv {
+        for g in tv where !hiddenSeries.contains(g.id) {
+            if let targets = seriesIntoMovie[g.id] {
+                let keys = targets.compactMap { keyForMovie[$0] }
+                if !keys.isEmpty {
+                    for k in keys { if let e = map[k], e.t == nil { map[k] = (e.name, e.m, g.id) } }
+                    continue
+                }
+            }
             let k = SmartSearch.fold(g.name)
             if let e = map[k] { map[k] = (e.name, e.m, e.t ?? g.id) } else { order.append(k); map[k] = (g.name, nil, g.id) }
         }
@@ -141,9 +157,48 @@ public enum GenreMerge {
 }
 
 public enum PlatformList {
-    /// Each platform once (same id or same name).
+    /// Each platform once: same id, same name, or the same service under a store or add-on name
+    /// ("Apple TV Store" and "Apple TV", "Netflix Standard with Ads" and "Netflix"). Things that are not
+    /// streaming services (JustWatch's own listing) are dropped. The first (best ranked) one stays.
     public static func unique(_ list: [Platform]) -> [Platform] {
-        var ids = Set<Int>(), names = Set<String>()
-        return list.filter { ids.insert($0.id).inserted && names.insert(SmartSearch.fold($0.name)).inserted }
+        var ids = Set<Int>(), keys = Set<String>()
+        return list.filter { p in
+            guard !isNotAPlatform(p.name) else { return false }
+            return ids.insert(p.id).inserted && keys.insert(key(p.name)).inserted
+        }
+    }
+
+    static func isNotAPlatform(_ name: String) -> Bool {
+        let n = name.lowercased()
+        return n.contains("justwatch") || n.hasSuffix(" channel") || n.contains("amazon channel")
+            || n.contains("apple tv channel") || n.contains("roku premium")
+    }
+
+    /// The service a name belongs to, for spotting the same platform twice.
+    public static func key(_ name: String) -> String {
+        var n = SmartSearch.fold(name).lowercased()
+        for suffix in [" standard with ads", " basic with ads", " with ads", " store", " plus", "+", " kids"] {
+            if n.hasSuffix(suffix) { n = String(n.dropLast(suffix.count)) }
+        }
+        n = n.trimmingCharacters(in: .whitespaces)
+        if n.hasPrefix("amazon") { return "amazon" }
+        if n.hasPrefix("apple tv") || n == "apple itunes" || n == "itunes" { return "apple tv" }
+        if n.hasPrefix("google play") { return "google play" }
+        return n
+    }
+
+    /// Short name for the label under a logo.
+    public static func shortName(_ name: String) -> String {
+        switch key(name) {
+        case "amazon": return name.lowercased().contains("prime") ? "Prime Video" : "Amazon"
+        case "apple tv": return "Apple TV"
+        case "google play": return "Google Play"
+        default:
+            var n = name
+            for suffix in [" Standard with Ads", " Basic with Ads", " with Ads"] where n.hasSuffix(suffix) {
+                n = String(n.dropLast(suffix.count))
+            }
+            return n
+        }
     }
 }
