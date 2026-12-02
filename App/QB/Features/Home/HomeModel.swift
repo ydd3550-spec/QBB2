@@ -114,7 +114,9 @@ final class HomeModel: ObservableObject {
     func loadHero(force: Bool = false) async {
         let (endpoint, kind) = feed.hero
         do {
-            let items = try await tmdb.items(endpoint, kind: kind, maxAge: force ? 0 : Services.Age.list)
+            let items = try await Self.retrying { [tmdb] in
+                try await tmdb.items(endpoint, kind: kind, maxAge: force ? 0 : Services.Age.list)
+            }
             let picked = Self.heroPick(items)
             if picked != hero {
                 withAnimation(Motion.fade) {
@@ -177,7 +179,9 @@ final class HomeModel: ObservableObject {
                 rows[spec.id] = .loaded(cached)
             }
             do {
-                let items = try await tmdb.items(spec.endpoint, kind: spec.kind, maxAge: force ? 0 : Services.Age.list)
+                let items = try await Self.retrying { [tmdb] in
+                    try await tmdb.items(spec.endpoint, kind: spec.kind, maxAge: force ? 0 : Services.Age.list)
+                }
                 if rows[spec.id] != .loaded(items) { rows[spec.id] = items.isEmpty ? .failed(L("ما فيه أعمال هنا الحين")) : .loaded(items) }
                 memory?.index(items)
                 prefetchImages(spec, items)
@@ -200,6 +204,20 @@ final class HomeModel: ObservableObject {
                 Task.detached(priority: .utility) { _ = try? await tmdb.data(next.endpoint, maxAge: Services.Age.list) }
             }
         }
+    }
+
+    /// A first load that finds no connection (the network still waking up after launch or unlock) tries again by
+    /// itself a few times, 1, 2 and 4 seconds apart, before showing an error. Only connection failures are retried.
+    static func retrying<T>(_ work: @escaping () async throws -> T) async throws -> T {
+        var wait: UInt64 = 1_000_000_000
+        for _ in 0..<3 {
+            do { return try await work() } catch TMDBError.offline {
+                try? await Task.sleep(nanoseconds: wait)
+                if Task.isCancelled { throw TMDBError.offline }
+                wait *= 2
+            }
+        }
+        return try await work()
     }
 
     func retry(_ spec: RowSpec) async {

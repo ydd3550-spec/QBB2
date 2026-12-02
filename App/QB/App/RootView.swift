@@ -138,11 +138,14 @@ struct StatusBarFade: View {
     var body: some View {
         GeometryReader { geo in
             let top = geo.safeAreaInsets.top
-            LinearGradient(stops: [.init(color: .black.opacity(0.85), location: 0),
-                                   .init(color: .black.opacity(0.6), location: 0.7),
+            let tail: CGFloat = 12
+            // Nearly black behind the clock and battery, then a short soft tail that ends just under the status
+            // bar (so page titles at the top are not dimmed).
+            LinearGradient(stops: [.init(color: .black.opacity(0.95), location: 0),
+                                   .init(color: .black.opacity(0.82), location: top / max(1, top + tail)),
                                    .init(color: .black.opacity(0), location: 1)],
                            startPoint: .top, endPoint: .bottom)
-                .frame(width: geo.size.width + geo.safeAreaInsets.leading + geo.safeAreaInsets.trailing, height: top + 6)
+                .frame(width: geo.size.width + geo.safeAreaInsets.leading + geo.safeAreaInsets.trailing, height: top + tail)
                 .offset(x: -geo.safeAreaInsets.leading, y: -top)
         }
         .allowsHitTesting(false)
