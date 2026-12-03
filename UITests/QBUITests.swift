@@ -717,21 +717,27 @@ final class QBUITests: XCTestCase {
         XCUIDevice.shared.orientation = .landscapeLeft
         if wait("player.playPause", 120).exists {
             sleep(2)
-            if !el("player.audio").isHittable { app.tap() }
-            wait("player.audio", 5)
+            if !el("player.playPause").isHittable { app.tap() }
+            _ = el("player.playPause").waitForExistence(timeout: 5)
             shot("player-playing")
-            tap("player.audio")
-            wait("player.audioSheet", 5)
-            sleep(1)
-            shot("player-audio-list")
-            XCTAssertFalse(el("player.close").isHittable, "one close button while the list is open")
-            let labels = app.buttons.allElementsBoundByIndex.map(\.label)
-            XCTAssertFalse(labels.contains { $0.contains("4kHdHub") || $0.contains(".com") }, "track names carry no site: \(labels)")
-            note("audio-tracks", labels.joined(separator: "\n"))
-            el("player.audioClose").tap()
-            usleep(150_000)
-            shot("player-audio-closing")
-            XCTAssertTrue(gone("player.audioSheet", 5), "the list folds away")
+            // الصوت shows only when the file has more than one sound track (hidden for a single track).
+            if el("player.audio").waitForExistence(timeout: 3) {
+                if !el("player.audio").isHittable { app.tap() }
+                tap("player.audio")
+                wait("player.audioSheet", 5)
+                sleep(1)
+                shot("player-audio-list")
+                XCTAssertFalse(el("player.close").isHittable, "one close button while the list is open")
+                let labels = app.buttons.allElementsBoundByIndex.map(\.label)
+                XCTAssertFalse(labels.contains { $0.contains("4kHdHub") || $0.contains(".com") }, "track names carry no site: \(labels)")
+                note("audio-tracks", labels.joined(separator: "\n"))
+                el("player.audioClose").tap()
+                usleep(150_000)
+                shot("player-audio-closing")
+                XCTAssertTrue(gone("player.audioSheet", 5), "the list folds away")
+            } else {
+                note("audio", "one sound track: the الصوت button is hidden")
+            }
             if !el("player.subtitles").isHittable { app.tap() }
             if el("player.subtitles").waitForExistence(timeout: 10) {
                 if !el("player.subtitles").isHittable { app.tap() }

@@ -289,7 +289,7 @@ struct RatingRing: View {
         // Already-there content shows the full ring and score at once (no count-up after the card lands).
         let p = reveals ? progress : 1
         return ZStack {
-            Circle().stroke(Color(white: 0.22), lineWidth: 4)
+            Circle().stroke(Theme.Site.ringTrack, lineWidth: 4)
             Circle()
                 .trim(from: 0, to: p * min(1, rating / 10))
                 .stroke(Theme.accent, style: StrokeStyle(lineWidth: 4, lineCap: .round))

@@ -270,7 +270,18 @@ public final class TMDBClient: @unchecked Sendable {
                             logoPath: Self.logoPath(r.images?.logos ?? [], language: lang), status: r.status,
                             trailer: trailer, certification: Self.certification(r, region: region),
                             gallery: Self.gallery(r.images?.backdrops ?? []),
-                            logos: Self.logos(r.images?.logos ?? [], language: lang))
+                            logos: Self.logos(r.images?.logos ?? [], language: lang),
+                            cinemaDate: kind == .movie ? Self.cinemaDate(r) : nil)
+    }
+
+    /// The website's cinemaDate: earliest theatrical (type 3) date in SA, else in the US, else the main release date.
+    static func cinemaDate(_ r: RawDetails) -> String? {
+        for code in ["SA", "US"] {
+            let rel = r.release_dates?.results?.first(where: { $0.iso_3166_1 == code })?.release_dates ?? []
+            let theatrical = rel.filter { $0.type == 3 }.compactMap { $0.release_date.nonEmpty }.map { String($0.prefix(10)) }.sorted()
+            if let first = theatrical.first { return first }
+        }
+        return r.release_date.nonEmpty
     }
 
     /// The trailer to play: YouTube only; a real Trailer beats a Teaser beats anything else;

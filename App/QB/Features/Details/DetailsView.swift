@@ -220,10 +220,16 @@ private struct DetailsContent: View {
         let saved = library.contains(item)
         let target = playTarget
         return VStack(spacing: 12) {
-            PrimaryButton(title: playTitle(target), icon: "play.fill") {
-                play(season: target.season, episode: target.episode, name: target.name)
+            if let release = upcomingRelease {
+                // Not in cinemas yet: a calm label in the Play button's place and size (no Play, no red).
+                CinemaSoonLabel(date: release.date, daysLeft: release.days)
+                    .accessibilityIdentifier("details.cinemaSoon")
+            } else {
+                PrimaryButton(title: playTitle(target), icon: "play.fill") {
+                    play(season: target.season, episode: target.episode, name: target.name)
+                }
+                .accessibilityIdentifier("details.play")
             }
-            .accessibilityIdentifier("details.play")
             HStack(spacing: 12) {
                 BoxButton(saved: saved) { app.toggleLibrary(item) }
                     .accessibilityIdentifier("details.box")
@@ -264,8 +270,7 @@ private struct DetailsContent: View {
             .foregroundStyle(key == nil ? Theme.text3 : Color.white)
             .frame(maxWidth: .infinity)
             .frame(height: 48)
-            .background(Color.white.opacity(key == nil ? 0.08 : 0.16), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.hairlineStrong, lineWidth: 0.5))
+            .siteGlass(12, dim: key == nil)
             .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             .animation(Motion.fade, value: key == nil)
         }
@@ -277,6 +282,18 @@ private struct DetailsContent: View {
     }
 
     // MARK: play (a film, or the episode he is on)
+
+    /// A film whose cinema date (Saudi theatrical, else US, else the main date, as on the website) is after today.
+    private var upcomingRelease: (date: String, days: Int)? {
+        guard item.kind == .movie else { return nil }
+        let raw = model.details?.cinemaDate ?? model.details?.item.date ?? item.date
+        guard let day = Format.date(raw) else { return nil }
+        let cal = Calendar(identifier: .gregorian)
+        let today = cal.startOfDay(for: Date())
+        let days = cal.dateComponents([.day], from: today, to: cal.startOfDay(for: day)).day ?? 0
+        guard days > 0, let text = Format.longDate(raw) else { return nil }
+        return (text, days)
+    }
 
     /// Film: no episode. Series: the episode he played last (the next one when he finished it), else the first.
     private var playTarget: (season: Int?, episode: Int?, name: String?) {
@@ -693,5 +710,52 @@ private struct EpisodeCard: View {
                 }
         }
         .frame(width: width, alignment: .topLeading)
+    }
+}
+
+/// ينزل بالسينما: dark glass in the Play button's place and size, a calendar icon, the date in Arabic with Western
+/// digits, and how many days are left in small grey. Black and white only.
+struct CinemaSoonLabel: View {
+    let date: String
+    let daysLeft: Int
+
+    static func countdown(_ n: Int) -> String {
+        switch n {
+        case 1: L("باقي يوم")
+        case 2: L("باقي يومين")
+        case 3...10: L("باقي %@ أيام", "\(n)")
+        default: L("باقي %@ يوم", "\(n)")
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "calendar")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(Color.white)
+                .frame(width: 22)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(L("ينزل بالسينما"))
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Theme.text2)
+                Text(date)
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(Theme.text)
+                    .monospacedDigit()
+            }
+            .lineLimit(1)
+            Spacer(minLength: 8)
+            Text(Self.countdown(daysLeft))
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(Theme.text3)
+                .monospacedDigit()
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 16)
+        .frame(maxWidth: .infinity)
+        .frame(height: 48)
+        .siteGlass(12)
+        .accessibilityElement(children: .combine)
+        .accessibilityValue("\(daysLeft)")
     }
 }

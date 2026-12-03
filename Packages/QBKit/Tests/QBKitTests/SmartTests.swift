@@ -157,6 +157,25 @@ final class TrailerAndPeopleTests: XCTestCase {
         XCTAssertEqual(d.gallery.first?.width, 3840)
     }
 
+    func testCinemaDateLikeTheWebsite() throws {
+        func film(_ releases: String) -> String {
+            """
+            {"id": 1, "title": "Dune: Part Three", "release_date": "2026-12-16", "release_dates": {"results": [\(releases)]}}
+            """
+        }
+        let client = TMDBClient(apiKey: "k", language: "ar-SA", region: "SA", cache: ResponseCache(directory: nil))
+        // Saudi theatrical first (the earliest type-3 date there), then the US, then the main date.
+        let both = film(#"{"iso_3166_1": "US", "release_dates": [{"type": 3, "release_date": "2026-12-18T00:00:00.000Z"}]},"# +
+                        #"{"iso_3166_1": "SA", "release_dates": [{"type": 4, "release_date": "2026-12-01T00:00:00.000Z"},"# +
+                        #"{"type": 3, "release_date": "2026-12-17T00:00:00.000Z"}]}"#)
+        XCTAssertEqual(try client.details(from: Data(both.utf8), kind: .movie).cinemaDate, "2026-12-17")
+        let usOnly = film(#"{"iso_3166_1": "US", "release_dates": [{"type": 1, "release_date": "2026-12-10T00:00:00.000Z"},"# +
+                          #"{"type": 3, "release_date": "2026-12-18T00:00:00.000Z"}]}"#)
+        XCTAssertEqual(try client.details(from: Data(usOnly.utf8), kind: .movie).cinemaDate, "2026-12-18")
+        let none = film("")
+        XCTAssertEqual(try client.details(from: Data(none.utf8), kind: .movie).cinemaDate, "2026-12-16")
+    }
+
     func testSearchPeopleParsedWithKnownFor() {
         let json = """
         {"page":1,"total_pages":1,"results":[

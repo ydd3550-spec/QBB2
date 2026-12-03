@@ -389,6 +389,64 @@ final class StreamRankingTests: XCTestCase {
         XCTAssertNil(s("Movie").quality)
     }
 
+    func testFastHostsFirstAndHubCloudLast() {
+        func link(_ host: String, _ title: String, _ n: Int) -> AddonStream {
+            AddonStream(url: URL(string: "https://\(host)/\(n).mkv")!, name: "HdHub", title: title, addonID: "a", addonName: "A")
+        }
+        let list = [
+            link("gpdl.hubcloud.mov", "Movie 2160p [10Gbps Download Only]", 1),
+            link("x.r2.cloudflarestorage.com", "Movie 1080p [FSLv2]", 2),
+            link("pixeldrain.dev", "Movie 720p [PixelDrain]", 3),
+            link("y.r2.cloudflarestorage.com", "Movie 1080p [FSL]", 4),
+            link("cdn.example.com", "Movie 1080p", 5)
+        ]
+        XCTAssertEqual(StreamRanker.hostTier(list[0]), 2)
+        XCTAssertEqual(StreamRanker.hostTier(list[1]), 1)
+        XCTAssertEqual(StreamRanker.hostTier(list[2]), 0)
+        XCTAssertEqual(StreamRanker.hostTier(list[3]), 0)
+        XCTAssertEqual(StreamRanker.rank(list, original: "en").map(\.url.lastPathComponent), ["4.mkv", "3.mkv", "2.mkv", "5.mkv", "1.mkv"])
+    }
+
+    func testHubCloudGoesLastEvenInTheOriginalLanguage() {
+        let hub = AddonStream(url: URL(string: "https://hubcloud.foo/1.mkv")!, name: "", title: "Movie 1080p ENG", addonID: "a", addonName: "A")
+        let other = AddonStream(url: URL(string: "https://cdn.example.com/2.mkv")!, name: "", title: "Movie 1080p MULTI", addonID: "a", addonName: "A")
+        XCTAssertEqual(StreamRanker.rank([hub, other], original: "en").map(\.url.lastPathComponent), ["2.mkv", "1.mkv"])
+    }
+
+    func testExpiredPresignedLinks() {
+        let url = URL(string: "https://a.r2.cloudflarestorage.com/f.mkv?X-Amz-Algorithm=AWS4&X-Amz-Date=20261203T053900Z&X-Amz-Expires=18000&X-Amz-Signature=abc")!
+        // Signed 05:39:00 UTC for 5 h: good until 10:39:00 (minus a minute of margin).
+        let f = ISO8601DateFormatter()
+        XCTAssertFalse(LinkCheck.expired(url, now: f.date(from: "2026-12-03T10:00:00Z")!))
+        XCTAssertTrue(LinkCheck.expired(url, now: f.date(from: "2026-12-03T10:38:30Z")!))
+        XCTAssertTrue(LinkCheck.expired(url, now: f.date(from: "2026-12-03T11:40:00Z")!))
+        XCTAssertFalse(LinkCheck.expired(URL(string: "https://pixeldrain.dev/api/file/abc?download")!))
+    }
+
+    func testProbeVerdicts() {
+        XCTAssertEqual(LinkCheck.verdict(status: 206), .alive)
+        XCTAssertEqual(LinkCheck.verdict(status: 200), .alive)
+        XCTAssertEqual(LinkCheck.verdict(status: 403), .dead)
+        XCTAssertEqual(LinkCheck.verdict(status: 404), .dead)
+        XCTAssertEqual(LinkCheck.verdict(status: 400), .dead)
+        XCTAssertEqual(LinkCheck.verdict(status: 500), .dead)
+        XCTAssertEqual(LinkCheck.verdict(status: nil), .unknown)
+    }
+
+    func testDebouncedBufferingIgnoresFlicker() {
+        var d = Debounced(onAfter: 0.7, offAfter: 0.3)
+        let t0 = Date(timeIntervalSince1970: 1000)
+        XCTAssertFalse(d.feed(true, at: t0))
+        XCTAssertFalse(d.feed(false, at: t0.addingTimeInterval(0.25)), "a short blip never shows")
+        XCTAssertFalse(d.feed(true, at: t0.addingTimeInterval(0.5)))
+        XCTAssertFalse(d.feed(true, at: t0.addingTimeInterval(1.1)))
+        XCTAssertTrue(d.feed(true, at: t0.addingTimeInterval(1.2)), "on after 0.7 s of steady buffering")
+        XCTAssertTrue(d.feed(false, at: t0.addingTimeInterval(1.3)))
+        XCTAssertTrue(d.feed(true, at: t0.addingTimeInterval(1.4)), "a short gap keeps it on")
+        XCTAssertTrue(d.feed(false, at: t0.addingTimeInterval(1.5)))
+        XCTAssertFalse(d.feed(false, at: t0.addingTimeInterval(1.85)), "off after 0.3 s of steady playing")
+    }
+
     func testFlagsCount() {
         XCTAssertEqual(StreamRanker.audio(of: s("Movie 1080p 🇬🇧 / 🇮🇹"), original: "en"), .original)
         XCTAssertEqual(StreamRanker.audio(of: s("Movie 1080p 🇷🇺"), original: "en"), .dubbed)

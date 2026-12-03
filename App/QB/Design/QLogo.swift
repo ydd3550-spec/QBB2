@@ -1,11 +1,11 @@
 import SwiftUI
 
 /// The QB mark as vectors (measured from the logo art): an open ring whose gap holds a play triangle.
-/// Unit square; ring centre (0.502, 0.5), radius 0.25, stroke 0.086; the ring runs clockwise from 80° to 387°.
+/// Unit square (the website's QMark path); ring centre (0.5, 0.5), radius 0.25, stroke 0.086; the ring runs clockwise from 80° to 387°.
 struct QRingShape: Shape {
     func path(in r: CGRect) -> Path {
         let s = min(r.width, r.height)
-        let c = CGPoint(x: r.midX + s * 0.002, y: r.midY)
+        let c = CGPoint(x: r.midX, y: r.midY)
         let radius = s * 0.25
         let start = 80.0, end = 387.0
         var p = Path()
@@ -130,31 +130,18 @@ struct LaunchOverlay: View {
     }
 }
 
-// MARK: - Pull to refresh: the Q draws as you pull, spins while refreshing
+// MARK: - Pull to refresh: the website's spinner, its spokes appearing as you pull, turning while refreshing
 
 struct QRefreshIndicator: View {
     /// 0...1 while pulling.
     let pull: CGFloat
     let refreshing: Bool
-    @State private var spin = false
 
     var body: some View {
-        QLogoMark(progress: refreshing ? 1 : pull, size: 40)
-            .rotationEffect(.degrees(refreshing && spin && !Motion.reduceMotion ? 360 : 0))
+        SiteSpinner(size: .lg, drawn: refreshing ? nil : pull)
+            .shadow(color: .black.opacity(0.35), radius: 3, x: 0, y: 1)
             .opacity(refreshing ? 1 : Double(min(1, pull * 1.4)))
             .frame(width: 44, height: 44)
-            .background(Color.black.opacity(0.55), in: Circle())
-            .onAppear {
-                if refreshing { withAnimation(.linear(duration: 0.9).repeatForever(autoreverses: false)) { spin = true } }
-            }
-            .onChange(of: refreshing) { _, r in
-                if r {
-                    spin = false
-                    withAnimation(.linear(duration: 0.9).repeatForever(autoreverses: false)) { spin = true }
-                } else {
-                    withAnimation(.easeOut(duration: 0.15)) { spin = false }
-                }
-            }
             .accessibilityIdentifier("refresh.indicator")
     }
 }

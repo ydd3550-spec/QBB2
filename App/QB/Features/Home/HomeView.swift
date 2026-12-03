@@ -44,11 +44,12 @@ struct HomeView: View {
 
     private var header: some View {
         VStack(spacing: 12) {
-            HStack(spacing: 12) {
-                QLogoMark(progress: 1, size: 32)
+            HStack(spacing: 10) {
+                // As on the website: the Q mark at 30 beside a 28 pt title, 10 apart.
+                QLogoMark(progress: 1, size: 30)
                     .accessibilityHidden(true)
                 Text(feed.title)
-                    .font(Typo.title())
+                    .font(.system(size: 28, weight: .bold))
                     .foregroundStyle(Theme.text)
                     .contentTransition(.opacity)
                     // Floats over the art: a soft, tight shadow keeps it readable on a light picture.

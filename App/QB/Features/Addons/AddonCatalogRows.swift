@@ -95,7 +95,7 @@ private struct AddonCatalogRow: View {
                 }
                 if opening == m.id {
                     Color.black.opacity(0.45)
-                    ProgressView().tint(.white)
+                    SiteSpinner(size: .lg)
                 }
             }
             .frame(width: Self.cardW, height: (Self.cardW * 1.5).rounded())

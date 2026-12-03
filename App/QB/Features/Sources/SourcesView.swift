@@ -71,9 +71,20 @@ struct SourcesScreen: View {
     private var addCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
-                Image(systemName: "link")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Theme.text2)
+                // Paste at the left end: one tap pastes the link and adds it (the system paste button, so iOS never
+                // asks for permission).
+                PasteButton(payloadType: String.self) { strings in
+                    guard let first = strings.first else { return }
+                    Task { @MainActor in
+                        text = first.trimmingCharacters(in: .whitespacesAndNewlines)
+                        add()
+                    }
+                }
+                .labelStyle(.iconOnly)
+                .buttonBorderShape(.circle)
+                .tint(Theme.Site.pasteFill)
+                .controlSize(.small)
+                .accessibilityIdentifier("sources.paste")
                 TextField("", text: $text, prompt: Text(L("الصق رابط الإضافة")).foregroundColor(Theme.text3))
                     .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(Theme.text)
@@ -95,19 +106,24 @@ struct SourcesScreen: View {
                     .accessibilityLabel(L("مسح"))
                     .accessibilityIdentifier("sources.clear")
                 }
+                Image(systemName: "link")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Theme.text2)
+                    .frame(width: 24)
+                    .accessibilityHidden(true)
             }
-            .padding(.horizontal, 14)
+            .padding(.leading, 8)
+            .padding(.trailing, 14)
             .frame(height: 52)
-            .background(Theme.layer2, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(fieldFocused ? Theme.hairlineStrong : Theme.hairline, lineWidth: 0.5))
+            .background(Theme.Site.field, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous)
+                .strokeBorder(fieldFocused ? Theme.hairlineStrong : Color.clear, lineWidth: 0.5))
             .environment(\.layoutDirection, .leftToRight)
 
             addButton
         }
         .padding(16)
-        .background(Theme.layer1, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
+        .background(Theme.Site.panel, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .padding(.horizontal, Theme.pad)
     }
 
@@ -120,7 +136,7 @@ struct SourcesScreen: View {
         return Button { add() } label: {
             ZStack {
                 if busy {
-                    ProgressView().tint(.black)
+                    RingSpinner(dark: true)
                         .transition(.opacity)
                 } else if justAdded {
                     Image(systemName: "checkmark")
@@ -139,7 +155,7 @@ struct SourcesScreen: View {
             .foregroundStyle(Color.black)
             .frame(maxWidth: .infinity)
             .frame(height: 48)
-            .background(Color.white.opacity(empty && !justAdded ? 0.45 : 1), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .background(Color.white.opacity(empty && !justAdded ? 0.45 : 1), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
             .animation(Motion.fade, value: state)
         }
         .buttonStyle(FlatPressStyle())
@@ -211,8 +227,7 @@ struct SourcesScreen: View {
         .padding(.vertical, 28)
         .padding(.horizontal, 24)
         .frame(maxWidth: .infinity)
-        .background(Theme.layer2, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
+        .background(Theme.Site.panel, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
         .padding(.horizontal, Theme.pad)
         .screenID("sources.empty")
     }
@@ -236,8 +251,8 @@ struct SourcesScreen: View {
                     .transition(.opacity)
                 }
             }
-            .background(Theme.layer2, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
+            .background(Theme.Site.panel, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
             .padding(.horizontal, Theme.pad)
             Text(L("التطبيق يجرّب المصادر المفعّلة ويختار الأنسب بلغة العمل الأصلية."))
                 .font(Typo.caption())

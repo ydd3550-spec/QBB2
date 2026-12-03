@@ -104,15 +104,33 @@ public enum StreamRanker {
         }
     }
 
+    /// How quickly and reliably a host starts: 0 = PixelDrain (permanent) and FSL (8 h links), 1 = everything else
+    /// (FSLv2 links often expire while the add-on still serves them), 2 = HubCloud / "Download Only" (mostly dead).
+    public static func hostTier(_ s: AddonStream) -> Int {
+        let host = (s.url.host ?? "").lowercased()
+        let t = LanguageTags.tokens(s.label)
+        let joined = " " + t.joined(separator: " ") + " "
+        if host.contains("hubcloud") || host.contains("gpdl.") || t.contains("hubcloud") || joined.contains(" download only ") {
+            return 2
+        }
+        if host.contains("pixeldrain") || t.contains("pixeldrain") || t.contains("fsl") { return 0 }
+        return 1
+    }
+
+    /// Original language first (dubbed dropped unless nothing else), then the fast hosts, then quality; HubCloud and
+    /// "Download Only" links go after everything else.
     public static func rank(_ streams: [AddonStream], original: String?) -> [AddonStream] {
         var seen = Set<URL>()
-        let scored = streams.enumerated().compactMap { i, s -> (AddonStream, Audio, Int, Int)? in
+        let scored = streams.enumerated().compactMap { i, s -> (AddonStream, Audio, Int, Int, Int)? in
             guard seen.insert(s.url).inserted else { return nil }
-            return (s, audio(of: s, original: original), qualityRank(s.quality), i)
+            return (s, audio(of: s, original: original), qualityRank(s.quality), i, hostTier(s))
         }
         let kept = scored.contains { $0.1 != .dubbed } ? scored.filter { $0.1 != .dubbed } : scored
         return kept.sorted { a, b in
+            let la = a.4 == 2, lb = b.4 == 2
+            if la != lb { return lb }
             if a.1 != b.1 { return a.1 < b.1 }
+            if a.4 != b.4 { return a.4 < b.4 }
             if a.2 != b.2 { return a.2 < b.2 }
             return a.3 < b.3
         }.map(\.0)
@@ -170,5 +188,67 @@ public enum SourceBatches {
         case .some(let v): "\(v)p"
         case .none: "Auto"
         }
+    }
+}
+
+/// Quick checks on a link before the player opens it.
+public enum LinkCheck {
+    /// A presigned link (X-Amz-Date + X-Amz-Expires) whose time is up, with a 60 s margin. False when it says nothing.
+    public static func expired(_ url: URL, now: Date = Date()) -> Bool {
+        guard let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems else { return false }
+        func value(_ name: String) -> String? { items.first { $0.name.lowercased() == name.lowercased() }?.value }
+        guard let stamp = value("X-Amz-Date"), let seconds = value("X-Amz-Expires").flatMap(Double.init) else { return false }
+        let f = DateFormatter()
+        f.calendar = Calendar(identifier: .gregorian)
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone(identifier: "UTC")
+        f.dateFormat = "yyyyMMdd'T'HHmmss'Z'"
+        guard let signed = f.date(from: stamp) else { return false }
+        return now >= signed.addingTimeInterval(seconds - 60)
+    }
+
+    /// What an HTTP answer to a small Range request means: 2xx (and 416 past the end) is alive; any other 4xx/5xx
+    /// is dead; nil (no answer in time) is unknown.
+    public enum Verdict: Equatable, Sendable { case alive, dead, unknown }
+
+    public static func verdict(status: Int?) -> Verdict {
+        guard let status else { return .unknown }
+        if (200..<300).contains(status) || status == 416 { return .alive }
+        if status >= 400 { return .dead }
+        return .unknown
+    }
+}
+
+/// Smooths a flickering on/off reading (the player's "buffering"): it turns on only after it has been on for
+/// `onAfter` seconds, and off only after it has been off for `offAfter` seconds.
+public struct Debounced: Sendable {
+    public private(set) var value = false
+    private var raw = false
+    private var since: Date?
+    public let onAfter: TimeInterval
+    public let offAfter: TimeInterval
+
+    public init(onAfter: TimeInterval, offAfter: TimeInterval) {
+        self.onAfter = onAfter
+        self.offAfter = offAfter
+    }
+
+    /// Feeds one reading; returns the smoothed value.
+    @discardableResult
+    public mutating func feed(_ reading: Bool, at now: Date = Date()) -> Bool {
+        if reading != raw {
+            raw = reading
+            since = now
+        }
+        if raw != value, let since, now.timeIntervalSince(since) >= (raw ? onAfter : offAfter) {
+            value = raw
+        }
+        return value
+    }
+
+    public mutating func reset() {
+        value = false
+        raw = false
+        since = nil
     }
 }

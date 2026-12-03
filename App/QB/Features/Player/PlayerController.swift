@@ -42,7 +42,11 @@ final class PlayerController: ObservableObject {
     @Published private(set) var found = 0
     @Published private(set) var progress: Double = 0
     @Published private(set) var quality: Int?
+    /// What he wants: playing or paused. Set only by his taps (and the reveal, the end of the film, a stop). The
+    /// play/pause icon follows this alone, never the player's own state, so it never flips by itself while the
+    /// film buffers.
     @Published private(set) var isPlaying = false
+    /// Buffering, smoothed (short blips never show).
     @Published private(set) var buffering = false
     @Published private(set) var time: Double = 0
     @Published private(set) var duration: Double = 0
@@ -88,6 +92,20 @@ final class PlayerController: ObservableObject {
     private var addonSubtitles: [AddonSubtitle] = []
     private var baseSubtitleIDs: Set<Int32>?
     private var subtitleTask: Task<Void, Never>?
+    /// The add-on answers (kept running after the start so later links still reach the sources panel).
+    private var fetchTask: Task<Void, Never>?
+    private var answeredCount = 0
+    /// Which round of asking the add-ons this is (a retry starts a new one; late answers from an old one are ignored).
+    private var round = 0
+    private var addonsDone = false
+    /// Quick checks of each link, and the links already opened.
+    private var probes: [URL: Probe] = [:]
+    private var tried: Set<URL> = []
+    /// True once a link is on screen: the order of the links is then fixed.
+    private var installed = false
+    /// "Buffering" smoothed: shown after 0.7 s of steady buffering, hidden after 0.3 s of steady playing.
+    private var bufferGate = Debounced(onAfter: 0.7, offAfter: 0.3)
+    private var lastToggle = Date.distantPast
 
     init(request: PlaybackRequest) {
         self.request = request
@@ -108,6 +126,7 @@ final class PlayerController: ObservableObject {
 
     func retry(addons: [InstalledAddon], tmdb: TMDBClient) {
         stopPlayer()
+        fetchTask?.cancel()
         answered = []
         found = 0
         progress = 0
@@ -118,7 +137,6 @@ final class PlayerController: ObservableObject {
     }
 
     private func prepare(addons: [InstalledAddon], tmdb: TMDBClient) async {
-        let began = Date()
         token = lock.begin()
         guard !addons.isEmpty else {
             phase = .noAddons
@@ -142,62 +160,76 @@ final class PlayerController: ObservableObject {
             }
         }
         guard !jobs.isEmpty else {
-            await holdAtLeast(began, 1.2)
             phase = .noMatch
             return
         }
 
-        // Ask every add-on at once; names appear as each one answers (the fastest first).
+        // Ask every add-on at once. Links are tried as soon as the FIRST add-on answers (one slow add-on never
+        // holds the start); later answers are ranked in as they arrive.
         collected = []
         addonOrder = []
+        candidates = []
+        probes = [:]
+        tried = []
+        installed = false
+        answeredCount = 0
+        addonsDone = false
         let total = jobs.count
         let client = PlaybackServices.addonClient
-        await withTaskGroup(of: (String, [AddonStream]).self) { group in
-            for (addon, sid) in jobs {
-                group.addTask {
-                    let s = (try? await client.streams(addon, type: type, id: sid)) ?? []
-                    return (addon.manifest.name, s)
+        fetchTask?.cancel()
+        round += 1
+        let thisRound = round
+        fetchTask = Task { [weak self] in
+            await withTaskGroup(of: (String, [AddonStream]).self) { group in
+                for (addon, sid) in jobs {
+                    group.addTask {
+                        let s = (try? await client.streams(addon, type: type, id: sid, timeout: 10)) ?? []
+                        return (addon.manifest.name, s)
+                    }
+                }
+                for await result in group {
+                    guard !Task.isCancelled else { return }
+                    await self?.answer(result.0, result.1, of: total, round: thisRound)
                 }
             }
-            var done = 0
-            for await result in group {
-                done += 1
-                await self.received(result.0, result.1, done: done, of: total)
-            }
-        }
-        guard !Task.isCancelled, !closed else { return }
-        candidates = StreamRanker.rank(collected, original: item.originalLanguage)
-        batches = SourceBatches.make(ranked: candidates, addonOrder: addonOrder)
-        shownBatches = min(1, batches.count)
-        guard !candidates.isEmpty else {
-            await holdAtLeast(began, 1.2)
-            withAnimation(Motion.fade) { progress = 1 }
-            phase = .noMatch
-            return
+            await self?.allAnswered(round: thisRound)
         }
 
-        // Open the links one by one behind this screen until one plays in the right language: every one of them,
-        // quietly, before he is ever told that nothing played (the first few get longer to start).
         phase = .checking
         let start = PlaybackServices.resume.resume(key) ?? 0
         var fallback: (VLCMediaPlayer, UIView, Int)?
         var chosen: (VLCMediaPlayer, UIView, Int)?
-        let tries = candidates.count
-        for i in 0..<tries {
-            guard !Task.isCancelled, !closed else { break }
-            guard lock.beginSwitch(token, i == 0 ? .preparing : .languageMismatch) else { break }
-            let outcome = await open(candidates[i], at: start, paused: true, timeout: i < 4 ? 12 : 8)
+        var afterFallback = 0
+        while !Task.isCancelled, !closed {
+            guard let next = nextCandidate() else {
+                // Nothing to try right now: wait for answers or checks, or stop when everything is in.
+                if addonsDone && !probesPending { break }
+                try? await Task.sleep(nanoseconds: 80_000_000)
+                continue
+            }
+            let s = candidates[next]
+            tried.insert(s.url)
+            guard lock.beginSwitch(token, tried.count == 1 ? .preparing : .languageMismatch) else { break }
+            let live = probes[s.url] == .alive
+            let outcome = await open(s, at: start, paused: true, timeout: live ? 8 : 5)
             lock.endSwitch(token)
-            withAnimation(Motion.smoothOut(0.4)) { progress = 0.45 + 0.5 * Double(i + 1) / Double(tries) }
+            withAnimation(Motion.smoothOut(0.3)) {
+                progress = min(0.95, max(progress, 0.45 + 0.5 * Double(tried.count) / Double(max(tried.count + 1, candidates.count))))
+            }
             guard let o = outcome else {
-                failedURLs.insert(candidates[i].url)
+                failedURLs.insert(s.url)
+                if fallback != nil { afterFallback += 1 }
+                if fallback != nil && afterFallback >= 3 { break }
                 continue
             }
+            let index = candidates.firstIndex(of: s) ?? next
             if o.missing {
-                if fallback == nil { fallback = (o.player, o.view, i) } else { discard(o.player, o.view) }
+                // Plays, but every sound track is in another language: kept, and at most 3 more links are tried.
+                if fallback == nil { fallback = (o.player, o.view, index) } else { discard(o.player, o.view); afterFallback += 1 }
+                if afterFallback >= 3 { break }
                 continue
             }
-            chosen = (o.player, o.view, i)
+            chosen = (o.player, o.view, index)
             break
         }
         if chosen != nil, let f = fallback {
@@ -210,35 +242,132 @@ final class PlayerController: ObservableObject {
             return
         }
         guard let pick = chosen ?? fallback else {
-            await holdAtLeast(began, 1.2)
-            phase = .failed
+            withAnimation(Motion.fade) { progress = 1 }
+            phase = candidates.isEmpty ? .noMatch : .failed
             return
         }
         install(pick.0, pick.1, index: pick.2)
+        installed = true
         withAnimation(Motion.smoothOut(0.3)) { progress = 1 }
-        await holdAtLeast(began, 2.2)
         guard !closed else { return }
         reveal()
+    }
+
+    private func answer(_ name: String, _ streams: [AddonStream], of total: Int, round r: Int) {
+        guard r == round else { return }
+        answeredCount += 1
+        received(name, streams, done: answeredCount, of: total)
+    }
+
+    private func allAnswered(round r: Int) {
+        guard r == round else { return }
+        addonsDone = true
     }
 
     private func received(_ name: String, _ streams: [AddonStream], done: Int, of total: Int) {
         collected += streams
         if let id = streams.first?.addonID, !addonOrder.contains(id) { addonOrder.append(id) }
+        let ranked = StreamRanker.rank(collected, original: request.item.originalLanguage)
+        if installed {
+            // After the film is on screen the order never changes (the one playing keeps its place); new links go last.
+            let known = Set(candidates.map(\.url))
+            candidates += ranked.filter { !known.contains($0.url) }
+        } else {
+            candidates = ranked
+        }
+        batches = SourceBatches.make(ranked: candidates, addonOrder: addonOrder)
+        shownBatches = max(shownBatches, min(1, batches.count))
+        for c in candidates where probes[c.url] == nil { probe(c) }
         withAnimation(Motion.reduceMotion ? Motion.fade : Motion.smoothOut(0.4)) {
             if !streams.isEmpty && !answered.contains(name) { answered.append(name) }
-            found = StreamRanker.rank(collected, original: request.item.originalLanguage).count
-            progress = 0.45 * Double(done) / Double(max(1, total))
+            found = candidates.count
+            progress = max(progress, 0.45 * Double(done) / Double(max(1, total)))
         }
     }
 
-    private func holdAtLeast(_ began: Date, _ seconds: Double) async {
-        let left = seconds - Date().timeIntervalSince(began)
-        if left > 0 { try? await Task.sleep(nanoseconds: UInt64(left * 1_000_000_000)) }
+    // MARK: quick link checks (in parallel, 2.5 s each)
+
+    /// The best link to open now: in rank order, skipping dead ones and ones already tried. A link still being
+    /// checked holds the queue for at most 1.2 s, then the next live one goes first.
+    private func nextCandidate() -> Int? {
+        let now = Date()
+        for (i, c) in candidates.enumerated() where !tried.contains(c.url) {
+            switch probes[c.url] {
+            case .some(.alive), .some(.unknown): return i
+            case .some(.dead): continue
+            case .some(.pending(let since)):
+                if now.timeIntervalSince(since) < 1.2 { return nil }
+                continue
+            case .none:
+                return nil
+            }
+        }
+        // Only links still being checked are left: wait for them.
+        return nil
+    }
+
+    private var probesPending: Bool {
+        candidates.contains { c in
+            guard !tried.contains(c.url) else { return false }
+            if case .some(.pending) = probes[c.url] { return true }
+            return probes[c.url] == nil
+        }
+    }
+
+    private enum Probe: Equatable {
+        case pending(Date), alive, dead, unknown
+    }
+
+    private static let probeSession: URLSession = {
+        let c = URLSessionConfiguration.ephemeral
+        c.timeoutIntervalForRequest = 2.5
+        c.timeoutIntervalForResource = 3
+        c.httpMaximumConnectionsPerHost = 4
+        c.requestCachePolicy = .reloadIgnoringLocalCacheData
+        return URLSession(configuration: c)
+    }()
+
+    /// Asks for the first two bytes (redirects followed). 2xx = alive; 400/403/404/5xx = dead (expired or gone);
+    /// no answer in 2.5 s = unknown (tried last, with a short timeout). Signed links past their time are dead at once.
+    private func probe(_ s: AddonStream) {
+        if LinkCheck.expired(s.url) {
+            probes[s.url] = .dead
+            failedURLs.insert(s.url)
+            return
+        }
+        guard let scheme = s.url.scheme?.lowercased(), scheme == "http" || scheme == "https" else {
+            probes[s.url] = .unknown
+            return
+        }
+        probes[s.url] = .pending(Date())
+        let url = s.url
+        Task { [weak self] in
+            var req = URLRequest(url: url, timeoutInterval: 2.5)
+            req.httpMethod = "GET"
+            req.setValue("bytes=0-1", forHTTPHeaderField: "Range")
+            var status: Int?
+            do {
+                let (bytes, resp) = try await Self.probeSession.bytes(for: req)
+                status = (resp as? HTTPURLResponse)?.statusCode
+                bytes.task.cancel()
+            } catch {
+                status = nil
+            }
+            guard let self else { return }
+            switch LinkCheck.verdict(status: status) {
+            case .alive: self.probes[url] = .alive
+            case .dead:
+                self.probes[url] = .dead
+                self.failedURLs.insert(url)
+            case .unknown: self.probes[url] = .unknown
+            }
+        }
     }
 
     /// Opens one link under the current picture, muted. Returns the player once it shows frames, with `missing`
-    /// true when every audio track is labeled in another language. Nil when it does not play within `timeout`.
-    private func open(_ stream: AddonStream, at start: Double, paused: Bool, timeout: TimeInterval = 12) async -> (player: VLCMediaPlayer, view: UIView, missing: Bool)? {
+    /// true when every audio track is labeled in another language. Nil when it fails (error, stopped, ended, stuck
+    /// opening) or does not play within `timeout`.
+    private func open(_ stream: AddonStream, at start: Double, paused: Bool, timeout: TimeInterval = 8) async -> (player: VLCMediaPlayer, view: UIView, missing: Bool)? {
         let view = UIView(frame: container.bounds)
         view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         view.backgroundColor = .black
@@ -247,16 +376,30 @@ final class PlayerController: ObservableObject {
         let p = VLCMediaPlayer()
         p.drawable = view
         let media = VLCMedia(url: stream.url)
-        media.addOption(":network-caching=1500")
+        media.addOption(":network-caching=800")
+        media.addOption(":http-reconnect")
         if start >= 1 { media.addOption(":start-time=\(Int(start))") }
         p.media = media
         Self.mute(p, true)
         p.play()
-        let deadline = Date().addingTimeInterval(timeout)
+        let began = Date()
+        let deadline = began.addingTimeInterval(timeout)
+        var seenActive = false
+        var openingSince: Date?
         while Date() < deadline {
             if closed || Task.isCancelled { break }
             let st = p.state
+            let elapsed = Date().timeIntervalSince(began)
             if st == .error || st == .ended { break }
+            // VLC often reports a link that would not open (400/403/404) as stopped: that is a failure too.
+            if st == .stopped && (seenActive || elapsed > 1.5) { break }
+            if st == .opening {
+                if openingSince == nil { openingSince = Date() }
+                if let o = openingSince, Date().timeIntervalSince(o) > 4.5 { break }
+            } else {
+                openingSince = nil
+            }
+            if st == .opening || st == .buffering || st == .playing || st == .esAdded { seenActive = true }
             if p.isPlaying && p.time.intValue > 0 {
                 if paused { p.pause() }
                 // Audio tracks: keep the original language when the file says which is which.
@@ -271,7 +414,7 @@ final class PlayerController: ObservableObject {
                 quality = stream.quality
                 return (player: p, view: view, missing: missing)
             }
-            try? await Task.sleep(nanoseconds: 200_000_000)
+            try? await Task.sleep(nanoseconds: 100_000_000)
         }
         discard(p, view)
         return nil
@@ -307,6 +450,8 @@ final class PlayerController: ObservableObject {
         guard let p = player else { return }
         Self.mute(p, false)
         p.play()
+        isPlaying = true
+        bufferGate.reset()
         withAnimation(Motion.reduceMotion ? Motion.fade : Motion.smoothOut(0.5)) { phase = .playing }
         UIApplication.shared.isIdleTimerDisabled = true
         startTicker()
@@ -316,7 +461,7 @@ final class PlayerController: ObservableObject {
 
     private func startTicker() {
         ticker?.invalidate()
-        let t = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
+        let t = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
         RunLoop.main.add(t, forMode: .common)
@@ -332,15 +477,20 @@ final class PlayerController: ObservableObject {
             if abs(t - time) >= 0.25 { time = t }
         }
         let playing = p.isPlaying
-        if playing != isPlaying { isPlaying = playing }
-        let buf = p.state == .buffering && !playing
+        // He wants it playing but VLC is not (yet) showing frames: buffering, smoothed so it never flickers.
+        let raw = isPlaying && (p.state == .buffering || p.state == .opening || !playing)
+        let buf = bufferGate.feed(raw)
         if buf != buffering { buffering = buf }
         if audioTracks.isEmpty || baseSubtitleIDs == nil { readTracks() }
         if playing, Date().timeIntervalSince(lastSave) >= 5 { savePosition(flush: false) }
         let st = p.state
         let endedEarly = st == .ended && duration > 0 && time < duration * 0.9
-        if st == .error || endedEarly { recover() }
-        if st == .ended && !endedEarly && isPlaying == false { savePosition(flush: true) }
+        // A link that dies (error, or VLC simply stops while he wants it playing): the next one at the same second.
+        if st == .error || endedEarly || (st == .stopped && isPlaying && time > 0) { recover() }
+        if st == .ended && !endedEarly && isPlaying {
+            isPlaying = false
+            savePosition(flush: true)
+        }
     }
 
     /// Audio tracks with clean names ("English 5.1", never the release site), and the file's own subtitles.
@@ -439,7 +589,7 @@ final class PlayerController: ObservableObject {
                 switchingURL = nil
                 return
             }
-            let o = await open(s, at: at, paused: false, timeout: 15)
+            let o = await open(s, at: at, paused: false, timeout: 10)
             lock.endSwitch(token)
             if let o, !closed {
                 Self.mute(o.player, false)
@@ -469,8 +619,10 @@ final class PlayerController: ObservableObject {
             var swapped = false
             var i = current + 1
             while i < candidates.count, !closed {
-                if let o = await open(candidates[i], at: at, paused: false) {
+                if probes[candidates[i].url] == .dead { i += 1; continue }
+                if let o = await open(candidates[i], at: at, paused: false, timeout: 8) {
                     Self.mute(o.player, false)
+                    if !isPlaying { o.player.pause() }
                     install(o.player, o.view, index: i)
                     swapped = true
                     break
@@ -489,15 +641,22 @@ final class PlayerController: ObservableObject {
 
     // MARK: controls
 
+    /// One tap, one change: from what he wanted before (never from the player's own state, which flickers while
+    /// buffering). A second event within 0.2 s of the first (one touch delivered twice) is ignored.
     func togglePlay() {
         guard let p = player else { return }
-        if p.isPlaying {
-            p.pause()
+        let now = Date()
+        guard now.timeIntervalSince(lastToggle) > 0.2 else { return }
+        lastToggle = now
+        if isPlaying {
             isPlaying = false
+            p.pause()
+            bufferGate.reset()
+            buffering = false
             savePosition(flush: true)
         } else {
-            p.play()
             isPlaying = true
+            p.play()
         }
     }
 
@@ -542,6 +701,7 @@ final class PlayerController: ObservableObject {
         savePosition(flush: true)
         closed = true
         task?.cancel()
+        fetchTask?.cancel()
         subtitleTask?.cancel()
         stopPlayer()
         UIApplication.shared.isIdleTimerDisabled = false

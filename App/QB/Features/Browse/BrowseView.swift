@@ -186,7 +186,7 @@ private struct BrowseGrid: View {
                     }
                     .padding(.horizontal, Theme.pad)
                     if model.loading && !model.items.isEmpty {
-                        HStack { Spacer(); ProgressView().tint(.white); Spacer() }
+                        HStack { Spacer(); SiteSpinner(size: .lg); Spacer() }
                     }
                     TabBarSpacer()
                 }

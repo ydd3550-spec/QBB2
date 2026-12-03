@@ -103,6 +103,9 @@ struct RawReleaseCountry: Decodable {
 }
 struct RawReleaseDate: Decodable {
     let certification: String?
+    /// 1 premiere, 2 limited theatrical, 3 theatrical, 4 digital, 5 physical, 6 TV.
+    var type: Int? = nil
+    var release_date: String? = nil
 }
 struct RawContentRatings: Decodable {
     let results: [RawContentRating]?

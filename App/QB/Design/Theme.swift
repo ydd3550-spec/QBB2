@@ -12,14 +12,44 @@ enum Theme {
     static let accentSoft = Color(white: 0.82)
     static let text = Color.white
     static let text2 = Color.white.opacity(0.80)
-    static let text3 = Color.white.opacity(0.62)
+    static let text3 = Color.white.opacity(0.58)
 
-    /// Layered surfaces, darkest to lightest (#0B0B0B, #121212, #1C1C1C, #242424), pure neutral.
-    static let layer1 = Color(white: 11 / 255)
-    static let layer2 = Color(white: 18 / 255)
-    static let card = Color(white: 28 / 255)
-    static let cardHigh = Color(white: 36 / 255)
-    static let placeholder = Color(white: 22 / 255)
+    /// Layered surfaces, the website's values (styles.css): --surface #121212, --surface-2 #1C1C1E, the window
+    /// surface #141416 (--lg-surface), and #121212 behind every picture frame (.frame).
+    static let layer1 = Site.window
+    static let layer2 = Site.surface
+    static let card = Site.surface2
+    static let cardHigh = Site.surface2
+    static let placeholder = Site.surface
+
+    /// Every grey the website uses (qbb2-web src/styles.css and Glisse), by where it is used there.
+    enum Site {
+        static func rgb(_ r: Double, _ g: Double, _ b: Double, _ a: Double = 1) -> Color {
+            Color(red: r / 255, green: g / 255, blue: b / 255).opacity(a)
+        }
+        /// --surface: frames, rows, segmented wells.
+        static let surface = rgb(18, 18, 18)
+        /// --surface-2: platform tiles, raised chips.
+        static let surface2 = rgb(28, 28, 30)
+        /// --lg-surface (rgb 20 20 22 / 0.94): windows (trailer, settings), menus, sheets. #141416.
+        static let window = rgb(20, 20, 22)
+        static let windowAlpha = 0.94
+        /// --lg-glass (rgb 34 34 36 / 0.58): glass buttons, pills, the tab bar.
+        static let glass = rgb(34, 34, 36, 0.58)
+        /// Sources page: panels #121214, the link field #1F1F22.
+        static let panel = rgb(18, 18, 20)
+        static let field = rgb(31, 31, 34)
+        /// The paste button inside the link field (one step lighter than the field).
+        static let pasteFill = rgb(44, 44, 46)
+        /// Player: round controls and pills rgb(38 38 40 / 0.72), pressed rgb(80 80 82 / 0.85), lists
+        /// rgb(30 30 32 / 0.9), the sources side panel rgb(24 24 26 / 0.94).
+        static let playerControl = rgb(38, 38, 40, 0.72)
+        static let playerPressed = rgb(80, 80, 82, 0.85)
+        static let playerList = rgb(30, 30, 32, 0.9)
+        static let playerSide = rgb(24, 24, 26, 0.94)
+        /// Rating ring track (white 16%).
+        static let ringTrack = Color.white.opacity(0.16)
+    }
     static let hairline = Color.white.opacity(0.12)
     static let hairlineStrong = Color.white.opacity(0.28)
     static let control = Color.white.opacity(0.14)
@@ -98,5 +128,28 @@ extension View {
         return self
             .environment(\.layoutDirection, rtl ? .rightToLeft : .leftToRight)
             .multilineTextAlignment(.leading)
+    }
+}
+
+/// The website's Glisse glass on buttons and pills: rgb(34 34 36 / 0.58) over a light blur, a 14% rim.
+struct SiteGlass<S: InsettableShape>: View {
+    let shape: S
+    var dim = false
+
+    var body: some View {
+        ZStack {
+            shape.fill(.ultraThinMaterial)
+            shape.fill(Theme.Site.glass)
+        }
+        .environment(\.colorScheme, .dark)
+        .opacity(dim ? 0.6 : 1)
+        .overlay(shape.strokeBorder(Color.white.opacity(0.14), lineWidth: 0.5))
+    }
+}
+
+extension View {
+    /// Site glass behind a control, in a continuous rounded rectangle.
+    func siteGlass(_ radius: CGFloat, dim: Bool = false) -> some View {
+        background(SiteGlass(shape: RoundedRectangle(cornerRadius: radius, style: .continuous), dim: dim))
     }
 }

@@ -191,13 +191,7 @@ struct PreparingView: View {
 
     private var progressBlock: some View {
         VStack(spacing: 12) {
-            ZStack(alignment: .leading) {
-                Capsule().fill(Color.white.opacity(0.16)).frame(width: 176, height: 3)
-                Capsule().fill(Color.white).frame(width: max(6, 176 * min(1, max(0.04, player.progress))), height: 3)
-            }
-            .frame(width: 176, alignment: .leading)
-            .environment(\.layoutDirection, .leftToRight)
-            .accessibilityHidden(true)
+            LoadingLine(width: 176)
             Text(status)
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(Theme.text)
@@ -225,55 +219,26 @@ struct PreparingView: View {
 
     // MARK: calm ending when nothing can play
 
-    /// Every source was already tried quietly before this shows. Nothing played: one short line and one way on
-    /// (another source); the X at the top goes back to the title's page.
+    /// Every source was already tried quietly before this shows. No can't-play words, ever (as on the website): only
+    /// the way on. The X at the top goes back to the title's page.
     private var message: some View {
-        let title: String, text: String?
-        switch player.phase {
-        case .noAddons:
-            title = L("ما عندك مصادر بعد")
-            text = L("أضف إضافة تشغيل برابطها، وبعدها اضغط تشغيل مرة ثانية.")
-        case .noMatch:
-            title = L("ما لقينا هذا العمل في مصادرك")
-            text = L("جرّب تضيف إضافة ثانية، أو ارجع له بعدين.")
-        default:
-            title = L("ما اشتغل هالمصدر")
-            text = nil
-        }
-        return VStack(spacing: 10) {
-            Text(title)
-                .font(.system(size: 18, weight: .bold))
-                .foregroundStyle(Theme.text)
-                .multilineTextAlignment(.center)
-                .accessibilityIdentifier("prepare.title.message")
-            if let text {
-                Text(text)
-                    .font(Typo.secondary())
-                    .foregroundStyle(Theme.text2)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
+        HStack(spacing: 12) {
+            switch player.phase {
+            case .noAddons:
+                PrimaryButton(title: L("أضف مصدر"), icon: "plus", height: 44) { onSources() }
+                    .frame(width: 170)
+                    .accessibilityIdentifier("prepare.addSource")
+            case .noMatch:
+                PrimaryButton(title: L("المصادر"), height: 44) { onSources() }
+                    .frame(width: 160)
+                    .accessibilityIdentifier("prepare.sources")
+            default:
+                PrimaryButton(title: L("مصدر ثاني"), height: 44) { onOtherSource() }
+                    .frame(width: 180)
+                    .accessibilityIdentifier("prepare.otherSource")
             }
-            HStack(spacing: 12) {
-                switch player.phase {
-                case .noAddons:
-                    PrimaryButton(title: L("أضف مصدر"), icon: "plus", height: 44) { onSources() }
-                        .frame(width: 170)
-                        .accessibilityIdentifier("prepare.addSource")
-                case .noMatch:
-                    SecondaryButton(title: L("المصادر"), height: 44) { onSources() }
-                        .frame(width: 150)
-                        .accessibilityIdentifier("prepare.sources")
-                    PrimaryButton(title: L("رجوع"), height: 44) { onClose() }
-                        .frame(width: 150)
-                        .accessibilityIdentifier("prepare.back")
-                default:
-                    PrimaryButton(title: L("مصدر ثاني"), height: 44) { onOtherSource() }
-                        .frame(width: 180)
-                        .accessibilityIdentifier("prepare.otherSource")
-                }
-            }
-            .padding(.top, 8)
         }
+        .padding(.top, 8)
         .screenID("prepare.message")
     }
 }

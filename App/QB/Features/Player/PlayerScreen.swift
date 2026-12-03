@@ -14,8 +14,10 @@ struct PlayerScreen: View {
     /// The list open over the film (one at a time): sound, subtitles, or the sources side panel.
     @State private var panel: PlayerPanel?
     @State private var scrub: Double?
-    @State private var rippleSide = 0
-    @State private var rippleID = 0
+    /// Double tap on a side: the 10 s button on that side answers with a small bounce of its icon.
+    @State private var backBounce = 0
+    @State private var fwdBounce = 0
+    @State private var lastTap: (side: Int, at: Date)?
     @State private var leaving = false
     /// Where the الصوت and الترجمة buttons are (the lists grow out of them and fold back into them).
     @State private var audioButton: CGRect = .zero
@@ -37,11 +39,10 @@ struct PlayerScreen: View {
                     .accessibilityHidden(true)
                 if player.phase == .playing {
                     gestureLayer
-                    if player.buffering {
-                        ProgressView()
-                            .controlSize(.large)
-                            .tint(.white)
+                    if player.buffering && !controls {
+                        RingSpinner(size: 34)
                             .allowsHitTesting(false)
+                            .transition(.opacity)
                     }
                     if controls {
                         controlsLayer
@@ -184,7 +185,9 @@ struct PlayerScreen: View {
         if controls { scheduleHide() }
     }
 
-    // MARK: gestures: tap shows or hides the controls, double tap on a side jumps 10 s (physical sides)
+    // MARK: gestures: one tap shows or hides the controls at once (no waiting to see if a second tap comes); a second
+    // tap on the same side within 0.3 s jumps 10 s (physical sides) and keeps the controls up, its button's icon
+    // answering with a small bounce. Each further quick tap jumps another 10 s.
 
     private var gestureLayer: some View {
         HStack(spacing: 0) {
@@ -193,42 +196,27 @@ struct PlayerScreen: View {
         }
         .environment(\.layoutDirection, .leftToRight)
         .ignoresSafeArea()
-        .overlay {
-            if rippleSide != 0 {
-                HStack {
-                    if rippleSide > 0 { Spacer() }
-                    Image(systemName: rippleSide > 0 ? "goforward.10" : "gobackward.10")
-                        .font(.system(size: 26, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .frame(width: 84, height: 84)
-                        .background(Color.white.opacity(0.14), in: Circle())
-                        .padding(.horizontal, 72)
-                        .id(rippleID)
-                        .transition(.opacity.combined(with: .scale(scale: 0.8)))
-                    if rippleSide < 0 { Spacer() }
-                }
-                .environment(\.layoutDirection, .leftToRight)
-                .allowsHitTesting(false)
-            }
-        }
-        .animation(Motion.fade, value: rippleID)
     }
 
     private func side(_ dir: Int) -> some View {
         Color.clear
             .contentShape(Rectangle())
-            .onTapGesture(count: 2) {
-                Haptics.press()
-                player.skip(Double(dir) * 10)
-                rippleSide = dir
-                rippleID += 1
-                let id = rippleID
-                Task {
-                    try? await Task.sleep(nanoseconds: 600_000_000)
-                    if rippleID == id { rippleSide = 0 }
-                }
-            }
-            .onTapGesture(count: 1) { toggleControls() }
+            .onTapGesture { tapped(dir) }
+    }
+
+    private func tapped(_ dir: Int) {
+        let now = Date()
+        if let l = lastTap, l.side == dir, now.timeIntervalSince(l.at) < 0.3 {
+            lastTap = (dir, now)
+            Haptics.press()
+            player.skip(Double(dir) * 10)
+            if dir < 0 { backBounce += 1 } else { fwdBounce += 1 }
+            if !controls { withAnimation(Motion.fade) { controls = true } }
+            scheduleHide()
+            return
+        }
+        lastTap = (dir, now)
+        toggleControls()
     }
 
     // MARK: controls
@@ -290,10 +278,13 @@ struct PlayerScreen: View {
                 }
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { subtitleButton = $0 }
             }
-            chromeButton(icon: "speaker.wave.2.fill", title: L("الصوت"), id: "player.audio", open: panel == .audio) {
-                openPanel(.audio)
+            // Only when the file has more than one sound track (nothing to choose otherwise).
+            if player.audioTracks.count > 1 {
+                chromeButton(icon: "speaker.wave.2.fill", title: L("الصوت"), id: "player.audio", open: panel == .audio) {
+                    openPanel(.audio)
+                }
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { audioButton = $0 }
             }
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { audioButton = $0 }
         }
     }
 
@@ -306,8 +297,7 @@ struct PlayerScreen: View {
             .foregroundStyle(.white)
             .padding(.horizontal, 14)
             .frame(height: 36)
-            .background(PlayerChrome.fill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
+            .background(PlayerChrome.glass(RoundedRectangle(cornerRadius: 12, style: .continuous)))
             // The list covers its own button while open (it grew out of it).
             .opacity(open ? 0 : 1)
         }
@@ -317,17 +307,21 @@ struct PlayerScreen: View {
 
     private var transport: some View {
         HStack(spacing: 56) {
-            PlayerRoundButton(icon: "gobackward.10", size: 52, label: L("رجوع 10 ثواني")) {
+            PlayerRoundButton(icon: "gobackward.10", size: 52, label: L("رجوع 10 ثواني"), bounce: backBounce) {
                 player.skip(-10)
                 scheduleHide()
             }
             .accessibilityIdentifier("player.back10")
+            // The icon shows what he chose (never the player's flickering state); while it buffers, the site's ring
+            // turns inside the same button.
             PlayerRoundButton(icon: player.isPlaying ? "pause.fill" : "play.fill", size: 72,
-                              label: player.isPlaying ? L("إيقاف مؤقت") : L("تشغيل")) {
+                              label: player.isPlaying ? L("إيقاف مؤقت") : L("تشغيل"),
+                              busy: player.buffering && player.isPlaying) {
                 player.togglePlay()
+                scheduleHide()
             }
             .accessibilityIdentifier("player.playPause")
-            PlayerRoundButton(icon: "goforward.10", size: 52, label: L("تقديم 10 ثواني")) {
+            PlayerRoundButton(icon: "goforward.10", size: 52, label: L("تقديم 10 ثواني"), bounce: fwdBounce) {
                 player.skip(10)
                 scheduleHide()
             }
@@ -356,8 +350,7 @@ struct PlayerScreen: View {
         return list(kind: kind, listHeight: listH, rows: rows)
             .environment(\.layoutDirection, direction)
             .frame(width: Self.listWidth, height: panelH, alignment: .top)
-            .background(PlayerChrome.sheet, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
+            .background(PlayerChrome.list(RoundedRectangle(cornerRadius: 20, style: .continuous)))
             .compositingGroup()
             .position(x: left + Self.listWidth / 2, y: top + panelH / 2)
             .transition(.modifier(active: GenieFold(progress: 0, anchor: unit, reduce: Motion.reduceMotion),
@@ -446,9 +439,6 @@ struct PlayerScreen: View {
     private var stoppedCard: some View {
         ZStack(alignment: .topLeading) {
             VStack(spacing: 16) {
-                Text(L("ما اشتغل هالمصدر"))
-                    .font(.system(size: 18, weight: .bold))
-                    .foregroundStyle(Theme.text)
                 PrimaryButton(title: L("مصدر ثاني"), height: 44) { openPanel(.sources) }
                     .frame(width: 180)
                     .accessibilityIdentifier("player.otherSource")
@@ -514,7 +504,7 @@ struct SourcesPanel: View {
                     .background {
                         ZStack {
                             Rectangle().fill(.ultraThinMaterial)
-                            Color(white: 0.07).opacity(0.88)
+                            Theme.Site.playerSide
                         }
                         .environment(\.colorScheme, .dark)
                         .ignoresSafeArea()
@@ -542,7 +532,7 @@ struct SourcesPanel: View {
                     Text(L("المصادر"))
                         .font(.system(size: 18, weight: .bold))
                         .foregroundStyle(Theme.text)
-                    Text(current.map { "\(SourceBatches.qualityLabel($0.quality)) · \($0.addonName)" } ?? L("ما فيه مصدر شغّال الحين"))
+                    Text(current.map { "\(SourceBatches.qualityLabel($0.quality)) · \($0.addonName)" } ?? " ")
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(Theme.text2)
                         .lineLimit(1)
@@ -568,12 +558,6 @@ struct SourcesPanel: View {
                             row(s, id: "source.\(k).\(j)")
                         }
                     }
-                    if player.batches.isEmpty {
-                        Text(L("ما وصلنا أي رابط من مصادرك لهذا العمل."))
-                            .font(Typo.secondary())
-                            .foregroundStyle(Theme.text2)
-                            .padding(.vertical, 12)
-                    }
                     moreButton
                         .padding(.top, 10)
                 }
@@ -596,14 +580,14 @@ struct SourcesPanel: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(SourceBatches.qualityLabel(s.quality))
                         .font(.system(size: 15, weight: .bold))
-                    Text(failed ? s.addonName + " · " + L("ما اشتغل") : s.addonName)
+                    Text(s.addonName)
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(on ? Color.black.opacity(0.6) : Theme.text3)
                         .lineLimit(1)
                 }
                 Spacer(minLength: 6)
                 if busy {
-                    ProgressView().tint(on ? .black : .white)
+                    RingSpinner(dark: on)
                 } else if on {
                     Image(systemName: "checkmark").font(.system(size: 13, weight: .bold))
                 }
@@ -635,22 +619,18 @@ struct SourcesPanel: View {
         } label: {
             HStack(spacing: 8) {
                 if searching {
-                    ProgressView().tint(.white).controlSize(.small)
+                    RingSpinner(dark: true)
                     Text(L("جارٍ البحث..."))
-                } else if noMore {
-                    Text(L("ما فيه مصادر ثانية"))
-                        .foregroundStyle(Theme.text3)
                 } else {
                     Text(L("جرّب مصدر ثاني"))
                 }
             }
             .font(.system(size: 15, weight: .semibold))
-            .foregroundStyle(.white)
+            .foregroundStyle(noMore ? Theme.text3 : Color.black)
             .frame(maxWidth: .infinity)
             .frame(height: 46)
-            .background(Color.white.opacity(noMore ? 0.05 : 0.14), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
-            .opacity(noMore ? 0.6 : 1)
+            .background(noMore ? Color.white.opacity(0.1) : Color.white, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+            .opacity(noMore ? 0.7 : 1)
             .animation(Motion.fade, value: searching)
         }
         .buttonStyle(FlatPressStyle())
@@ -678,10 +658,25 @@ struct SourcesPanel: View {
     }
 }
 
-/// Solid greys of the player chrome (never light glass over the picture).
+/// The website's player greys: round controls and pills rgb(38 38 40 / 0.72) over a blur, lists rgb(30 30 32 / 0.9)
+/// over a stronger blur (styles.css .pl-round, .pl-pill, .pl-pop). Dark only, so the picture never shows through
+/// lighter.
 enum PlayerChrome {
-    static let fill = Color(white: 0.16)
-    static let sheet = Color(white: 42 / 255)
+    static func glass<S: Shape>(_ shape: S) -> some View {
+        ZStack {
+            shape.fill(.ultraThinMaterial)
+            shape.fill(Theme.Site.playerControl)
+        }
+        .environment(\.colorScheme, .dark)
+    }
+
+    static func list<S: Shape>(_ shape: S) -> some View {
+        ZStack {
+            shape.fill(.thinMaterial)
+            shape.fill(Theme.Site.playerList)
+        }
+        .environment(\.colorScheme, .dark)
+    }
 }
 
 /// Round control: solid dark grey, white symbol at full opacity, fine border. No scale (stays pixel sharp).
@@ -689,6 +684,10 @@ struct PlayerRoundButton: View {
     let icon: String
     var size: CGFloat = 52
     let label: String
+    /// Changes when a double tap jumped: the icon gives one small bounce (Reduce Motion: a soft pulse).
+    var bounce = 0
+    /// The site's ring turning inside the button (buffering).
+    var busy = false
     let action: () -> Void
 
     var body: some View {
@@ -696,18 +695,35 @@ struct PlayerRoundButton: View {
             Haptics.press()
             action()
         } label: {
-            Image(systemName: icon)
-                .font(.system(size: (size * 0.4).rounded(), weight: .semibold))
-                .foregroundStyle(.white)
-                .contentTransition(.symbolEffect(.replace))
+            ZStack {
+                Image(systemName: icon)
+                    .font(.system(size: (size * 0.4).rounded(), weight: .semibold))
+                    .foregroundStyle(.white)
+                    .contentTransition(.identity)
+                    .modifier(BounceOnChange(trigger: bounce))
+                    .opacity(busy ? 0 : 1)
+                if busy {
+                    RingSpinner(size: (size * 0.36).rounded())
+                }
+            }
                 .frame(width: size, height: size)
-                .background(PlayerChrome.fill, in: Circle())
-                .overlay(Circle().strokeBorder(Theme.hairline, lineWidth: 0.5))
+                .background(PlayerChrome.glass(Circle()))
                 .frame(width: max(44, size), height: max(44, size))
                 .contentShape(Circle())
         }
         .buttonStyle(FlatPressStyle())
         .accessibilityLabel(label)
+    }
+}
+
+private struct BounceOnChange: ViewModifier {
+    let trigger: Int
+    func body(content: Content) -> some View {
+        if Motion.reduceMotion {
+            content.symbolEffect(.pulse, options: .nonRepeating, value: trigger)
+        } else {
+            content.symbolEffect(.bounce, options: .nonRepeating, value: trigger)
+        }
     }
 }
 
@@ -733,6 +749,8 @@ struct Scrubber: View {
                     Circle().fill(Color.white).frame(width: knob, height: knob)
                         .offset(x: min(max(0, w * frac - knob / 2), w - knob))
                 }
+                // Between the player's quarter-second readings the bar glides (never while his finger drags it).
+                .animation(active ? nil : .linear(duration: 0.25), value: frac)
                 .frame(width: w, height: 32)
                 .contentShape(Rectangle())
                 .overlay(alignment: .topLeading) {

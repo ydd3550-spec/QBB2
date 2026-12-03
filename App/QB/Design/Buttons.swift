@@ -108,8 +108,7 @@ struct SecondaryButton: View {
             .foregroundStyle(.white)
             .frame(maxWidth: .infinity)
             .frame(height: height)
-            .background(Color.white.opacity(0.16), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.hairlineStrong, lineWidth: 0.5))
+            .siteGlass(12)
         }
         .buttonStyle(PressStyle())
     }
@@ -128,8 +127,9 @@ struct CircleButton: View {
                 .font(.system(size: (size * 0.4).rounded(), weight: .bold))
                 .foregroundStyle(filled ? Color.black : Color.white)
                 .frame(width: size, height: size)
-                .background(filled ? Color.white : Theme.cardHigh, in: Circle())
-                .overlay(Circle().strokeBorder(Theme.hairline, lineWidth: filled ? 0 : 0.5))
+                .background {
+                    if filled { Circle().fill(Color.white) } else { SiteGlass(shape: Circle()) }
+                }
                 .frame(width: max(44, size), height: max(44, size))
         }
         .buttonStyle(FlatPressStyle())
@@ -168,11 +168,11 @@ struct BoxButton: View {
             .frame(maxWidth: look == .wide ? .infinity : height)
             .frame(width: look == .icon ? height : nil, height: height)
             .background {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(saved ? AnyShapeStyle(Color.white) : AnyShapeStyle(Color.white.opacity(0.16)))
+                ZStack {
+                    SiteGlass(shape: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white).opacity(saved ? 1 : 0)
+                }
             }
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(saved ? Color.clear : Theme.hairlineStrong, lineWidth: 0.5))
             .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             .animation(Motion.reduceMotion ? Motion.fade : Motion.snappy, value: saved)
         }
@@ -207,8 +207,7 @@ struct ShareIconButton: View {
                 .font(.system(size: 16, weight: .bold))
                 .foregroundStyle(.white)
                 .frame(width: size, height: size)
-                .background(Color.white.opacity(0.16), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.hairlineStrong, lineWidth: 0.5))
+                .siteGlass(12)
         }
         .buttonStyle(LiftPressStyle())
         .accessibilityLabel(L("مشاركة"))

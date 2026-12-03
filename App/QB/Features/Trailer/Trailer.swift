@@ -12,8 +12,17 @@ import QBKit
 //   corner watermark sit outside the frame; it never receives touches;
 // - our artwork stays on top until clean playback is running (≥1.2 s in, at HD or after 3 s), then cross-fades;
 // - playback stops ~3 s before the end, so the end screen never shows.
-// Quality: we ask for hd2160 (vq hint + setPlaybackQuality). YouTube treats both as hints and mostly picks the
-// quality from the player size and the connection, so the large render size is what really raises it.
+// Quality: we ask for hd2160 (vq hint + setPlaybackQuality + setPlaybackQualityRange). YouTube treats these as hints
+// and mostly picks the quality from the player size and the connection, so the Home hero draws the player at twice
+// its size and scales it down (YouTube then believes it fills a much larger screen).
+//
+// Two kinds (QBB2-7):
+// - Home hero (`interactive == false`): no YouTube control ever shows. A style sheet injected into every frame
+//   (the YouTube frame included) hides YouTube's buttons, bars, spinner, pause overlay and watermark, and nothing
+//   can be touched (pointer-events none, the web view takes no touches).
+// - The trailer window on a title's page (`interactive == true`): the same youtube-nocookie embed and parameters as
+//   the website's Details.jsx. Tapping the video pauses and plays it, and YouTube's own red play button shows on its
+//   cover and when paused (the only red allowed in the app).
 
 /// One trailer's state, shared by the web view and our own controls.
 @MainActor
@@ -29,7 +38,10 @@ final class TrailerEngine: ObservableObject {
     @Published var muted = true { didSet { if oldValue != muted { js(muted ? "player.mute()" : "player.unMute()") } } }
 
     fileprivate weak var web: WKWebView?
-    private var ready = false
+    /// The trailer window (taps reach YouTube, which pauses and plays); false for the Home hero.
+    var interactive = false
+    /// The YouTube player is in the page (its own cover shows from here on).
+    @Published private(set) var ready = false
     private var wantPlaying = true
     private var timeout: Task<Void, Never>?
 
@@ -48,7 +60,7 @@ final class TrailerEngine: ObservableObject {
         timeout?.cancel()
         timeout = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 14_000_000_000)
-            guard !Task.isCancelled, let self, self.phase == .loading else { return }
+            guard !Task.isCancelled, let self, self.phase == .loading, !(self.interactive && self.ready) else { return }
             self.phase = .failed
         }
     }
@@ -80,7 +92,8 @@ final class TrailerEngine: ObservableObject {
             js(wantPlaying ? "player.playVideo()" : "player.pauseVideo()")
         case "state":
             let s = (body["s"] as? NSNumber)?.intValue ?? -1
-            if s == 0 { finish() }
+            if s == 0 { if interactive { timeout?.cancel(); phase = .paused } else { finish() } }
+            if interactive, s == 1, phase == .loading || phase == .ended { timeout?.cancel(); phase = .showing }
             if s == 2, phase == .showing { phase = .paused }
             if s == 1, phase == .paused { phase = .showing }
         case "time":
@@ -93,7 +106,7 @@ final class TrailerEngine: ObservableObject {
                 timeout?.cancel()
                 phase = .showing
             }
-            if d > 8, d - t < 3.2, phase == .showing || phase == .loading { finish() }
+            if !interactive, d > 8, d - t < 3.2, phase == .showing || phase == .loading { finish() }
         case "quality":
             quality = body["q"] as? String ?? quality
         case "error":
@@ -122,25 +135,54 @@ final class TrailerEngine: ObservableObject {
     /// The app's own https origin, which the page is loaded from (YouTube's rules for apps: Referer = https://<bundle id>).
     static var origin: String { "https://" + (Bundle.main.bundleIdentifier ?? "com.y.qbb2").lowercased() }
 
-    static func html(_ id: String, muted: Bool) -> String {
+    /// Hides every piece of YouTube's own chrome (Home hero only). Injected into every frame, YouTube's included.
+    static let hideChromeCSS = """
+    .ytp-chrome-top,.ytp-chrome-bottom,.ytp-chrome-controls,.ytp-gradient-top,.ytp-gradient-bottom,.ytp-large-play-button,\
+    .ytp-pause-overlay,.ytp-pause-overlay-container,.ytp-watermark,.ytp-bezel,.ytp-bezel-text-wrapper,.ytp-spinner,\
+    .ytp-cued-thumbnail-overlay,.ytp-show-cards-title,.ytp-title,.ytp-title-channel,.ytp-youtube-button,.ytp-ce-element,\
+    .ytp-endscreen-content,.ytp-autonav-endscreen,.ytp-paid-content-overlay,.ytp-impression-link,.ytp-contextmenu,\
+    .ytp-overflow-button,.ytp-share-button,.ytp-mobile-a11y-hidden-seek-button,.ytp-unmute,.ytp-unmute-inner,\
+    .ytmCuedOverlayHost,.ytmCuedOverlayPlayButton,.ytmCuedOverlayGradient,.player-controls-background,\
+    .player-controls-content,.player-controls-top,.player-controls-bottom,.ytm-autonav-bar,.iv-branding,.branding-img,\
+    .annotation,.ytp-cards-teaser,.ytp-iv-player-content{display:none!important;opacity:0!important;visibility:hidden!important}
+    html,body,*{pointer-events:none!important;-webkit-user-select:none!important;cursor:none!important}
+    """
+
+    static func hideChromeScript() -> WKUserScript {
+        let css = hideChromeCSS.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "`", with: "")
+        let js = "(function(){var s=document.createElement('style');s.textContent=`\(css)`;(document.head||document.documentElement).appendChild(s);})();"
+        return WKUserScript(source: js, injectionTime: .atDocumentEnd, forMainFrameOnly: false)
+    }
+
+    static func html(_ id: String, muted: Bool, interactive: Bool) -> String {
         let safe = id.filter { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }
+        let lang = L10n.language.rawValue
+        // Hero: drawn at twice its size and scaled down (higher quality), and untouchable.
+        // Trailer window: the website's frame, full size, touchable.
+        let frameCSS = interactive
+            ? "#p,iframe{position:absolute;top:0;left:0;width:100%;height:100%;border:0}"
+            : "#p,iframe{position:absolute;top:0;left:0;width:200%;height:200%;border:0;transform:scale(.5);transform-origin:0 0;pointer-events:none}"
+        let mute = muted ? 1 : 0
+        let vars = interactive
+            ? "autoplay:1,rel:0,modestbranding:1,playsinline:1,controls:0,fs:0,iv_load_policy:3,disablekb:1,vq:'hd2160',hl:'\(lang)',mute:\(mute),enablejsapi:1,origin:'\(origin)',widget_referrer:'\(origin)'"
+            : "autoplay:1,mute:\(mute),playsinline:1,controls:0,rel:0,iv_load_policy:3,cc_load_policy:0,disablekb:1,fs:0,modestbranding:1,showinfo:0,enablejsapi:1,vq:'hd2160',origin:'\(origin)',widget_referrer:'\(origin)'"
         return """
         <!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
         <meta name="referrer" content="strict-origin-when-cross-origin">
         <style>html,body{margin:0;padding:0;background:#000;overflow:hidden;width:100%;height:100%}
-        #p,iframe{position:absolute;top:0;left:0;width:100%;height:100%;border:0;pointer-events:none}</style></head>
+        \(frameCSS)</style></head>
         <body><div id="p"></div>
         <script>
         var player,timer;
         function post(m){try{window.webkit.messageHandlers.qb.postMessage(m)}catch(e){}}
         function tick(){try{post({e:'time',t:player.getCurrentTime(),d:player.getDuration(),q:player.getPlaybackQuality()})}catch(e){}}
+        function best(p){try{p.setPlaybackQualityRange&&p.setPlaybackQualityRange('hd2160','hd2160')}catch(x){};try{p.setPlaybackQuality('hd2160')}catch(x){}}
         function onYouTubeIframeAPIReady(){
           player=new YT.Player('p',{videoId:'\(safe)',host:'https://www.youtube-nocookie.com',
-            playerVars:{autoplay:1,mute:\(muted ? 1 : 0),playsinline:1,controls:0,rel:0,iv_load_policy:3,cc_load_policy:0,
-              disablekb:1,fs:0,modestbranding:1,showinfo:0,enablejsapi:1,vq:'hd2160',origin:'\(origin)',widget_referrer:'\(origin)'},
+            playerVars:{\(vars)},
             events:{
-              onReady:function(e){try{e.target.setPlaybackQuality('hd2160')}catch(x){};\(muted ? "e.target.mute();" : "")e.target.playVideo();post({e:'ready'})},
-              onStateChange:function(e){post({e:'state',s:e.data});clearInterval(timer);if(e.data==1){timer=setInterval(tick,250)}},
+              onReady:function(e){best(e.target);\(muted ? "e.target.mute();" : "")e.target.playVideo();post({e:'ready'})},
+              onStateChange:function(e){post({e:'state',s:e.data});clearInterval(timer);if(e.data==1){best(e.target);timer=setInterval(tick,250)}},
               onPlaybackQualityChange:function(e){post({e:'quality',q:e.data})},
               onError:function(e){post({e:'error',c:e.data})}}});
         }
@@ -165,6 +207,7 @@ struct YouTubeSurface: UIViewRepresentable {
     let videoID: String
     let engine: TrailerEngine
     let muted: Bool
+    var interactive = false
 
     func makeCoordinator() -> ScriptBridgeHolder { ScriptBridgeHolder() }
 
@@ -178,17 +221,19 @@ struct YouTubeSurface: UIViewRepresentable {
         bridge.engine = engine
         context.coordinator.bridge = bridge
         config.userContentController.add(bridge, name: "qb")
+        if !interactive { config.userContentController.addUserScript(TrailerEngine.hideChromeScript()) }
         let web = WKWebView(frame: .zero, configuration: config)
         web.isOpaque = false
         web.backgroundColor = .black
         web.scrollView.backgroundColor = .black
         web.scrollView.isScrollEnabled = false
         web.scrollView.contentInsetAdjustmentBehavior = .never
-        web.isUserInteractionEnabled = false
+        web.isUserInteractionEnabled = interactive
         web.accessibilityElementsHidden = true
+        engine.interactive = interactive
         engine.web = web
         // Loaded from the app's own origin (never as youtube.com): YouTube then plays the video instead of refusing it.
-        web.loadHTMLString(TrailerEngine.html(videoID, muted: muted), baseURL: URL(string: TrailerEngine.origin + "/"))
+        web.loadHTMLString(TrailerEngine.html(videoID, muted: muted, interactive: interactive), baseURL: URL(string: TrailerEngine.origin + "/"))
         return web
     }
 
@@ -216,7 +261,7 @@ struct TrailerLayer: View {
     var body: some View {
         GeometryReader { g in
             let size = Self.coverSize(g.size, oversize: oversize)
-            YouTubeSurface(videoID: key, engine: engine, muted: muted)
+            YouTubeSurface(videoID: key, engine: engine, muted: muted, interactive: false)
                 .frame(width: size.width, height: size.height)
                 .position(x: g.size.width / 2, y: g.size.height / 2)
         }
@@ -253,7 +298,6 @@ struct TrailerModal: View {
     @State private var full = false
     @State private var closing = false
     @State private var attempt = 0
-    @State private var turn: Double = 90
 
     private static let radius: CGFloat = 16
     private static let frameRadius: CGFloat = 12
@@ -286,7 +330,7 @@ struct TrailerModal: View {
                     card(width: cardW, height: cardH)
                         .offset(x: cardX, y: cardY)
                         .opacity(full ? 0 : 1)
-                    video(rect: videoRect, screen: screen)
+                    video(rect: videoRect, screen: screen, inset: inset)
                 }
                 .frame(width: screen.width, height: screen.height, alignment: .topLeading)
                 .modifier(GlisseRise(progress: full ? 1 : progress, reduce: Motion.reduceMotion))
@@ -299,9 +343,8 @@ struct TrailerModal: View {
             .environment(\.layoutDirection, .leftToRight)
         }
         .statusBarHidden(full)
+        .persistentSystemOverlays(full ? .hidden : .automatic)
         .onAppear {
-            UIDevice.current.beginGeneratingDeviceOrientationNotifications()
-            readTurn()
             engine.muted = false
             engine.start()
             withAnimation(Motion.reduceMotion ? .easeOut(duration: 0.2) : .interpolatingSpring(mass: 1, stiffness: 520, damping: 42)) {
@@ -310,10 +353,7 @@ struct TrailerModal: View {
         }
         .onDisappear {
             engine.setPlaying(false)
-            UIDevice.current.endGeneratingDeviceOrientationNotifications()
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIDevice.orientationDidChangeNotification)) { _ in
-            readTurn()
+            if full { Orientation.set(.portrait) }
         }
         .screenID("trailer.modal")
         .accessibilityValue(engine.status)
@@ -355,49 +395,53 @@ struct TrailerModal: View {
         .background {
             ZStack {
                 Rectangle().fill(.ultraThinMaterial)
-                Color(red: 28 / 255, green: 28 / 255, blue: 31 / 255).opacity(0.86)
+                Theme.Site.window.opacity(Theme.Site.windowAlpha)
             }
             .environment(\.colorScheme, .dark)
         }
+        // As on the website: no drop shadow and no rim line on windows.
         .clipShape(RoundedRectangle(cornerRadius: Self.radius, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Self.radius, style: .continuous)
-            .strokeBorder(Color.white.opacity(0.13), lineWidth: 0.5))
-        .shadow(color: .black.opacity(0.38), radius: 24, x: 0, y: 16)
     }
 
     // MARK: the trailer: one view that moves between the card and the full screen (never reloaded)
 
-    private func video(rect: CGRect, screen: CGSize) -> some View {
-        // Full screen: the trailer turns sideways over the whole glass (the app itself stays portrait).
-        let fullSize = CGSize(width: screen.height, height: screen.width)
-        let size = full ? fullSize : rect.size
+    private func video(rect: CGRect, screen: CGSize, inset: EdgeInsets) -> some View {
+        // Full screen: the app turns to landscape (as the player does) and the trailer fills it at 16:9, the shrink
+        // button in the top corner. In the window: YouTube's own embed, as on the website (tap pauses and plays,
+        // its red play button on the cover and when paused).
+        let fit: CGSize = {
+            let h = min(screen.height, screen.width * 9 / 16)
+            return CGSize(width: (h * 16 / 9).rounded(), height: h.rounded())
+        }()
+        let size = full ? fit : rect.size
         let center = full ? CGPoint(x: screen.width / 2, y: screen.height / 2) : CGPoint(x: rect.midX, y: rect.midY)
         let corner = full ? 0 : Self.frameRadius
-        return ZStack(alignment: .bottomTrailing) {
+        return ZStack {
             Color.black
-            poster(size)
-                .opacity(engine.visible ? 0 : 1)
-            TrailerLayer(key: request.key, engine: engine, muted: false, oversize: 1.16)
+            YouTubeSurface(videoID: request.key, engine: engine, muted: false, interactive: true)
                 .id(attempt)
-            if engine.phase == .loading || engine.phase == .idle {
-                QRefreshIndicator(pull: 1, refreshing: true)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .accessibilityHidden(true)
+            if !engine.ready && engine.phase != .failed {
+                SiteSpinner(size: .lg)
                     .allowsHitTesting(false)
             }
             if engine.phase == .failed {
                 failed
             }
-            fullButton
-                .padding(8)
-                .opacity(engine.phase == .failed ? 0 : 1)
         }
         .environment(\.layoutDirection, .leftToRight)
         .frame(width: size.width, height: size.height)
         .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
-        .rotationEffect(.degrees(full ? turn : 0))
         .position(center)
+        .overlay(alignment: full ? .topTrailing : .topLeading) {
+            // Window: bottom corner of the video. Full screen: top corner of the screen.
+            fullButton
+                .padding(.top, full ? max(10, inset.top) : 0)
+                .padding(.trailing, full ? max(16, inset.trailing) : 0)
+                .offset(x: full ? 0 : rect.maxX - 44 - 6, y: full ? 0 : rect.maxY - 44 - 6)
+                .opacity(engine.phase == .failed ? 0 : 1)
+        }
         .animation(Motion.reduceMotion ? Motion.fade : .interpolatingSpring(mass: 1, stiffness: 300, damping: 32), value: full)
-        .animation(Motion.fade, value: engine.visible)
         .animation(Motion.fade, value: engine.phase)
     }
 
@@ -438,8 +482,9 @@ struct TrailerModal: View {
     private var fullButton: some View {
         Button {
             Haptics.press()
-            readTurn()
-            full.toggle()
+            let going = !full
+            Orientation.set(going ? .landscape : .portrait)
+            withAnimation(Motion.reduceMotion ? Motion.fade : .interpolatingSpring(mass: 1, stiffness: 300, damping: 32)) { full = going }
         } label: {
             Image(systemName: full ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
                 .font(.system(size: 11, weight: .bold))
@@ -448,21 +493,12 @@ struct TrailerModal: View {
                 .frame(width: 28, height: 28)
                 .background(Color.black.opacity(0.55), in: Circle())
                 .overlay(Circle().strokeBorder(Color.white.opacity(0.28), lineWidth: 0.5))
-                .frame(width: 44, height: 44, alignment: .bottomTrailing)
+                .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
         .buttonStyle(FlatPressStyle())
         .accessibilityLabel(full ? L("تصغير") : L("ملء الشاشة"))
         .accessibilityIdentifier("trailer.fullscreen")
-    }
-
-    /// Which way to turn the trailer so it stands upright in his hands.
-    private func readTurn() {
-        switch UIDevice.current.orientation {
-        case .landscapeRight: turn = -90
-        case .landscapeLeft: turn = 90
-        default: break
-        }
     }
 
     // MARK: closing
@@ -489,6 +525,7 @@ struct TrailerModal: View {
         closing = true
         Haptics.press()
         engine.setPlaying(false)
+        if full { Orientation.set(.portrait) }
         let anim: Animation = Motion.reduceMotion ? .easeIn(duration: 0.15) : .interpolatingSpring(mass: 1, stiffness: 900, damping: 60)
         withAnimation(anim, completionCriteria: .logicallyComplete) {
             progress = 0

@@ -167,6 +167,9 @@ public struct MediaDetails: Hashable, Sendable {
     public let gallery: [GalleryImage]
     /// Every logo art (app language first).
     public let logos: [GalleryImage]
+    /// Films: the cinema date he would see, as on the website: the Saudi theatrical date, else the US one, else
+    /// TMDB's main release date ("yyyy-MM-dd").
+    public var cinemaDate: String? = nil
 }
 
 public struct Trailer: Hashable, Sendable {
