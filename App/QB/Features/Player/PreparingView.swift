@@ -14,7 +14,8 @@ struct PreparingView: View {
     let onRetry: () -> Void
     @State private var slide = 0
     @State private var logoIn = false
-    /// تبديل المصدر fades in about 1.5 s after the screen opens (its space is kept from the start).
+    /// تبديل المصدر fades in about 2 s after the screen opens, one second after the pill says which source loads
+    /// (its space is kept from the start).
     @State private var changeShown = false
 
     private var details: MediaDetails? { request.details }
@@ -208,7 +209,7 @@ struct PreparingView: View {
             .accessibilityHidden(!changeShown)
             .accessibilityIdentifier("prepare.changeSource")
             .task {
-                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
                 withAnimation(.easeInOut(duration: 0.45)) { changeShown = true }
             }
         }
@@ -259,10 +260,16 @@ private struct KenBurnsImage: View {
     }
 }
 
-/// "جارٍ التحميل من المصدر N...": a dark glass capsule with a small white dot that breathes gently (Reduce Motion:
-/// still). N is the source being opened now (1, then 2...). Fixed height; only the number changes.
+/// A dark glass capsule with a small white dot that breathes gently (Reduce Motion: still). At open it says
+/// "جارٍ تجهيز البث..."; after about 1 s the words cross-fade to "جارٍ التحميل من المصدر N..." (N = the source being
+/// opened now: 1, then 2...). Fixed height; its width eases to the new words, nothing else moves.
 private struct SourcePill: View {
     let number: Int
+    @State private var loading = false
+
+    private var words: String {
+        loading ? L("جارٍ التحميل من المصدر %@...", "\(max(1, number))") : L("جارٍ تجهيز البث...")
+    }
 
     var body: some View {
         let reduce = Motion.reduceMotion
@@ -273,17 +280,22 @@ private struct SourcePill: View {
                 Circle().fill(Color.white).frame(width: 6, height: 6).opacity(o)
             }
             .frame(width: 6, height: 6)
-            Text(L("جارٍ التحميل من المصدر %@...", "\(max(1, number))"))
+            Text(words)
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(Theme.text)
                 .monospacedDigit()
                 .lineLimit(1)
-                .contentTransition(.numericText())
-                .animation(Motion.fade, value: number)
+                .fixedSize()
+                .contentTransition(.opacity)
         }
         .padding(.horizontal, 14)
         .frame(height: 30)
         .background(SiteGlass(shape: Capsule()))
+        .animation(.easeInOut(duration: 0.35), value: words)
+        .task {
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            loading = true
+        }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("prepare.status")
         .accessibilityValue("\(max(1, number))")

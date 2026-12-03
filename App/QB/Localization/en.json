@@ -184,5 +184,6 @@
   "تحميل": "Loading",
   "ينزل بالسينما": "In cinemas",
   "جارٍ التحميل من المصدر %@...": "Loading from source %@...",
-  "تبديل المصدر": "Change source"
+  "تبديل المصدر": "Change source",
+  "جارٍ تجهيز البث...": "Preparing stream..."
 }
