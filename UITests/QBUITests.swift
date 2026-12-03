@@ -681,11 +681,11 @@ final class QBUITests: XCTestCase {
         tap("details.play")
         wait("prepare.screen", 10)
         XCUIDevice.shared.orientation = .landscapeLeft
-        if el("prepare.addons").waitForExistence(timeout: 30) {
+        if el("prepare.status").waitForExistence(timeout: 30) {
             sleep(1)
             shot("prepare-checking")
         } else {
-            XCTFail("the test add-on should appear on the preparing screen")
+            XCTFail("the preparing screen should say which source is loading")
         }
         wait("prepare.otherSource", 120)
         XCTAssertFalse(el("prepare.back").exists, "رجوع is gone: the X at the top goes back")

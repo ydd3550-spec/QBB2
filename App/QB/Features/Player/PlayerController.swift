@@ -40,6 +40,8 @@ final class PlayerController: ObservableObject {
     /// Add-ons that answered, in the order they answered.
     @Published private(set) var answered: [String] = []
     @Published private(set) var found = 0
+    /// The source being opened now on the preparing screen (1, then 2...).
+    @Published private(set) var sourceNumber = 1
     @Published private(set) var progress: Double = 0
     @Published private(set) var quality: Int?
     /// What he wants: playing or paused. Set only by his taps (and the reveal, the end of the film, a stop). The
@@ -171,6 +173,7 @@ final class PlayerController: ObservableObject {
         candidates = []
         probes = [:]
         tried = []
+        sourceNumber = 1
         installed = false
         answeredCount = 0
         addonsDone = false
@@ -209,6 +212,7 @@ final class PlayerController: ObservableObject {
             }
             let s = candidates[next]
             tried.insert(s.url)
+            sourceNumber = tried.count
             guard lock.beginSwitch(token, tried.count == 1 ? .preparing : .languageMismatch) else { break }
             let live = probes[s.url] == .alive
             let outcome = await open(s, at: start, paused: true, timeout: live ? 8 : 5)

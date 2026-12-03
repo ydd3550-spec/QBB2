@@ -176,44 +176,12 @@ struct PreparingView: View {
         return parts.joined(separator: "  ·  ")
     }
 
-    // MARK: progress: thin white line, what it is doing, the add-ons that answered
-
-    private var status: String {
-        switch player.phase {
-        case .searching:
-            if player.found == 1 { return L("وجدنا مصدر واحد") }
-            if player.found > 1 { return L("وجدنا %@ مصادر", "\(player.found)") }
-            return L("نبحث في مصادرك")
-        case .checking: return L("نتأكد من اللغة والصورة")
-        default: return L("جاهز")
-        }
-    }
+    // MARK: progress: the loading line, and under it one quiet glass pill saying which source is loading
 
     private var progressBlock: some View {
         VStack(spacing: 12) {
             LoadingLine(width: 176)
-            Text(status)
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(Theme.text)
-                .contentTransition(.opacity)
-                .animation(Motion.fade, value: status)
-                .accessibilityIdentifier("prepare.status")
-            if !player.answered.isEmpty {
-                HStack(spacing: 6) {
-                    ForEach(Array(player.answered.prefix(4)), id: \.self) { name in
-                        Text(name)
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(Theme.text2)
-                            .lineLimit(1)
-                            .padding(.horizontal, 10)
-                            .frame(height: 24)
-                            .background(Color.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                            .transition(Motion.reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 6)))
-                    }
-                }
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("prepare.addons")
-            }
+            SourcePill(number: player.sourceNumber)
         }
     }
 
@@ -259,5 +227,36 @@ private struct KenBurnsImage: View {
                 guard !Motion.reduceMotion else { return }
                 withAnimation(.linear(duration: 9)) { zoom = true }
             }
+    }
+}
+
+/// "جارٍ التحميل من المصدر N...": a dark glass capsule with a small white dot that breathes gently (Reduce Motion:
+/// still). N is the source being opened now (1, then 2...). Fixed height; only the number changes.
+private struct SourcePill: View {
+    let number: Int
+
+    var body: some View {
+        let reduce = Motion.reduceMotion
+        HStack(spacing: 8) {
+            TimelineView(.animation(paused: reduce)) { ctx in
+                let t = ctx.date.timeIntervalSinceReferenceDate
+                let o = reduce ? 1 : 0.55 + 0.45 * (0.5 + 0.5 * sin(2 * .pi * t / 1.4))
+                Circle().fill(Color.white).frame(width: 6, height: 6).opacity(o)
+            }
+            .frame(width: 6, height: 6)
+            Text(L("جارٍ التحميل من المصدر %@...", "\(max(1, number))"))
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Theme.text)
+                .monospacedDigit()
+                .lineLimit(1)
+                .contentTransition(.numericText())
+                .animation(Motion.fade, value: number)
+        }
+        .padding(.horizontal, 14)
+        .frame(height: 30)
+        .background(SiteGlass(shape: Capsule()))
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("prepare.status")
+        .accessibilityValue("\(max(1, number))")
     }
 }
