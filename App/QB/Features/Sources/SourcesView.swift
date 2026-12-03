@@ -7,9 +7,9 @@ struct SourcesScreen: View {
     @ObservedObject var store: AddonsStore
     @State private var text = ""
     @State private var busy = false
-    @State private var errorText: String?
-    @State private var shakes = 0
     @State private var justAdded = false
+    /// The link did not open (not an add-on, or no answer): said quietly inside the button for a moment.
+    @State private var notOpened = false
     @FocusState private var fieldFocused: Bool
 
     var body: some View {
@@ -21,7 +21,7 @@ struct SourcesScreen: View {
                         Text(L("المصادر"))
                             .font(Typo.largeTitle())
                             .foregroundStyle(Theme.text)
-                        Text(L("أضف إضافة تشغيل برابطها، والتطبيق يختار لك أفضل مصدر بلغة العمل الأصلية."))
+                        Text(L("أضف أي إضافة برابطها، وكل إضافة تنفع في اللي فيها: تشغيل أو قوائم أو ترجمة."))
                             .font(Typo.secondary())
                             .foregroundStyle(Theme.text2)
                             .fixedSize(horizontal: false, vertical: true)
@@ -36,12 +36,14 @@ struct SourcesScreen: View {
                     Color.clear.frame(height: 24)
                 }
                 .padding(.top, 64)
+                // Nothing on the page moves when أضف is pressed: the button answers inside itself, the new row
+                // simply fades in at the end of the list (no page-wide animation, no shake, no message under the field).
+                .transaction { $0.animation = nil }
             }
             .scrollIndicators(.hidden)
             .scrollDismissesKeyboard(.interactively)
             header
         }
-        .animation(Motion.reduceMotion ? Motion.fade : Motion.snappy, value: store.items)
         .screenID("sources.screen")
     }
 
@@ -83,7 +85,7 @@ struct SourcesScreen: View {
                     .onSubmit { add() }
                     .accessibilityIdentifier("sources.field")
                 if !text.isEmpty {
-                    Button { text = ""; errorText = nil } label: {
+                    Button { text = ""; notOpened = false } label: {
                         Image(systemName: "xmark.circle.fill")
                             .font(.system(size: 16))
                             .foregroundStyle(Theme.text3)
@@ -100,18 +102,6 @@ struct SourcesScreen: View {
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .strokeBorder(fieldFocused ? Theme.hairlineStrong : Theme.hairline, lineWidth: 0.5))
             .environment(\.layoutDirection, .leftToRight)
-            .shake(shakes)
-
-            if let errorText {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Image(systemName: "exclamationmark.circle")
-                    Text(errorText).fixedSize(horizontal: false, vertical: true)
-                }
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(Theme.text2)
-                .transition(.opacity)
-                .accessibilityIdentifier("sources.error")
-            }
 
             addButton
         }
@@ -119,34 +109,43 @@ struct SourcesScreen: View {
         .background(Theme.layer1, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
         .padding(.horizontal, Theme.pad)
-        .animation(Motion.fade, value: errorText)
     }
 
-    /// Answers inside itself: a spinner while it reads the link, a checkmark when added, a shake when it fails.
+    /// Answers inside itself, always the same size and in the same place: a spinner while it reads the link, a
+    /// checkmark when the add-on is in, and for a link that does not open a quiet grey line for a moment. Nothing
+    /// is written under the field and nothing moves (no shake, no scale).
     private var addButton: some View {
         let empty = text.trimmingCharacters(in: .whitespaces).isEmpty
+        let state = busy ? "busy" : (justAdded ? "added" : (notOpened ? "check" : "idle"))
         return Button { add() } label: {
             ZStack {
                 if busy {
                     ProgressView().tint(.black)
+                        .transition(.opacity)
                 } else if justAdded {
                     Image(systemName: "checkmark")
                         .font(.system(size: 16, weight: .bold))
-                        .transition(.scale(scale: 0.6).combined(with: .opacity))
+                        .transition(.opacity)
+                } else if notOpened {
+                    Text(L("تأكد من الرابط"))
+                        .font(Typo.button())
+                        .foregroundStyle(Color(white: 0.35))
+                        .transition(.opacity)
                 } else {
                     Text(L("أضف")).font(Typo.button())
+                        .transition(.opacity)
                 }
             }
             .foregroundStyle(Color.black)
             .frame(maxWidth: .infinity)
             .frame(height: 48)
             .background(Color.white.opacity(empty && !justAdded ? 0.45 : 1), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .animation(Motion.snappy, value: busy)
-            .animation(Motion.snappy, value: justAdded)
+            .animation(Motion.fade, value: state)
         }
-        .buttonStyle(PressStyle())
+        .buttonStyle(FlatPressStyle())
         .disabled(busy)
         .accessibilityLabel(L("أضف"))
+        .accessibilityValue(state)
         .accessibilityIdentifier("sources.add")
     }
 
@@ -158,22 +157,22 @@ struct SourcesScreen: View {
             return
         }
         busy = true
-        errorText = nil
+        notOpened = false
         Task {
-            do {
-                try await store.install(link)
+            let ok = await store.install(link)
+            busy = false
+            if ok {
                 Haptics.success()
-                busy = false
                 text = ""
                 fieldFocused = false
                 justAdded = true
                 try? await Task.sleep(nanoseconds: 1_400_000_000)
                 justAdded = false
-            } catch {
-                Haptics.error()
-                busy = false
-                errorText = AddonsStore.message(error)
-                shakes += 1
+            } else {
+                Haptics.tick()
+                notOpened = true
+                try? await Task.sleep(nanoseconds: 2_200_000_000)
+                notOpened = false
             }
         }
     }
@@ -228,10 +227,13 @@ struct SourcesScreen: View {
                 .padding(.horizontal, Theme.pad)
             VStack(spacing: 0) {
                 ForEach(Array(store.items.enumerated()), id: \.element.id) { i, addon in
-                    if i > 0 { Rectangle().fill(Theme.hairline).frame(height: 0.5).padding(.leading, 66) }
-                    AddonRow(addon: addon, index: i,
-                             toggle: { on in store.setEnabled(addon.id, on) },
-                             remove: { store.remove(addon.id) })
+                    VStack(spacing: 0) {
+                        if i > 0 { Rectangle().fill(Theme.hairline).frame(height: 0.5).padding(.leading, 66) }
+                        AddonRow(addon: addon, index: i,
+                                 toggle: { on in store.setEnabled(addon.id, on) },
+                                 remove: { withAnimation(Motion.fade) { store.remove(addon.id) } })
+                    }
+                    .transition(.opacity)
                 }
             }
             .background(Theme.layer2, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -319,11 +321,16 @@ private struct AddonRow: View {
         .accessibilityIdentifier("sources.row.\(index)")
     }
 
+    /// What it gives (playback, lists, subtitles) and its version: plain words, no description from the site.
     private var detail: String {
-        let v = addon.manifest.version.isEmpty ? "" : "v\(addon.manifest.version)"
-        let d = addon.manifest.description.trimmingCharacters(in: .whitespacesAndNewlines)
+        let m = addon.manifest
+        var gives: [String] = []
+        if m.hasStreams { gives.append(L("تشغيل")) }
+        if !m.rowCatalogs.isEmpty { gives.append(L("قوائم")) }
+        if m.hasSubtitles { gives.append(L("ترجمة")) }
+        let v = m.version.isEmpty ? "" : "v\(m.version)"
         let host = addon.manifestURL.host ?? ""
-        return [v, d.isEmpty ? host : d].filter { !$0.isEmpty }.joined(separator: " · ")
+        return [gives.joined(separator: "، "), v, gives.isEmpty ? host : ""].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 }
 

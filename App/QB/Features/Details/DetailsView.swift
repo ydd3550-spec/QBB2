@@ -16,25 +16,18 @@ struct DetailsView: View {
     }
 }
 
-/// The title page: stretchy header with the trailer playing muted after 1.5 s, title logo, gold-free rating ring,
-/// staggered info chips, actions that answer inside themselves, story, episodes, photos, cast, similar.
+/// The title page: stretchy header art, title logo, gold-free rating ring, staggered info chips, actions that answer
+/// inside themselves, story, episodes, photos, cast, similar. The trailer opens in its own glass window
+/// (شاهد الإعلان), as on the website; nothing plays inside the page.
 private struct DetailsContent: View {
     @StateObject private var model: DetailsModel
-    @StateObject private var engine = TrailerEngine()
-    @ObservedObject private var policy = AutoplayPolicy.shared
     @EnvironmentObject private var app: AppState
     @EnvironmentObject private var library: LibraryStore
     @Environment(\.present) private var present
-    @Environment(\.scenePhase) private var phase
-    /// False while another card covers this page.
-    @Environment(\.cardIsTop) private var isTop
     @State private var storyExpanded = false
     /// Tap → page on screen, measured in the app (read by the UI latency test).
     @State private var openMs: Int?
     @State private var showRest = false
-    @State private var headerOnScreen = true
-    @State private var scrolling = false
-    @State private var trailerKey: String?
     @State private var trailerShakes = 0
     /// False when the page opened with its full data in hand (prefetched): everything is drawn in the first frame
     /// and rides up with the card, with no entrance animations running after it has landed. True when the data
@@ -50,9 +43,6 @@ private struct DetailsContent: View {
     /// Card data at once, richer data when it arrives.
     private var item: MediaItem { model.details?.item ?? model.item }
     private var loading: Bool { model.details == nil && model.error == nil }
-    private var mayPlay: Bool {
-        headerOnScreen && isTop && phase == .active && policy.allowed && app.trailer == nil && app.gallery == nil
-    }
 
     var body: some View {
         GeometryReader { geo in
@@ -60,7 +50,9 @@ private struct DetailsContent: View {
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: 0) {
                     header(w: w)
-                    VStack(alignment: .leading, spacing: 24) {
+                    // Lazy: the sections further down (episodes, photos, cast, similar) are built only as they come
+                    // near the screen, so the card opens with just what is visible.
+                    LazyVStack(alignment: .leading, spacing: 24) {
                         titleBlock
                         actions
                         if loading {
@@ -96,23 +88,14 @@ private struct DetailsContent: View {
             }
             .scrollIndicators(.hidden)
             .ignoresSafeArea(edges: .top)
-            .onScrollGeometryChange(for: Bool.self) { g in
-                g.contentOffset.y + g.contentInsets.top < w * 0.7
-            } action: { _, on in
-                if on != headerOnScreen { headerOnScreen = on }
-            }
-            .onScrollPhaseChange { _, new in
-                let moving = new != .idle
-                if moving != scrolling { scrolling = moving }
-            }
         }
         .background(Theme.bg.ignoresSafeArea())
         .toolbarBackground(.hidden, for: .navigationBar)
         .navigationBarTitleDisplayMode(.inline)
         .task {
-            // Let the first frame go out, then add the sections further down. They sit below the fold, so they are
+            // Let the card land first, then add the sections further down. They sit below the fold, so they are
             // added as they are (a fade there was never seen, it only kept the page animating after the card landed).
-            try? await Task.sleep(nanoseconds: 60_000_000)
+            try? await Task.sleep(nanoseconds: 320_000_000)
             showRest = true
         }
         .onAppear {
@@ -122,13 +105,10 @@ private struct DetailsContent: View {
             Task { @MainActor in openMs = ms }
         }
         .task { await model.load() }
-        .task(id: "\(model.details?.trailer?.key ?? "")-\(mayPlay && !scrolling)") { await mountTrailer() }
-        .onChange(of: mayPlay) { _, ok in if !ok { trailerKey = nil } }
-        .onChange(of: engine.phase) { _, p in if p == .failed || p == .ended { trailerKey = nil } }
         .screenID("details")
     }
 
-    // MARK: header (stretchy, trailer on top of the art once it plays cleanly)
+    // MARK: header (stretchy art)
 
     private func header(w: CGFloat) -> some View {
         let h = (w * 1.05).rounded()
@@ -145,11 +125,6 @@ private struct DetailsContent: View {
                                 quality: .original(decodeScale: 1))
                         .frame(width: w, height: h)
                     if loading { Color.clear.shimmer() }
-                    if let key = trailerKey {
-                        TrailerLayer(key: key, engine: engine)
-                            .frame(width: w, height: h)
-                            .id(key)
-                    }
                 }
                 .frame(width: w, height: h)
                 .clipped()
@@ -167,26 +142,9 @@ private struct DetailsContent: View {
                 let y = proxy.frame(in: .scrollView).minY
                 return content.scaleEffect(y > 0 ? 1 + y / max(1, proxy.size.height) : 1, anchor: .bottom)
             }
-            if engine.visible {
-                MuteButton(muted: engine.muted) { engine.muted.toggle() }
-                    .accessibilityIdentifier("details.mute")
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-                    .padding(.trailing, 12)
-                    .padding(.bottom, 56)
-                    .transition(.opacity)
-            }
         }
         .frame(width: w, height: h)
-        .animation(Motion.fade, value: engine.visible)
-    }
-
-    private func mountTrailer() async {
-        guard trailerKey == nil, mayPlay, !scrolling, let key = model.details?.trailer?.key else { return }
-        try? await Task.sleep(nanoseconds: 1_500_000_000)
-        guard !Task.isCancelled, mayPlay else { return }
-        engine.muted = true
-        engine.start()
-        trailerKey = key
+        .accessibilityHidden(true)
     }
 
     // MARK: title
@@ -269,7 +227,7 @@ private struct DetailsContent: View {
             HStack(spacing: 12) {
                 BoxButton(saved: saved) { app.toggleLibrary(item) }
                     .accessibilityIdentifier("details.box")
-                if model.details != nil { trailerButton }
+                trailerButton
                 if let url = URL(string: "https://www.themoviedb.org/\(item.kind.rawValue)/\(item.tmdbID)") {
                     ShareIconButton(url: url, title: item.title)
                         .accessibilityIdentifier("details.share")
@@ -279,27 +237,42 @@ private struct DetailsContent: View {
         .padding(.horizontal, Theme.pad)
     }
 
-    /// Trailer as a square-ish icon button beside My Box; without a trailer it stays honest and shakes if tapped.
+    /// شاهد الإعلان, beside My Box (same size, always in place so nothing shifts when the page fills in). It opens the
+    /// trailer in its glass window over this page, as on the website. Without a trailer it stays honest: dim, and a
+    /// gentle shake if tapped.
     private var trailerButton: some View {
         let key = model.details?.trailer?.key
+        let none = model.details != nil && key == nil
         return Button {
             if let key {
+                Haptics.press()
                 app.trailer = TrailerRequest(key: key, title: item.title)
-            } else {
+            } else if none {
                 Haptics.error()
                 trailerShakes += 1
             }
         } label: {
-            Image(systemName: key == nil ? "film" : "film.fill")
-                .font(.system(size: 16, weight: .bold))
-                .foregroundStyle(key == nil ? Theme.text3 : Color.white)
-                .frame(width: 48, height: 48)
-                .background(Color.white.opacity(key == nil ? 0.08 : 0.16), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.hairlineStrong, lineWidth: 0.5))
+            HStack(spacing: 8) {
+                Image(systemName: "play.rectangle.fill")
+                    .font(.system(size: 15, weight: .bold))
+                    .frame(width: 18, height: 18)
+                Text(L("شاهد الإعلان"))
+                    .font(Typo.button())
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+            }
+            .foregroundStyle(key == nil ? Theme.text3 : Color.white)
+            .frame(maxWidth: .infinity)
+            .frame(height: 48)
+            .background(Color.white.opacity(key == nil ? 0.08 : 0.16), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.hairlineStrong, lineWidth: 0.5))
+            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .animation(Motion.fade, value: key == nil)
         }
-        .buttonStyle(LiftPressStyle())
+        .buttonStyle(PressStyle(haptic: false))
         .shake(trailerShakes)
-        .accessibilityLabel(key == nil ? L("لا يوجد إعلان") : L("شاهد الإعلان"))
+        .accessibilityLabel(none ? L("لا يوجد إعلان") : L("شاهد الإعلان"))
+        .accessibilityValue(key == nil ? (none ? "none" : "loading") : "ready")
         .accessibilityIdentifier("details.trailer")
     }
 

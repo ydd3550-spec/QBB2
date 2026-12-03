@@ -35,13 +35,16 @@ final class AddonsStore: ObservableObject {
     var items: [InstalledAddon] { list.items }
     var enabled: [InstalledAddon] { list.enabled }
 
-    /// Reads the link and adds the add-on. Throws AddonError for a message inside the field.
-    func install(_ text: String) async throws {
-        let addon = try await PlaybackServices.addonClient.install(text)
+    /// Reads the link and adds the add-on, whatever it offers (streams, lists, subtitles). The same add-on again only
+    /// refreshes the one he has. False only when the link does not open as an add-on at all (the button says so
+    /// quietly inside itself; nothing else changes).
+    func install(_ text: String) async -> Bool {
+        guard let addon = try? await PlaybackServices.addonClient.install(text) else { return false }
         var copy = list
-        try copy.add(addon)
+        copy.add(addon)
         list = copy
         save()
+        return true
     }
 
     func remove(_ id: String) {
@@ -63,16 +66,9 @@ final class AddonsStore: ObservableObject {
         if let data = try? JSONEncoder().encode(list) { UserDefaults.standard.set(data, forKey: Self.key) }
     }
 
-    /// Simple words for an add-on error.
-    static func message(_ error: Error) -> String {
-        switch error as? AddonError {
-        case .some(.badLink): L("هذا مو رابط إضافة. انسخ الرابط كامل وجرّب")
-        case .some(.unreachable): L("الرابط ما رد. تأكد من الإنترنت أو من الرابط")
-        case .some(.notManifest): L("الرابط شغال بس مو إضافة تشغيل")
-        case .some(.noStreams): L("هذه الإضافة ما فيها تشغيل، فيها قوائم أو ترجمة بس")
-        case .some(.duplicate): L("هذه الإضافة موجودة عندك")
-        case .none: L("صار خطأ، جرّب مرة ثانية")
-        }
+    /// Catalog rows from the add-ons that are on (lists that need nothing typed), in the order he added them.
+    var catalogRows: [(addon: InstalledAddon, catalog: AddonCatalog)] {
+        enabled.flatMap { a in a.manifest.rowCatalogs.map { (addon: a, catalog: $0) } }
     }
 }
 

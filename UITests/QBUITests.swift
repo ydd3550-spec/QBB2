@@ -99,6 +99,42 @@ final class QBUITests: XCTestCase {
         return e
     }
 
+    /// Swipes the page up until the element exists (lazy sections are built as they come near), without failing
+    /// when the title simply has no such section. Then scrolls it fully into view.
+    @discardableResult
+    private func findByScrolling(_ id: String, maxSwipes: Int = 8) -> Bool {
+        let e = el(id)
+        var n = 0
+        while !e.exists && n < maxSwipes {
+            app.swipeUp(velocity: .slow)
+            n += 1
+        }
+        guard e.exists else { return false }
+        scrollTo(id)
+        return true
+    }
+
+    /// Value of an element, read as text.
+    private func value(_ id: String) -> String { (el(id).value as? String) ?? "" }
+
+    /// Waits until the element's value satisfies `ok`, polling (the trailer and the add button report their state).
+    private func waitValue(_ id: String, _ timeout: TimeInterval, _ ok: (String) -> Bool) -> String {
+        let end = Date().addingTimeInterval(timeout)
+        var v = value(id)
+        while !ok(v) && Date() < end {
+            usleep(400_000)
+            v = value(id)
+        }
+        return v
+    }
+
+    private func note(_ name: String, _ text: String) {
+        let a = XCTAttachment(string: text)
+        a.name = name
+        a.lifetime = .keepAlways
+        add(a)
+    }
+
     /// Taps a Home pill, first sliding the pill row when that pill is off the edge.
     private func tapPill(_ name: String, file: StaticString = #filePath, line: UInt = #line) {
         let e = wait("pill.\(name)", file: file, line: line)
@@ -195,18 +231,18 @@ final class QBUITests: XCTestCase {
         }
         _ = gone("ActivityListView", 3)
         XCTAssertTrue(el("details").exists, "details card stays open after the share sheet closes")
-        if el("details.trailer").waitForExistence(timeout: 5) {
+        if el("details.trailer").waitForExistence(timeout: 5),
+           waitValue("details.trailer", 10, { $0 != "loading" }) == "ready" {
             el("details.trailer").tap()
-            if el("trailer.screen").waitForExistence(timeout: 5) {
+            if el("trailer.modal").waitForExistence(timeout: 5) {
                 sleep(2)
-                shot("trailer-fullscreen")
-                if !el("trailer.close").isHittable { app.tap() }
+                shot("trailer-window")
                 tap("trailer.close")
-                _ = gone("trailer.screen")
+                XCTAssertTrue(gone("trailer.modal"), "the trailer window closes with its X")
             }
         }
-        if el("gallery.0").waitForExistence(timeout: 5) {
-            scrollTo("gallery.0").tap()
+        if findByScrolling("gallery.0") {
+            el("gallery.0").tap()
             wait("gallery.viewer")
             wait("gallery.save")
             sleep(1)
@@ -225,8 +261,7 @@ final class QBUITests: XCTestCase {
             tap("gallery.close")
             _ = gone("gallery.viewer")
         }
-        if el("cast.0").waitForExistence(timeout: 5) {
-            scrollTo("cast.0")
+        if findByScrolling("cast.0") {
             shot("details-cast")
             el("cast.0").tap()
             wait("person", 10)
@@ -235,8 +270,8 @@ final class QBUITests: XCTestCase {
             dismissSheet()
             _ = gone("person")
         }
-        if el("similar.0").waitForExistence(timeout: 3) {
-            scrollTo("similar.0").tap()
+        if findByScrolling("similar.0") {
+            el("similar.0").tap()
             wait("details", 10)
             shot("similar-details-stacked")
             dismissSheet()
@@ -258,8 +293,8 @@ final class QBUITests: XCTestCase {
         sleep(2)
         scrollTo("card.s-top10.0").tap()
         wait("details", 10)
-        if el("season.1").waitForExistence(timeout: 10) {
-            scrollTo("season.1")
+        sleep(2)
+        if findByScrolling("season.1") {
             wait("episode.1", 10)
             shot("series-episodes")
             if el("season.2").exists {
@@ -555,14 +590,16 @@ final class QBUITests: XCTestCase {
         shot("offline-home")
     }
 
-    // MARK: 6. Sources (add-ons he adds himself) and the preparing screen, with a local test add-on only
+    // MARK: 6. Sources (add-ons he adds himself), the failure screen with its sources panel, and the player with its
+    //    sound and subtitle lists — all with local test add-ons only (no real source is ever contacted).
 
-    func test6_SourcesAndPreparing() {
+    func test6_SourcesAndPlayer() {
         guard let server = TestAddonServer(), server.start() else {
             XCTFail("local test add-on server did not start")
             return
         }
         defer { server.stop() }
+        XCTAssertTrue(server.hasFilm, "the test film is in the test bundle")
         launch(language: "ar")
         waitHome()
 
@@ -591,18 +628,27 @@ final class QBUITests: XCTestCase {
         tap("prepare.addSource")
         wait("sources.screen", 10)
 
-        // Add the local test add-on by its link; a bad link answers inside the field.
+        // A link that is not an add-on: answered quietly inside the button; nothing written under the field.
         let field = wait("sources.field")
         field.tap()
         field.typeText("hello")
         tap("sources.add")
-        wait("sources.error", 10)
+        let quiet = waitValue("sources.add", 30) { $0 == "check" }
+        XCTAssertEqual(quiet, "check", "a broken link is answered inside the button")
+        XCTAssertFalse(el("sources.error").exists, "no message under the field")
         shot("sources-bad-link")
         tap("sources.clear")
+
+        // The stream + subtitles add-on: pressing أضف keeps the page still (pictures right after the press).
         field.tap()
         field.typeText(server.manifestURL)
+        let addFrame = wait("sources.add").frame
         tap("sources.add")
+        shot("sources-add-pressed")
         wait("sources.row.0", 15)
+        shot("sources-added")
+        XCTAssertEqual(wait("sources.add").frame, addFrame, "the أضف button stays exactly where it was")
+        XCTAssertFalse(el("sources.error").exists, "no message under the field")
         XCTAssertFalse(el("sources.empty").exists, "empty state goes once an add-on is in")
         let toggle = wait("sources.toggle.0")
         XCTAssertEqual(toggle.value as? String, "on")
@@ -610,31 +656,171 @@ final class QBUITests: XCTestCase {
         XCTAssertEqual(el("sources.toggle.0").value as? String, "off")
         el("sources.toggle.0").tap()
         XCTAssertEqual(el("sources.toggle.0").value as? String, "on")
-        shot("sources-added")
+
+        // A catalog-only add-on (like Cinemeta) is accepted the same way, silently.
+        let field2 = wait("sources.field")
+        field2.tap()
+        field2.typeText(server.catalogManifestURL)
+        tap("sources.add")
+        XCTAssertTrue(wait("sources.row.1", 15).exists, "a catalog add-on is added like any other")
+        XCTAssertFalse(el("sources.error").exists, "no message for a catalog add-on")
+        shot("sources-two-addons")
+        // The same link again: accepted silently, nothing doubled.
+        field2.tap()
+        field2.typeText(server.catalogManifestURL)
+        tap("sources.add")
+        _ = waitValue("sources.add", 15) { $0 == "added" || $0 == "idle" }
+        sleep(2)
+        XCTAssertFalse(el("sources.row.2").exists, "the same add-on twice stays one row")
         tap("sources.back")
         XCTAssertTrue(gone("sources.screen"), "back closes the sources page")
 
-        // Play again: the preparing screen (landscape) searches, shows the add-on that answered, then checks.
+        // Nothing plays: every link is tried quietly, then one calm line and مصدر ثاني (no رجوع, no body text).
+        server.playable = false
         wait("details", 10)
         tap("details.play")
         wait("prepare.screen", 10)
         XCUIDevice.shared.orientation = .landscapeLeft
-        sleep(2)
-        shot("prepare-searching")
         if el("prepare.addons").waitForExistence(timeout: 30) {
             sleep(1)
             shot("prepare-checking")
         } else {
             XCTFail("the test add-on should appear on the preparing screen")
         }
-        // The fixture video never answers, so it ends with a calm message (never a black screen).
-        wait("prepare.message", 60)
-        XCTAssertTrue(el("prepare.back").exists)
+        wait("prepare.otherSource", 120)
+        XCTAssertFalse(el("prepare.back").exists, "رجوع is gone: the X at the top goes back")
+        XCTAssertFalse(el("prepare.retry").exists)
         XCTAssertFalse(el("player.close").exists, "the film is never shown when no source plays")
-        shot("prepare-ended")
-        tap("prepare.back")
-        XCTAssertTrue(gone("prepare.screen", 10), "back closes the player")
+        shot("prepare-failed")
+        tap("prepare.otherSource")
+        wait("player.sourcesPanel", 10)
+        wait("source.0.0", 5)
+        sleep(1)
+        shot("sources-panel")
+        tap("player.moreSources")
+        let end = waitValue("player.moreSources", 10) { $0 == "end" }
+        XCTAssertEqual(end, "end", "with nothing more, the button says so and rests")
+        shot("sources-panel-end")
+        tap("player.sourcesClose")
+        XCTAssertTrue(gone("player.sourcesPanel", 5), "X closes the panel only")
+        XCTAssertTrue(el("prepare.otherSource").exists, "the failure screen is still there under it")
+        tap("prepare.close")
+        XCTAssertTrue(gone("prepare.screen", 10), "X on the failure screen closes the player")
         XCUIDevice.shared.orientation = .portrait
         wait("details", 10)
+
+        // The local test film plays: the sound list (small, one X, clean names), its fold back into the button, the
+        // subtitles list.
+        server.playable = true
+        tap("details.play")
+        wait("prepare.screen", 10)
+        XCUIDevice.shared.orientation = .landscapeLeft
+        if wait("player.playPause", 120).exists {
+            sleep(2)
+            if !el("player.audio").isHittable { app.tap() }
+            wait("player.audio", 5)
+            shot("player-playing")
+            tap("player.audio")
+            wait("player.audioSheet", 5)
+            sleep(1)
+            shot("player-audio-list")
+            XCTAssertFalse(el("player.close").isHittable, "one close button while the list is open")
+            let labels = app.buttons.allElementsBoundByIndex.map(\.label)
+            XCTAssertFalse(labels.contains { $0.contains("4kHdHub") || $0.contains(".com") }, "track names carry no site: \(labels)")
+            note("audio-tracks", labels.joined(separator: "\n"))
+            el("player.audioClose").tap()
+            usleep(150_000)
+            shot("player-audio-closing")
+            XCTAssertTrue(gone("player.audioSheet", 5), "the list folds away")
+            if !el("player.subtitles").isHittable { app.tap() }
+            if el("player.subtitles").waitForExistence(timeout: 10) {
+                if !el("player.subtitles").isHittable { app.tap() }
+                el("player.subtitles").tap()
+                wait("player.subtitleSheet", 5)
+                sleep(1)
+                shot("player-subtitles-list")
+                el("player.subtitlesClose").tap()
+                _ = gone("player.subtitleSheet", 5)
+            } else {
+                XCTFail("subtitles from the subtitles add-on should show a الترجمة button")
+            }
+            if !el("player.close").isHittable { app.tap() }
+            tap("player.close")
+        }
+        XCTAssertTrue(gone("player.screen", 10), "X closes the player")
+        XCUIDevice.shared.orientation = .portrait
+        wait("details", 10)
+        dismissSheet()
+        _ = gone("details")
+
+        // The catalog add-on's list is a Home row; a title in it opens its page.
+        scrollToTop()
+        if findByScrolling("row.addon.0", maxSwipes: 20) {
+            sleep(2)
+            shot("home-addon-row")
+            el("card.addon.0.0").tap()
+            XCTAssertTrue(el("details").waitForExistence(timeout: 15), "a title from an add-on list opens its page")
+            sleep(1)
+            shot("details-from-addon-row")
+        } else {
+            XCTFail("the catalog add-on's list should be a Home row")
+        }
+    }
+
+    // MARK: 7. Home top full bleed, back from another app, the title card's top, and the trailer window playing
+
+    func test7_HomeTopResumeAndTrailer() {
+        launch(language: "ar")
+        waitHome()
+        sleep(4)
+        shot("home-top")
+        // Leave the app and come back (as from the app switcher).
+        XCUIDevice.shared.press(.home)
+        sleep(3)
+        app.activate()
+        wait("hero.play", 20)
+        sleep(2)
+        shot("home-after-return")
+
+        tap("hero.play")
+        wait("details", 10)
+        sleep(2)
+        shot("details-sheet-top")
+        XCUIDevice.shared.press(.home)
+        sleep(3)
+        app.activate()
+        wait("details", 20)
+        sleep(2)
+        shot("details-after-return")
+
+        // The trailer window: opens over the page and must really play (YouTube answers with frames and time).
+        let ready = waitValue("details.trailer", 20) { $0 != "loading" }
+        guard ready == "ready" else {
+            note("trailer", "this title has no trailer on TMDB (value \(ready))")
+            return
+        }
+        tap("details.trailer")
+        wait("trailer.modal", 5)
+        usleep(300_000)
+        shot("trailer-opening")
+        let playing = waitValue("trailer.modal", 75) { v in
+            guard v.hasPrefix("showing") || v.hasPrefix("paused") else { return v.hasPrefix("failed") }
+            let t = Double(v.components(separatedBy: "t=").last?.components(separatedBy: " ").first ?? "") ?? 0
+            return t >= 3
+        }
+        note("trailer-state", playing)
+        XCTAssertTrue(playing.hasPrefix("showing") || playing.hasPrefix("paused"), "the trailer plays in the window: \(playing)")
+        shot("trailer-playing")
+        if el("trailer.fullscreen").exists && el("trailer.fullscreen").isHittable {
+            el("trailer.fullscreen").tap()
+            sleep(2)
+            shot("trailer-fullscreen")
+            note("trailer-state-full", value("trailer.modal"))
+            el("trailer.fullscreen").tap()
+            sleep(1)
+        }
+        tap("trailer.close")
+        XCTAssertTrue(gone("trailer.modal", 5), "the trailer window closes")
+        shot("details-after-trailer")
     }
 }

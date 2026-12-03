@@ -119,8 +119,9 @@ struct CardSheet: View {
         let progress = min(1, max(0, travel / height))
         ZStack(alignment: .top) {
             // Dim over everything behind this card; tapping the strip above the card closes it.
+            // The page behind stays as it is (still), only dimmed a little: it shows above the card too, never a band.
             Color.black
-                .opacity((shown ? 0.55 : 0) * (1 - progress))
+                .opacity((shown ? 0.5 : 0) * (1 - progress))
                 .contentShape(Rectangle())
                 .onTapGesture { if depth == 0 { close() } }
                 .accessibilityHidden(true)
@@ -131,9 +132,9 @@ struct CardSheet: View {
                 .frame(maxWidth: .infinity)
                 .frame(height: height, alignment: .top)
                 .background(Theme.bg)
-                .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.sheet, style: .continuous))
+                .clipShape(Self.shape)
                 .overlay {
-                    RoundedRectangle(cornerRadius: Theme.Radius.sheet, style: .continuous)
+                    Self.shape
                         .strokeBorder(Theme.hairline, lineWidth: 0.5)
                         .allowsHitTesting(false)
                 }
@@ -161,6 +162,14 @@ struct CardSheet: View {
         .onAppear {
             withAnimation(reduce ? Motion.fade : Motion.smoothOut(0.28)) { shown = true }
         }
+    }
+
+    /// Top corners in step with the screen's own curve; the bottom ones meet the screen's corners exactly.
+    static var shape: UnevenRoundedRectangle {
+        let top = Theme.sheetTopRadius
+        let bottom = Theme.screenCorner > 0 ? Theme.screenCorner : Theme.Radius.sheet
+        return UnevenRoundedRectangle(topLeadingRadius: top, bottomLeadingRadius: bottom, bottomTrailingRadius: bottom,
+                                      topTrailingRadius: top, style: .continuous)
     }
 
     /// Let go: close when pulled far or flicked down, otherwise spring back to the top.

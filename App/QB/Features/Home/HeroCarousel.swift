@@ -28,7 +28,7 @@ struct HeroCarousel: View {
 
     private var index: Int { min(model.heroIndex, max(0, model.hero.count - 1)) }
     /// May keep playing (on screen, app active, allowed).
-    private var mayPlay: Bool { active && onScreen && !covered && phase == .active && policy.allowed }
+    private var mayPlay: Bool { active && onScreen && !covered && phase == .active && policy.allowed && app.trailer == nil }
     private var covered: Bool { !cards.isEmpty }
     /// May start (also not while scrolling).
     private var canPlay: Bool { mayPlay && !scrolling }
@@ -37,7 +37,8 @@ struct HeroCarousel: View {
         GeometryReader { geo in
             let w = geo.size.width, h = geo.size.height
             ZStack(alignment: .bottom) {
-                Theme.placeholder
+                // One black layer behind the picture: nothing lighter can ever show at its edges.
+                Color.black
                 if model.hero.isEmpty {
                     if let error = model.heroFailed {
                         ErrorRetry(message: error) { Task { await model.loadHero(force: true) } }
@@ -67,6 +68,9 @@ struct HeroCarousel: View {
                         scrims
                     }
                     .frame(width: w, height: h)
+                    // Full bleed from the very top of the glass: the top corners follow the screen's own curve, the
+                    // bottom ones are continuous too (they sit in the black the picture fades into, so no edge shows).
+                    .clipShape(Self.shape)
                     .contentShape(Rectangle())
                     .onTapGesture { present(.title(item, source: "hero|\(item.id)")) }
                     .accessibilityElement(children: .ignore)
@@ -133,21 +137,28 @@ struct HeroCarousel: View {
         let art = model.heroArt[item.id]
         // Full-bleed art: the full-size file decoded to the exact screen pixels (w780 posters and w1280
         // backdrops are smaller than this frame and looked soft).
+        // A frame painted around the art (a light margin and a thin line on the sides) is cropped off, so the
+        // picture always runs edge to edge.
         if let poster = art?.textlessPosterPath {
-            RemoteImage(path: poster, kind: .poster, width: w, height: h, quality: Self.artQuality)
+            RemoteImage(path: poster, kind: .poster, width: w, height: h, quality: Self.artQuality, trimFrame: true)
                 .frame(width: w, height: h)
         } else if art != nil || model.heroArtDone {
-            RemoteImage(path: item.backdropPath, kind: .backdrop, width: w, height: h, quality: Self.artQuality)
+            RemoteImage(path: item.backdropPath, kind: .backdrop, width: w, height: h, quality: Self.artQuality, trimFrame: true)
                 .frame(width: w, height: h)
         } else {
-            Theme.placeholder.frame(width: w, height: h)
+            Color.black.frame(width: w, height: h)
         }
     }
 
+    /// Top: one light, thin shade so the clock and the title stay readable without darkening the art. Bottom: one
+    /// continuous fade into the black page (no band, no seam).
     private var scrims: some View {
         VStack(spacing: 0) {
-            LinearGradient(colors: [.black.opacity(0.6), .clear], startPoint: .top, endPoint: .bottom)
-                .frame(height: 176)
+            LinearGradient(stops: [.init(color: .black.opacity(0.42), location: 0),
+                                   .init(color: .black.opacity(0.18), location: 0.45),
+                                   .init(color: .black.opacity(0), location: 1)],
+                           startPoint: .top, endPoint: .bottom)
+                .frame(height: 112)
             Spacer()
             LinearGradient(stops: [.init(color: .clear, location: 0),
                                    .init(color: .black.opacity(0.7), location: 0.45),
@@ -311,6 +322,12 @@ struct HeroCarousel: View {
     }
 
     private static let artQuality = ImageQuality.original(decodeScale: 1)
+
+    static var shape: UnevenRoundedRectangle {
+        let top = Theme.screenCorner
+        return UnevenRoundedRectangle(topLeadingRadius: top, bottomLeadingRadius: 28, bottomTrailingRadius: 28,
+                                      topTrailingRadius: top, style: .continuous)
+    }
 }
 
 /// Title logo reveal: a soft wipe across with an 8pt rise, once per slide (fade with Reduce Motion).

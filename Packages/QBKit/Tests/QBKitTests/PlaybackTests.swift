@@ -38,8 +38,56 @@ final class AddonManifestTests: XCTestCase {
         XCTAssertThrowsError(try AddonManifest.parse(Data(#"{"name":"No id","resources":["stream"]}"#.utf8))) {
             XCTAssertEqual($0 as? AddonError, .notManifest)
         }
-        let catalogOnly = #"{"id":"c","name":"C","version":"1","resources":["catalog"],"types":["movie"]}"#
-        XCTAssertThrowsError(try AddonManifest.parse(Data(catalogOnly.utf8))) { XCTAssertEqual($0 as? AddonError, .noStreams) }
+    }
+
+    func testAcceptsCatalogAndSubtitleAddons() throws {
+        // Cinemeta-like: catalogs only. Accepted; never asked for streams; its plain catalogs become rows.
+        let cinemeta = #"""
+        {"id":"com.linvo.cinemeta","version":"3.0.13","name":"Cinemeta","description":"The official add-on for movie and series catalogs",
+         "resources":["catalog","meta","addon_catalog"],"types":["movie","series"],"idPrefixes":["tt"],
+         "catalogs":[{"type":"movie","id":"top","name":"Popular","extra":[{"name":"search"},{"name":"genre","options":["Action"]},{"name":"skip"}]},
+                     {"type":"series","id":"top","name":"Popular","genres":["Drama"],"extraSupported":["search","genre","skip"]},
+                     {"type":"movie","id":"year","extra":[{"name":"genre","isRequired":true,"options":["2024"]}]},
+                     {"type":"movie","id":"search","extraRequired":["search"]},
+                     "odd entry", {"name":"no type or id"}]}
+        """#
+        let m = try AddonManifest.parse(Data(cinemeta.utf8))
+        XCTAssertFalse(m.hasStreams)
+        XCTAssertFalse(m.supportsStream(type: "movie", id: "tt1"), "a catalog add-on is never asked for links")
+        XCTAssertFalse(m.hasSubtitles)
+        XCTAssertEqual(m.catalogs?.count, 4, "odd entries are skipped, the rest kept")
+        XCTAssertEqual(m.rowCatalogs.map { "\($0.type)/\($0.id)" }, ["movie/top", "series/top"], "catalogs needing a value are not rows")
+        XCTAssertEqual(m.rowCatalogs.first?.name, "Popular")
+        XCTAssertEqual(m.catalogs?[2].name, "Cinemeta", "a catalog without a name takes the add-on's name")
+
+        let subs = #"{"id":"s","name":"Subs","version":"1","resources":[{"name":"subtitles","types":["movie","series"],"idPrefixes":["tt"]}],"types":["movie","series"]}"#
+        let sm = try AddonManifest.parse(Data(subs.utf8))
+        XCTAssertFalse(sm.hasStreams)
+        XCTAssertTrue(sm.supportsSubtitles(type: "movie", id: "tt1"))
+        XCTAssertTrue(sm.supportsSubtitles(type: "series", id: "tt1:1:2"))
+        XCTAssertFalse(sm.supportsSubtitles(type: "movie", id: "kitsu:1"))
+    }
+
+    func testOldSavedListsStillPlay() throws {
+        // Saved before streams/catalogs were read: those were all stream add-ons.
+        let saved = #"{"id":"a","name":"A","version":"1","description":"","types":["movie"],"idPrefixes":["tt"]}"#
+        let m = try JSONDecoder().decode(AddonManifest.self, from: Data(saved.utf8))
+        XCTAssertTrue(m.hasStreams)
+        XCTAssertTrue(m.supportsStream(type: "movie", id: "tt1"))
+        XCTAssertTrue(m.rowCatalogs.isEmpty)
+    }
+
+    func testConfigureLinkAndResourceURLs() {
+        XCTAssertEqual(AddonLink.manifestURL("https://torrentio.strem.fun/configure")?.absoluteString,
+                       "https://torrentio.strem.fun/manifest.json")
+        XCTAssertEqual(AddonLink.manifestURL("https://a.com/opt=1/configure")?.absoluteString,
+                       "https://a.com/opt=1/manifest.json")
+        let base = URL(string: "https://a.com/cfg/manifest.json")!
+        XCTAssertEqual(AddonLink.catalogURL(manifest: base, type: "movie", id: "top")?.absoluteString, "https://a.com/cfg/catalog/movie/top.json")
+        XCTAssertEqual(AddonLink.subtitlesURL(manifest: base, type: "series", id: "tt1:1:2")?.absoluteString,
+                       "https://a.com/cfg/subtitles/series/tt1:1:2.json")
+        XCTAssertEqual(AddonLink.catalogURL(manifest: base, type: "movie", id: "top films")?.absoluteString,
+                       "https://a.com/cfg/catalog/movie/top%20films.json")
     }
 
     func testNormalizesWhatHePastes() {
@@ -76,10 +124,14 @@ final class AddonListTests: XCTestCase {
     func testAddToggleRemove() throws {
         var list = AddonList()
         XCTAssertTrue(list.isEmpty)
-        try list.add(addon("a", "A"))
-        try list.add(addon("b", "B"))
+        list.add(addon("a", "A"))
+        list.add(addon("b", "B"))
         XCTAssertEqual(list.items.map(\.manifest.name), ["A", "B"], "kept in the order he added them")
-        XCTAssertThrowsError(try list.add(addon("a", "A again"))) { XCTAssertEqual($0 as? AddonError, .duplicate) }
+        list.setEnabled("a", false)
+        list.add(addon("a", "A again"))
+        XCTAssertEqual(list.items.map(\.manifest.name), ["A again", "B"], "adding it again refreshes it in its place, silently")
+        XCTAssertEqual(list.items.first?.enabled, false, "and keeps it on or off as he left it")
+        list.setEnabled("a", true)
         list.setEnabled("a", false)
         XCTAssertEqual(list.enabled.map(\.manifest.id), ["b"])
         list.setEnabled("a", true)
@@ -90,7 +142,7 @@ final class AddonListTests: XCTestCase {
 
     func testListSurvivesEncoding() throws {
         var list = AddonList()
-        try list.add(addon("a", "A"))
+        list.add(addon("a", "A"))
         list.setEnabled("a", false)
         let back = try JSONDecoder().decode(AddonList.self, from: JSONEncoder().encode(list))
         XCTAssertEqual(back.items.first?.manifest.name, "A")
@@ -134,6 +186,152 @@ final class AddonClientTests: XCTestCase {
         let down = AddonClient(fetch: { _ in (Data(), 500) })
         do { _ = try await down.install("example.com"); XCTFail("should throw") } catch { XCTAssertEqual(error as? AddonError, .unreachable) }
         do { _ = try await down.install("hello"); XCTFail("should throw") } catch { XCTAssertEqual(error as? AddonError, .badLink) }
+    }
+}
+
+final class AddonResourceTests: XCTestCase {
+    func testCatalogAndSubtitles() async throws {
+        let manifest = #"{"id":"c","name":"Cat","version":"1","resources":["catalog","subtitles"],"types":["movie"],"catalogs":[{"type":"movie","id":"top","name":"Top"}]}"#
+        let metas = #"""
+        {"metas":[{"id":"tt0111161","type":"movie","name":"The Shawshank Redemption","poster":"https://img.example.com/p.jpg","releaseInfo":"1994"},
+                  {"id":"tt0111161","type":"movie","name":"Duplicate"},
+                  {"id":"kitsu:1","type":"movie","name":"No IMDb","poster":"ftp://bad"},
+                  {"id":"","name":"No id"}, 42]}
+        """#
+        let subs = #"{"subtitles":[{"id":"1","url":"https://s.example.com/a.srt","lang":"ara"},{"id":"2","url":"https://s.example.com/b.srt","lang":"eng"},{"url":"nope"}]}"#
+        let client = AddonClient(fetch: { req in
+            let u = req.url!.absoluteString
+            if u.hasSuffix("manifest.json") { return (Data(manifest.utf8), 200) }
+            if u.hasSuffix("/catalog/movie/top.json") { return (Data(metas.utf8), 200) }
+            if u.hasSuffix("/subtitles/movie/tt42.json") { return (Data(subs.utf8), 200) }
+            return (Data(), 404)
+        })
+        let addon = try await client.install("example.com")
+        XCTAssertFalse(addon.manifest.hasStreams)
+        let list = try await client.catalog(addon, addon.manifest.rowCatalogs[0])
+        XCTAssertEqual(list.map(\.name), ["The Shawshank Redemption", "No IMDb"])
+        XCTAssertEqual(list.first?.imdbID, "tt0111161")
+        XCTAssertEqual(list.first?.year, "1994")
+        XCTAssertEqual(list.first?.poster?.absoluteString, "https://img.example.com/p.jpg")
+        XCTAssertNil(list.last?.imdbID)
+        XCTAssertNil(list.last?.poster)
+        let found = try await client.subtitles(addon, type: "movie", id: "tt42")
+        XCTAssertEqual(found.map(\.languageCode), ["ar", "en"])
+        XCTAssertEqual(found.first?.addonName, "Cat")
+    }
+
+    func testInstallAsksTwiceBeforeGivingUp() async throws {
+        let calls = Recorder()
+        let manifest = #"{"id":"t","name":"T","version":"1","resources":["stream"],"types":["movie"]}"#
+        let flaky = AddonClient(fetch: { req in
+            calls.add(req.url!.absoluteString)
+            if calls.all.count == 1 { return (Data(), 503) }
+            return (Data(manifest.utf8), 200)
+        })
+        let a = try await flaky.install("example.com")
+        XCTAssertEqual(a.manifest.name, "T")
+        XCTAssertEqual(calls.all.count, 2)
+    }
+}
+
+final class SourceBatchTests: XCTestCase {
+    private func s(_ addon: String, _ n: Int, _ title: String = "1080p") -> AddonStream {
+        AddonStream(url: URL(string: "https://cdn.example.com/\(addon)\(n).mkv")!, name: "", title: title, addonID: addon, addonName: addon.uppercased())
+    }
+
+    func testBatchesFollowTheAddonsThatAnsweredFirst() {
+        let ranked = [s("b", 1), s("a", 1), s("b", 2), s("a", 2), s("a", 3)]
+        let batches = SourceBatches.make(ranked: ranked, addonOrder: ["a", "b"], size: 2)
+        XCTAssertEqual(batches.map { $0.map(\.url.lastPathComponent) }, [["a1.mkv", "a2.mkv"], ["a3.mkv"], ["b1.mkv", "b2.mkv"]])
+        XCTAssertTrue(SourceBatches.make(ranked: [], addonOrder: ["a"]).isEmpty)
+    }
+
+    func testQualityLabels() {
+        XCTAssertEqual(SourceBatches.qualityLabel(2160), "4K")
+        XCTAssertEqual(SourceBatches.qualityLabel(1080), "1080p")
+        XCTAssertEqual(SourceBatches.qualityLabel(nil), "Auto")
+    }
+}
+
+final class TrackNameTests: XCTestCase {
+    func testAudioNamesAreClean() {
+        XCTAssertEqual(TrackName.audio("Korean DDP 5.1 ~ 4kHdHub.com - [Korean]"), "Korean 5.1")
+        XCTAssertEqual(TrackName.audio("Hindi BMS AAC 2.0 256kbps ~ 4kHdHub.com"), "Hindi 2.0")
+        XCTAssertEqual(TrackName.audio("English BMS AAC 2.0 256kbps ~ 4kHd..."), "English 2.0")
+        XCTAssertEqual(TrackName.audio("Track 1 - [English]"), "English")
+        XCTAssertEqual(TrackName.audio("English - Dolby Atmos 7.1 - [English]"), "English 7.1 Atmos")
+        XCTAssertEqual(TrackName.audio("Commentary by the director - [eng]"), "English Commentary")
+        XCTAssertEqual(TrackName.audio("Stereo"), "2.0")
+        XCTAssertNil(TrackName.audio("Track 2"))
+        XCTAssertNil(TrackName.audio("Audio 3"))
+        XCTAssertEqual(TrackName.audio("Original Mix"), "Original Mix")
+    }
+
+    func testSubtitleNames() {
+        XCTAssertEqual(TrackName.subtitle("Arabic - [Arabic]"), "Arabic")
+        XCTAssertEqual(TrackName.subtitle("English SDH - [English]"), "English SDH")
+        XCTAssertEqual(TrackName.subtitle("Forced - [eng]"), "English Forced")
+        XCTAssertNil(TrackName.subtitle("Track 1"))
+    }
+
+    func testLanguageCodes() {
+        XCTAssertEqual(TrackName.languageCode("ara"), "ar")
+        XCTAssertEqual(TrackName.languageCode("eng"), "en")
+        XCTAssertEqual(TrackName.languageCode("en"), "en")
+        XCTAssertEqual(TrackName.languageCode("Arabic"), "ar")
+        XCTAssertEqual(TrackName.languageCode("pt-BR"), "pt")
+        XCTAssertEqual(TrackName.languageCode("pob"), "pt")
+        XCTAssertNil(TrackName.languageCode(""))
+        XCTAssertNil(TrackName.languageCode("xyz"))
+        XCTAssertEqual(TrackName.languageName("ko"), "Korean")
+    }
+
+    func testLabelsNumberTwins() {
+        let out = TrackName.labels(["English 5.1 - [English]", "English DDP 5.1 ~ site.com", "Track 3"],
+                                   clean: TrackName.audio, fallback: { "Audio \($0)" })
+        XCTAssertEqual(out, ["English 5.1", "English 5.1 · 2", "Audio 3"])
+    }
+}
+
+final class ArtFrameTests: XCTestCase {
+    /// A noisy picture, optionally inside a painted frame (light margin with a vertical gradient + a gold line).
+    private func picture(w: Int, h: Int, frame: Int, line: Int = 2) -> [UInt8] {
+        var out = [UInt8](repeating: 0, count: w * h)
+        var seed: UInt32 = 7
+        for y in 0..<h {
+            for x in 0..<w {
+                seed = seed &* 1_103_515_245 &+ 12_345
+                var v = Int((seed >> 16) % 200) + 20
+                if x < frame || x >= w - frame { v = 120 + (y * 100) / h }
+                else if x < frame + line || x >= w - frame - line { v = 230 }
+                out[y * w + x] = UInt8(v)
+            }
+        }
+        return out
+    }
+
+    func testFindsAPaintedSideFrame() {
+        let w = 120, h = 180
+        let ins = ArtFrame.insets(luma: picture(w: w, h: h, frame: 6), width: w, height: h)
+        XCTAssertGreaterThanOrEqual(ins.left, 8, "the margin and the line are both cut")
+        XCTAssertGreaterThanOrEqual(ins.right, 8)
+        XCTAssertLessThanOrEqual(ins.left, 14)
+        XCTAssertEqual(ins.top, 0)
+        XCTAssertEqual(ins.bottom, 0)
+    }
+
+    func testLeavesAPlainPictureAlone() {
+        let w = 120, h = 180
+        XCTAssertTrue(ArtFrame.insets(luma: picture(w: w, h: h, frame: 0, line: 0), width: w, height: h).isZero)
+    }
+
+    func testOneFlatEdgeIsNotAFrame() {
+        let w = 120, h = 180
+        var p = picture(w: w, h: h, frame: 0, line: 0)
+        for y in 0..<h { for x in 0..<10 { p[y * w + x] = 10 } }
+        let ins = ArtFrame.insets(luma: p, width: w, height: h)
+        XCTAssertEqual(ins.left, 0)
+        XCTAssertEqual(ins.right, 0)
     }
 }
 
@@ -234,6 +432,16 @@ final class SourceSwitchLockTests: XCTestCase {
             return n
         }
         XCTAssertEqual(wins, 1)
+    }
+
+    func testHisOwnPickIsAllowedAfterReveal() {
+        let lock = SourceSwitchLock()
+        let t = lock.begin()
+        lock.reveal(t)
+        XCTAssertFalse(lock.beginSwitch(t, .languageMismatch))
+        XCTAssertTrue(lock.beginSwitch(t, .userChoice), "the source he picks himself is always his call")
+        XCTAssertFalse(lock.beginSwitch(t, .userChoice), "still one switch at a time")
+        lock.endSwitch(t)
     }
 
     func testNoSwitchAfterRevealExceptTotalFailure() {

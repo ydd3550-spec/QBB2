@@ -8,13 +8,18 @@ struct PlayerScreen: View {
     @EnvironmentObject private var app: AppState
     @StateObject private var player: PlayerController
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.layoutDirection) private var direction
     @State private var controls = true
     @State private var hideTask: Task<Void, Never>?
-    @State private var showAudio = false
+    /// The list open over the film (one at a time): sound, subtitles, or the sources side panel.
+    @State private var panel: PlayerPanel?
     @State private var scrub: Double?
     @State private var rippleSide = 0
     @State private var rippleID = 0
     @State private var leaving = false
+    /// Where the الصوت and الترجمة buttons are (the lists grow out of them and fold back into them).
+    @State private var audioButton: CGRect = .zero
+    @State private var subtitleButton: CGRect = .zero
 
     init(request: PlaybackRequest) {
         self.request = request
@@ -22,45 +27,77 @@ struct PlayerScreen: View {
     }
 
     private var preparing: Bool { player.phase != .playing && player.phase != .stopped }
+    private var listOpen: Bool { panel == .audio || panel == .subtitles }
 
     var body: some View {
         ZStack {
-            Color.black.ignoresSafeArea()
-            VideoSurface(view: player.container)
-                .ignoresSafeArea()
-                .accessibilityHidden(true)
-            if player.phase == .playing {
-                gestureLayer
-                if player.buffering {
-                    ProgressView()
-                        .controlSize(.large)
-                        .tint(.white)
-                        .allowsHitTesting(false)
+                Color.black.ignoresSafeArea()
+                VideoSurface(view: player.container)
+                    .ignoresSafeArea()
+                    .accessibilityHidden(true)
+                if player.phase == .playing {
+                    gestureLayer
+                    if player.buffering {
+                        ProgressView()
+                            .controlSize(.large)
+                            .tint(.white)
+                            .allowsHitTesting(false)
+                    }
+                    if controls {
+                        controlsLayer
+                            .transition(.opacity)
+                    }
+                    if listOpen {
+                        Color.black.opacity(0.35)
+                            .ignoresSafeArea()
+                            .contentShape(Rectangle())
+                            .onTapGesture { closePanel() }
+                            .transition(.opacity)
+                            .accessibilityHidden(true)
+                    }
+                    // The lists are placed in screen points (left to right), on the button they grew out of.
+                    GeometryReader { g in
+                        ZStack(alignment: .topLeading) {
+                            if panel == .audio {
+                                trackList(kind: .audio, anchor: audioButton, screen: g.size)
+                            }
+                            if panel == .subtitles {
+                                trackList(kind: .subtitles, anchor: subtitleButton, screen: g.size)
+                            }
+                        }
+                        .frame(width: g.size.width, height: g.size.height, alignment: .topLeading)
+                    }
+                    .ignoresSafeArea()
+                    .environment(\.layoutDirection, .leftToRight)
+                    .allowsHitTesting(listOpen)
                 }
-                if controls {
-                    controlsLayer
+                if player.phase == .stopped {
+                    stoppedCard
                         .transition(.opacity)
                 }
-                if showAudio {
-                    audioSheet
-                        .transition(Motion.reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.97, anchor: .topLeading)))
+                if preparing {
+                    PreparingView(request: request, player: player,
+                                  onClose: close, onSources: openSources,
+                                  onOtherSource: { openPanel(.sources) },
+                                  onRetry: { player.retry(addons: app.addons.enabled, tmdb: app.tmdb) })
+                        .transition(.opacity)
+                        .zIndex(2)
                 }
-            }
-            if player.phase == .stopped {
-                stoppedCard
-                    .transition(.opacity)
-            }
-            if preparing {
-                PreparingView(request: request, player: player,
-                              onClose: close, onSources: openSources,
-                              onRetry: { player.retry(addons: app.addons.enabled, tmdb: app.tmdb) })
-                    .transition(.opacity)
-                    .zIndex(2)
-            }
+                if panel == .sources {
+                    Color.black.opacity(0.35)
+                        .ignoresSafeArea()
+                        .contentShape(Rectangle())
+                        .onTapGesture { closePanel() }
+                        .transition(.opacity)
+                        .zIndex(3)
+                        .accessibilityHidden(true)
+                    SourcesPanel(player: player, onClose: closePanel)
+                        .transition(Motion.reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))
+                        .zIndex(4)
+                }
         }
         .animation(Motion.reduceMotion ? Motion.fade : Motion.smoothOut(0.5), value: preparing)
         .animation(Motion.fade, value: controls)
-        .animation(Motion.fade, value: showAudio)
         .statusBarHidden(true)
         .persistentSystemOverlays(.hidden)
         .onAppear {
@@ -78,6 +115,8 @@ struct PlayerScreen: View {
             if p == .playing {
                 controls = true
                 scheduleHide()
+                // A source he picked from the failure screen now plays: the list is done.
+                if panel == .sources { closePanel() }
             }
         }
         .onChange(of: player.isPlaying) { _, playing in
@@ -112,13 +151,30 @@ struct PlayerScreen: View {
         }
     }
 
+    // MARK: panels
+
+    private func openPanel(_ p: PlayerPanel) {
+        hideTask?.cancel()
+        Haptics.press()
+        let anim: Animation = Motion.reduceMotion ? Motion.fade : .spring(response: 0.36, dampingFraction: 0.86)
+        withAnimation(anim) { panel = p }
+    }
+
+    /// The sound and subtitle lists fold back into their button like a Mac window going to the Dock (Reduce
+    /// Motion: a fade); the sources panel slides back to its edge.
+    private func closePanel() {
+        let anim: Animation = Motion.reduceMotion ? Motion.fade : .timingCurve(0.55, 0, 0.3, 1, duration: 0.42)
+        withAnimation(anim) { panel = nil }
+        scheduleHide()
+    }
+
     // MARK: controls visibility
 
     private func scheduleHide() {
         hideTask?.cancel()
         hideTask = Task {
             try? await Task.sleep(nanoseconds: 4_000_000_000)
-            guard !Task.isCancelled, player.isPlaying, !showAudio, scrub == nil else { return }
+            guard !Task.isCancelled, player.isPlaying, panel == nil, scrub == nil else { return }
             controls = false
         }
     }
@@ -201,13 +257,19 @@ struct PlayerScreen: View {
             .padding(.bottom, 8)
 
             transport
+                .opacity(listOpen ? 0 : 1)
+                .allowsHitTesting(!listOpen)
         }
     }
 
     private var topBar: some View {
         HStack(spacing: 12) {
+            // One close button on screen at a time: while a list is open, its own X is the only one.
             PlayerRoundButton(icon: "xmark", size: 40, label: L("إغلاق")) { close() }
                 .accessibilityIdentifier("player.close")
+                .opacity(listOpen ? 0 : 1)
+                .allowsHitTesting(!listOpen)
+                .accessibilityHidden(listOpen)
             VStack(alignment: .leading, spacing: 2) {
                 Text(request.item.title)
                     .font(.system(size: 17, weight: .bold))
@@ -220,24 +282,37 @@ struct PlayerScreen: View {
                         .lineLimit(1)
                 }
             }
+            .opacity(listOpen ? 0 : 1)
             Spacer(minLength: 12)
-            Button {
-                showAudio = true
-                hideTask?.cancel()
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "speaker.wave.2.fill").font(.system(size: 13, weight: .semibold))
-                    Text(L("الصوت")).font(.system(size: 14, weight: .semibold))
+            if player.subtitles.count > 1 {
+                chromeButton(icon: "captions.bubble.fill", title: L("الترجمة"), id: "player.subtitles", open: panel == .subtitles) {
+                    openPanel(.subtitles)
                 }
-                .foregroundStyle(.white)
-                .padding(.horizontal, 14)
-                .frame(height: 36)
-                .background(PlayerChrome.fill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { subtitleButton = $0 }
             }
-            .buttonStyle(PressStyle())
-            .accessibilityIdentifier("player.audio")
+            chromeButton(icon: "speaker.wave.2.fill", title: L("الصوت"), id: "player.audio", open: panel == .audio) {
+                openPanel(.audio)
+            }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { audioButton = $0 }
         }
+    }
+
+    private func chromeButton(icon: String, title: String, id: String, open: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Image(systemName: icon).font(.system(size: 13, weight: .semibold))
+                Text(title).font(.system(size: 14, weight: .semibold))
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 14)
+            .frame(height: 36)
+            .background(PlayerChrome.fill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
+            // The list covers its own button while open (it grew out of it).
+            .opacity(open ? 0 : 1)
+        }
+        .buttonStyle(FlatPressStyle())
+        .accessibilityIdentifier(id)
     }
 
     private var transport: some View {
@@ -261,84 +336,345 @@ struct PlayerScreen: View {
         .environment(\.layoutDirection, .leftToRight)
     }
 
-    // MARK: audio sheet (beside the close button)
+    // MARK: sound and subtitle lists: small, grown out of their button, one close button, no shadow, no scroll bar
 
-    private var audioSheet: some View {
-        ZStack(alignment: .topLeading) {
-            Color.black.opacity(0.35)
-                .ignoresSafeArea()
-                .contentShape(Rectangle())
-                .onTapGesture { showAudio = false; scheduleHide() }
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    Text(L("الصوت")).font(.system(size: 18, weight: .bold)).foregroundStyle(Theme.text)
-                    Spacer()
-                    PlayerRoundButton(icon: "xmark", size: 30, label: L("إغلاق")) { showAudio = false; scheduleHide() }
-                }
-                if player.audioTracks.count <= 1 {
-                    Text(L("هذا الملف فيه صوت واحد"))
-                        .font(Typo.secondary())
-                        .foregroundStyle(Theme.text2)
-                        .padding(.vertical, 8)
-                } else {
-                    ScrollView {
-                        VStack(spacing: 6) {
+    private enum ListKind { case audio, subtitles }
+
+    private static let listWidth: CGFloat = 288
+
+    private func trackList(kind: ListKind, anchor: CGRect, screen: CGSize) -> some View {
+        let rows = kind == .audio ? player.audioTracks.count : player.subtitles.count
+        let rowH: CGFloat = 44
+        let listH = min(CGFloat(rows) * (rowH + 4), max(120, screen.height - 140))
+        let panelH: CGFloat = rows <= 1 && kind == .audio ? 112 : 14 + 30 + 10 + listH + 14
+        // Physical placement: the list's corner sits on its button's corner, on the side the button is on.
+        let onLeft = anchor.midX < screen.width / 2
+        let x0 = onLeft ? anchor.minX : anchor.maxX - Self.listWidth
+        let left = min(max(8, x0), max(8, screen.width - Self.listWidth - 8))
+        let top = max(8, anchor.minY)
+        let unit = UnitPoint(x: (anchor.midX - left) / Self.listWidth, y: (anchor.midY - top) / max(1, panelH))
+        return list(kind: kind, listHeight: listH, rows: rows)
+            .environment(\.layoutDirection, direction)
+            .frame(width: Self.listWidth, height: panelH, alignment: .top)
+            .background(PlayerChrome.sheet, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
+            .compositingGroup()
+            .position(x: left + Self.listWidth / 2, y: top + panelH / 2)
+            .transition(.modifier(active: GenieFold(progress: 0, anchor: unit, reduce: Motion.reduceMotion),
+                                  identity: GenieFold(progress: 1, anchor: unit, reduce: Motion.reduceMotion)))
+            .zIndex(1)
+    }
+
+    @ViewBuilder
+    private func list(kind: ListKind, listHeight: CGFloat, rows: Int) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text(kind == .audio ? L("الصوت") : L("الترجمة"))
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundStyle(Theme.text)
+                Spacer()
+                PlayerRoundButton(icon: "xmark", size: 28, label: L("إغلاق")) { closePanel() }
+                    .frame(width: 30, height: 30)
+                    .accessibilityIdentifier(kind == .audio ? "player.audioClose" : "player.subtitlesClose")
+            }
+            .frame(height: 30)
+            if kind == .audio && rows <= 1 {
+                Text(L("هذا الملف فيه صوت واحد"))
+                    .font(Typo.secondary())
+                    .foregroundStyle(Theme.text2)
+                    .padding(.vertical, 6)
+            } else {
+                ScrollView(.vertical) {
+                    VStack(spacing: 4) {
+                        if kind == .audio {
                             ForEach(player.audioTracks) { t in
-                                let on = t.id == player.currentAudio
-                                Button { player.selectAudio(t.id) } label: {
-                                    HStack {
-                                        Text(t.name)
-                                            .font(.system(size: 15, weight: on ? .semibold : .regular))
-                                            .lineLimit(1)
-                                        Spacer()
-                                        if on { Image(systemName: "checkmark").font(.system(size: 13, weight: .bold)) }
-                                    }
-                                    .foregroundStyle(on ? Color.black : Color.white)
-                                    .padding(.horizontal, 14)
-                                    .frame(height: 44)
-                                    .background(on ? Color.white : Color.white.opacity(0.08),
-                                                in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                trackRow(name: t.name, caption: nil, on: t.id == player.currentAudio) {
+                                    player.selectAudio(t.id)
                                 }
-                                .buttonStyle(PressStyle())
+                            }
+                        } else {
+                            ForEach(player.subtitles) { t in
+                                trackRow(name: t.name, caption: t.from, on: t.id == player.currentSubtitle) {
+                                    player.selectSubtitle(t)
+                                }
                             }
                         }
                     }
-                    .frame(maxHeight: 220)
                 }
+                .scrollIndicators(.never)
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(height: listHeight)
             }
-            .padding(16)
-            .frame(width: 340)
-            .background(PlayerChrome.sheet, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
-            .padding(.leading, 72)
-            .padding(.top, 12)
-            .screenID("player.audioSheet")
+        }
+        .padding(14)
+        .screenID(kind == .audio ? "player.audioSheet" : "player.subtitleSheet")
+    }
+
+    /// One row, flush with the list's edges: name (and where it came from), a check on the one playing.
+    private func trackRow(name: String, caption: String?, on: Bool, action: @escaping () -> Void) -> some View {
+        Button {
+            Haptics.tick()
+            action()
+        } label: {
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(name)
+                        .font(.system(size: 14, weight: on ? .semibold : .medium))
+                        .lineLimit(1)
+                    if let caption {
+                        Text(caption)
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(on ? Color.black.opacity(0.6) : Theme.text3)
+                            .lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 4)
+                if on { Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)) }
+            }
+            .foregroundStyle(on ? Color.black : Color.white)
+            .padding(.horizontal, 12)
+            .frame(maxWidth: .infinity)
+            .frame(height: 44)
+            .background(on ? Color.white : Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+        .buttonStyle(FlatPressStyle())
+    }
+
+    // MARK: stopped after the reveal: same calm ending as the failure screen
+
+    private var stoppedCard: some View {
+        ZStack(alignment: .topLeading) {
+            VStack(spacing: 16) {
+                Text(L("ما اشتغل هالمصدر"))
+                    .font(.system(size: 18, weight: .bold))
+                    .foregroundStyle(Theme.text)
+                PrimaryButton(title: L("مصدر ثاني"), height: 44) { openPanel(.sources) }
+                    .frame(width: 180)
+                    .accessibilityIdentifier("player.otherSource")
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            PlayerRoundButton(icon: "xmark", size: 40, label: L("إغلاق")) { close() }
+                .accessibilityIdentifier("player.stoppedClose")
+                .padding(.horizontal, 12)
+                .padding(.top, 4)
+        }
+        .background(Color.black.opacity(0.6).ignoresSafeArea())
+        .screenID("player.stopped")
+    }
+}
+
+enum PlayerPanel: Equatable { case audio, subtitles, sources }
+
+/// macOS-style fold: the list shrinks into the point it came from (its button), narrowing slower than it
+/// shortens, and fades only at the very end. No blur. Reduce Motion: a plain fade.
+private struct GenieFold: ViewModifier, Animatable {
+    var progress: Double
+    let anchor: UnitPoint
+    let reduce: Bool
+
+    var animatableData: Double {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        let p = max(0, min(1, progress))
+        let sx = 0.08 + 0.92 * pow(p, 0.6)
+        let sy = 0.05 + 0.95 * pow(p, 1.5)
+        content
+            .scaleEffect(x: reduce ? 1 : sx, y: reduce ? 1 : sy, anchor: anchor)
+            .opacity(reduce ? p : min(1, p / 0.3))
+    }
+}
+
+/// "مصدر ثاني": the sources as a side panel over the film (about half the screen), in batches. Each row: the quality
+/// on top and the add-on under it, a check on the one playing. "جرّب مصدر ثاني" adds the next batch, searching inside
+/// the button; when there is nothing more it says so in grey and rests. X or a sideways swipe closes the panel only.
+struct SourcesPanel: View {
+    @ObservedObject var player: PlayerController
+    let onClose: () -> Void
+    @Environment(\.layoutDirection) private var direction
+    @State private var searching = false
+    @State private var noMore = false
+    @State private var drag: CGFloat = 0
+
+    /// On the trailing side of his language (left in Arabic), laid out in screen points so the swipe is physical.
+    private var onLeft: Bool { direction == .rightToLeft }
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = min(max(geo.size.width * 0.5, 320), 460)
+            HStack(spacing: 0) {
+                if !onLeft { Spacer(minLength: 0) }
+                content
+                    .environment(\.layoutDirection, direction)
+                    .frame(width: w)
+                    .frame(maxHeight: .infinity)
+                    .background {
+                        ZStack {
+                            Rectangle().fill(.ultraThinMaterial)
+                            Color(white: 0.07).opacity(0.88)
+                        }
+                        .environment(\.colorScheme, .dark)
+                        .ignoresSafeArea()
+                    }
+                    .overlay(alignment: onLeft ? .trailing : .leading) {
+                        Rectangle().fill(Theme.hairline).frame(width: 0.5).ignoresSafeArea()
+                    }
+                    .offset(x: drag)
+                    .gesture(swipe)
+                if onLeft { Spacer(minLength: 0) }
+            }
+            .environment(\.layoutDirection, .leftToRight)
+        }
+        .screenID("player.sourcesPanel")
+    }
+
+    private var current: AddonStream? {
+        player.batches.joined().first { $0.url == player.currentURL }
+    }
+
+    private var content: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(L("المصادر"))
+                        .font(.system(size: 18, weight: .bold))
+                        .foregroundStyle(Theme.text)
+                    Text(current.map { "\(SourceBatches.qualityLabel($0.quality)) · \($0.addonName)" } ?? L("ما فيه مصدر شغّال الحين"))
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(Theme.text2)
+                        .lineLimit(1)
+                }
+                Spacer()
+                PlayerRoundButton(icon: "xmark", size: 30, label: L("إغلاق")) { onClose() }
+                    .frame(width: 32, height: 32)
+                    .accessibilityIdentifier("player.sourcesClose")
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 14)
+            .padding(.bottom, 10)
+
+            ScrollView(.vertical) {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(Array(player.shownSources.enumerated()), id: \.offset) { k, batch in
+                        Text(L("المصدر %@", "\(k + 1)"))
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Theme.text3)
+                            .padding(.top, k == 0 ? 2 : 10)
+                            .padding(.horizontal, 4)
+                        ForEach(Array(batch.enumerated()), id: \.element.id) { j, s in
+                            row(s, id: "source.\(k).\(j)")
+                        }
+                    }
+                    if player.batches.isEmpty {
+                        Text(L("ما وصلنا أي رابط من مصادرك لهذا العمل."))
+                            .font(Typo.secondary())
+                            .foregroundStyle(Theme.text2)
+                            .padding(.vertical, 12)
+                    }
+                    moreButton
+                        .padding(.top, 10)
+                }
+                .padding(.horizontal, 12)
+                .padding(.bottom, 16)
+            }
+            .scrollIndicators(.never)
         }
     }
 
-    // MARK: stopped after the reveal
-
-    private var stoppedCard: some View {
-        VStack(spacing: 12) {
-            Text(L("توقف التشغيل"))
-                .font(.system(size: 18, weight: .bold))
-                .foregroundStyle(Theme.text)
-            Text(L("ما قدرنا نكمل من أي مصدر. حفظنا مكانك وتقدر ترجع له."))
-                .font(Typo.secondary())
-                .foregroundStyle(Theme.text2)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-            PrimaryButton(title: L("رجوع"), height: 44) { close() }
-                .frame(width: 180)
-                .padding(.top, 4)
-                .accessibilityIdentifier("player.stoppedBack")
+    private func row(_ s: AddonStream, id: String) -> some View {
+        let on = s.url == player.currentURL && player.phase == .playing
+        let busy = s.url == player.switchingURL
+        let failed = player.failedURLs.contains(s.url) && !on
+        return Button {
+            Haptics.tick()
+            player.pick(s)
+        } label: {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(SourceBatches.qualityLabel(s.quality))
+                        .font(.system(size: 15, weight: .bold))
+                    Text(failed ? s.addonName + " · " + L("ما اشتغل") : s.addonName)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(on ? Color.black.opacity(0.6) : Theme.text3)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 6)
+                if busy {
+                    ProgressView().tint(on ? .black : .white)
+                } else if on {
+                    Image(systemName: "checkmark").font(.system(size: 13, weight: .bold))
+                }
+            }
+            .foregroundStyle(on ? Color.black : Color.white)
+            .padding(.horizontal, 14)
+            .frame(maxWidth: .infinity)
+            .frame(height: 54)
+            .background(on ? Color.white : Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .opacity(failed ? 0.55 : 1)
+            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
-        .padding(24)
-        .frame(maxWidth: 380)
-        .background(PlayerChrome.sheet, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
-        .screenID("player.stopped")
+        .buttonStyle(FlatPressStyle())
+        .disabled(player.switchingURL != nil)
+        .accessibilityIdentifier(id)
+    }
+
+    /// Searches inside itself; at the end it turns into grey words and rests (no toast, no popup).
+    private var moreButton: some View {
+        Button {
+            guard !searching, !noMore else { return }
+            Haptics.press()
+            searching = true
+            Task {
+                let more = await player.moreSources()
+                searching = false
+                if !more { withAnimation(Motion.fade) { noMore = true } }
+            }
+        } label: {
+            HStack(spacing: 8) {
+                if searching {
+                    ProgressView().tint(.white).controlSize(.small)
+                    Text(L("جارٍ البحث..."))
+                } else if noMore {
+                    Text(L("ما فيه مصادر ثانية"))
+                        .foregroundStyle(Theme.text3)
+                } else {
+                    Text(L("جرّب مصدر ثاني"))
+                }
+            }
+            .font(.system(size: 15, weight: .semibold))
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity)
+            .frame(height: 46)
+            .background(Color.white.opacity(noMore ? 0.05 : 0.14), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
+            .opacity(noMore ? 0.6 : 1)
+            .animation(Motion.fade, value: searching)
+        }
+        .buttonStyle(FlatPressStyle())
+        .disabled(noMore || searching)
+        .accessibilityIdentifier("player.moreSources")
+        .accessibilityValue(noMore ? "end" : (searching ? "searching" : "ready"))
+    }
+
+    /// A sideways swipe toward the edge it came from closes it (screen points: the panel sits in a left-to-right layer).
+    private var swipe: some Gesture {
+        DragGesture(minimumDistance: 16)
+            .onChanged { v in
+                let toEdge = onLeft ? -v.translation.width : v.translation.width
+                drag = onLeft ? -max(0, toEdge) : max(0, toEdge)
+            }
+            .onEnded { v in
+                let toEdge = onLeft ? -v.translation.width : v.translation.width
+                let flick = onLeft ? -v.predictedEndTranslation.width : v.predictedEndTranslation.width
+                if toEdge > 90 || flick > 260 {
+                    onClose()
+                } else {
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { drag = 0 }
+                }
+            }
     }
 }
 

@@ -51,6 +51,19 @@ enum Theme {
         static let pill: CGFloat = 12
         static let sheet: CGFloat = 24
     }
+
+    /// The radius of the phone's own screen corners (55 on recent iPhones), read once from the system; 0 on a
+    /// square screen. Used where a shape meets the screen edge, so its corners follow the glass.
+    @MainActor static let screenCorner: CGFloat = {
+        let v = UIScreen.main.value(forKey: "_displayCornerRadius") as? CGFloat ?? 0
+        return v.isFinite && v > 0 ? v : 0
+    }()
+
+    /// Top corners of a card sheet: in step with the screen's own curve (a little tighter, as the sheet sits just
+    /// under the status bar), never smaller than the sheet radius.
+    @MainActor static var sheetTopRadius: CGFloat {
+        screenCorner > 0 ? min(48, max(Radius.sheet, screenCorner - 14)) : Radius.sheet
+    }
 }
 
 /// Type scale: titles 26-32 bold, section 18 bold, body 15, secondary 13, caption 12. Never under 11.

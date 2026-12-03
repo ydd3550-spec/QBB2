@@ -36,6 +36,8 @@ struct HomeView: View {
         .animation(Motion.fade, value: refreshing)
         .toolbar(.hidden, for: .navigationBar)
         .onChange(of: refreshing) { was, now in if was && !now { refreshCount += 1 } }
+        .onAppear { HomeChrome.shared.setAtTop(headerVisible) }
+        .onChange(of: headerVisible) { _, top in HomeChrome.shared.setAtTop(top) }
         .screenID("home")
         .accessibilityValue(refreshCount == 0 ? "" : "refreshed \(refreshCount)")
     }
@@ -49,6 +51,8 @@ struct HomeView: View {
                     .font(Typo.title())
                     .foregroundStyle(Theme.text)
                     .contentTransition(.opacity)
+                    // Floats over the art: a soft, tight shadow keeps it readable on a light picture.
+                    .shadow(color: .black.opacity(0.35), radius: 3, x: 0, y: 1)
                 Spacer()
                 Button { app.showSettings = true } label: {
                     Image(systemName: "person.fill")
@@ -66,12 +70,7 @@ struct HomeView: View {
         }
         .padding(.horizontal, Theme.pad)
         .padding(.bottom, 16)
-        .background(alignment: .top) {
-            LinearGradient(colors: [.black.opacity(0.92), .black.opacity(0.55), .clear], startPoint: .top, endPoint: .bottom)
-                .padding(.bottom, -40)
-                .ignoresSafeArea(edges: .top)
-                .allowsHitTesting(false)
-        }
+        // No band behind the header: it floats over the hero, whose own thin top shade keeps it readable.
     }
 
     /// Genres live here once (التصنيفات, first), then one page per type.
@@ -118,6 +117,18 @@ struct HomeView: View {
             withAnimation(Motion.snappy) { proxy.scrollTo(raw, anchor: .center) }
         }
         }
+    }
+}
+
+/// Whether Home sits at its top (hero under the status bar). The status bar shade stays out of the way then, so the
+/// hero runs to the very top of the glass; once Home scrolls, the shade comes back over the rows.
+@MainActor
+final class HomeChrome: ObservableObject {
+    static let shared = HomeChrome()
+    @Published private(set) var atTop = true
+
+    func setAtTop(_ on: Bool) {
+        if atTop != on { atTop = on }
     }
 }
 
@@ -274,6 +285,10 @@ private struct FeedPage: View {
                 }
                 ForEach(model.visibleSpecs) { spec in
                     HomeRow(spec: spec, model: model, width: width)
+                }
+                // Lists from the catalog add-ons he added (on the main page only).
+                if feed == .all {
+                    AddonCatalogRows(store: app.addons)
                 }
                 TabBarSpacer()
             }

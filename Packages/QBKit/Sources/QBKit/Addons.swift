@@ -3,8 +3,9 @@ import Foundation
 import FoundationNetworking
 #endif
 
-// Add-ons the user adds himself (Stremio-style: a manifest link, then /stream/{type}/{id}.json).
-// The app ships no add-on, no default link and no built-in source.
+// Add-ons the user adds himself (Stremio-style: a manifest link, then /stream, /catalog and /subtitles beside it).
+// The app ships no add-on, no default link and no built-in source. Every add-on is accepted: each one is used for
+// what it offers (streams for playback, catalogs as Home rows, subtitles in the player).
 
 public enum AddonError: Error, Equatable, Sendable {
     /// The text is not a link.
@@ -13,9 +14,9 @@ public enum AddonError: Error, Equatable, Sendable {
     case unreachable
     /// It answered, but not with an add-on manifest.
     case notManifest
-    /// An add-on without playback (catalog or subtitles only).
+    /// An add-on without playback (catalog or subtitles only). Kept for old callers: such add-ons are accepted now.
     case noStreams
-    /// Already in his list.
+    /// Already in his list. Kept for old callers: adding it again only refreshes it now.
     case duplicate
 }
 
@@ -31,12 +32,28 @@ public struct AddonManifest: Codable, Hashable, Sendable {
     /// From a stream resource object, when it lists its own types or id prefixes.
     public let streamTypes: [String]?
     public let streamPrefixes: [String]?
+    /// What it offers. Nil in lists saved before this was read (those were all stream add-ons).
+    public let streams: Bool?
+    public let subtitles: Bool?
+    public let subtitleTypes: [String]?
+    public let subtitlePrefixes: [String]?
+    public let catalogs: [AddonCatalog]?
 
     public init(id: String, name: String, version: String, description: String, logo: String?, types: [String],
-                idPrefixes: [String]?, streamTypes: [String]?, streamPrefixes: [String]?) {
+                idPrefixes: [String]?, streamTypes: [String]?, streamPrefixes: [String]?, streams: Bool? = true,
+                subtitles: Bool? = false, subtitleTypes: [String]? = nil, subtitlePrefixes: [String]? = nil,
+                catalogs: [AddonCatalog]? = []) {
         self.id = id; self.name = name; self.version = version; self.description = description; self.logo = logo
         self.types = types; self.idPrefixes = idPrefixes; self.streamTypes = streamTypes; self.streamPrefixes = streamPrefixes
+        self.streams = streams; self.subtitles = subtitles; self.subtitleTypes = subtitleTypes
+        self.subtitlePrefixes = subtitlePrefixes; self.catalogs = catalogs
     }
+
+    /// True when it gives playable links.
+    public var hasStreams: Bool { streams ?? true }
+    public var hasSubtitles: Bool { subtitles ?? false }
+    /// Catalogs that can be read as a plain list (no search word or other required value).
+    public var rowCatalogs: [AddonCatalog] { (catalogs ?? []).filter { $0.required.isEmpty } }
 
     private struct Raw: Decodable {
         let id: String?
@@ -46,7 +63,20 @@ public struct AddonManifest: Codable, Hashable, Sendable {
         let logo: String?
         let types: [String]?
         let idPrefixes: [String]?
-        let resources: [Resource]?
+        let resources: Lossy<Resource>?
+        let catalogs: Lossy<RawCatalog>?
+    }
+
+    private struct RawCatalog: Decodable {
+        struct Extra: Decodable {
+            let name: String?
+            let isRequired: Bool?
+        }
+        let type: String?
+        let id: String?
+        let name: String?
+        let extra: Lossy<Extra>?
+        let extraRequired: [String]?
     }
 
     private enum Resource: Decodable {
@@ -76,9 +106,9 @@ public struct AddonManifest: Codable, Hashable, Sendable {
               let name = raw.name?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else {
             throw AddonError.notManifest
         }
-        var hasStream = false
-        var sTypes: [String]?, sPrefixes: [String]?
-        for r in raw.resources ?? [] {
+        var hasStream = false, hasSubs = false
+        var sTypes: [String]?, sPrefixes: [String]?, subTypes: [String]?, subPrefixes: [String]?
+        for r in raw.resources?.items ?? [] {
             switch r {
             case .name(let n) where n == "stream":
                 hasStream = true
@@ -86,22 +116,82 @@ public struct AddonManifest: Codable, Hashable, Sendable {
                 hasStream = true
                 sTypes = t
                 sPrefixes = p
+            case .name(let n) where n == "subtitles":
+                hasSubs = true
+            case .object(let n, let t, let p) where n == "subtitles":
+                hasSubs = true
+                subTypes = t
+                subPrefixes = p
             default:
                 break
             }
         }
-        guard hasStream else { throw AddonError.noStreams }
+        var catalogs: [AddonCatalog] = []
+        for c in raw.catalogs?.items ?? [] {
+            guard let type = c.type?.trimmingCharacters(in: .whitespaces), !type.isEmpty,
+                  let cid = c.id?.trimmingCharacters(in: .whitespaces), !cid.isEmpty else { continue }
+            var required = Set(c.extraRequired ?? [])
+            for e in c.extra?.items ?? [] where e.isRequired == true { if let n = e.name { required.insert(n) } }
+            let title = c.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            catalogs.append(AddonCatalog(type: type, id: cid, name: title.isEmpty ? name : title, required: required.sorted()))
+        }
         return AddonManifest(id: id, name: name, version: raw.version ?? "", description: raw.description ?? "",
                              logo: raw.logo, types: raw.types ?? [], idPrefixes: raw.idPrefixes,
-                             streamTypes: sTypes, streamPrefixes: sPrefixes)
+                             streamTypes: sTypes, streamPrefixes: sPrefixes, streams: hasStream,
+                             subtitles: hasSubs, subtitleTypes: subTypes, subtitlePrefixes: subPrefixes, catalogs: catalogs)
     }
 
     /// True when this add-on answers stream requests for that type and id.
     public func supportsStream(type: String, id: String) -> Bool {
+        guard hasStreams else { return false }
         let t = streamTypes ?? types
         guard t.isEmpty || t.contains(type) else { return false }
         guard let prefixes = streamPrefixes ?? idPrefixes, !prefixes.isEmpty else { return true }
         return prefixes.contains { id.hasPrefix($0) }
+    }
+
+    /// True when this add-on answers subtitle requests for that type and id.
+    public func supportsSubtitles(type: String, id: String) -> Bool {
+        guard hasSubtitles else { return false }
+        let t = subtitleTypes ?? types
+        guard t.isEmpty || t.contains(type) else { return false }
+        guard let prefixes = subtitlePrefixes ?? idPrefixes, !prefixes.isEmpty else { return true }
+        return prefixes.contains { id.hasPrefix($0) }
+    }
+}
+
+/// One list an add-on offers ("Popular movies"), shown as a Home row.
+public struct AddonCatalog: Codable, Hashable, Sendable {
+    public let type: String
+    public let id: String
+    public let name: String
+    /// Values it cannot be read without (search, genre). Such catalogs are not rows.
+    public let required: [String]
+
+    public init(type: String, id: String, name: String, required: [String] = []) {
+        self.type = type; self.id = id; self.name = name; self.required = required
+    }
+}
+
+/// An array that keeps the entries it can read and skips the rest (one odd entry never sinks a whole manifest).
+struct Lossy<T: Decodable>: Decodable {
+    let items: [T]
+
+    private struct Skip: Decodable {
+        init(from decoder: Decoder) throws {}
+    }
+
+    init(from decoder: Decoder) throws {
+        var c = try decoder.unkeyedContainer()
+        var out: [T] = []
+        while !c.isAtEnd {
+            if let v = try? c.decode(T.self) {
+                out.append(v)
+            } else if (try? c.decode(Skip.self)) == nil {
+                break
+            }
+        }
+        items = out
     }
 }
 
@@ -126,8 +216,15 @@ public struct AddonList: Codable, Hashable, Sendable {
     public var isEmpty: Bool { items.isEmpty }
     public var enabled: [InstalledAddon] { items.filter(\.enabled) }
 
-    public mutating func add(_ addon: InstalledAddon) throws {
-        guard !items.contains(where: { $0.id == addon.id || $0.manifestURL == addon.manifestURL }) else { throw AddonError.duplicate }
+    /// Adds it at the end. The same add-on again (same id or link) only refreshes the one he has, in its place,
+    /// keeping it on or off as he left it: nothing to refuse, nothing to tell him.
+    public mutating func add(_ addon: InstalledAddon) {
+        if let i = items.firstIndex(where: { $0.id == addon.id || $0.manifestURL == addon.manifestURL }) {
+            var copy = addon
+            copy.enabled = items[i].enabled
+            items[i] = copy
+            return
+        }
         items.append(addon)
     }
 
@@ -151,6 +248,8 @@ public enum AddonLink {
         guard var c = URLComponents(string: s), let scheme = c.scheme?.lowercased(), scheme == "http" || scheme == "https",
               let host = c.host, host.contains(".") || host == "localhost" else { return nil }
         var path = c.path
+        // A configure page link ("…/configure") sits beside the manifest.
+        if path.hasSuffix("/configure") { path = String(path.dropLast("configure".count)) }
         if !path.hasSuffix("manifest.json") {
             if !path.hasSuffix("/") { path += "/" }
             path += "manifest.json"
@@ -160,12 +259,26 @@ public enum AddonLink {
     }
 
     public static func streamURL(manifest: URL, type: String, id: String) -> URL? {
-        let m = manifest.absoluteString
-        guard m.hasSuffix("manifest.json") else { return nil }
-        let base = String(m.dropLast("manifest.json".count))
+        resourceURL(manifest: manifest, resource: "stream", type: type, id: id)
+    }
+
+    public static func catalogURL(manifest: URL, type: String, id: String) -> URL? {
+        resourceURL(manifest: manifest, resource: "catalog", type: type, id: id)
+    }
+
+    public static func subtitlesURL(manifest: URL, type: String, id: String) -> URL? {
+        resourceURL(manifest: manifest, resource: "subtitles", type: type, id: id)
+    }
+
+    /// {base}/{resource}/{type}/{id}.json beside the manifest (query kept, as configured add-ons need it).
+    public static func resourceURL(manifest: URL, resource: String, type: String, id: String) -> URL? {
+        guard var c = URLComponents(url: manifest, resolvingAgainstBaseURL: false), c.path.hasSuffix("manifest.json") else { return nil }
         let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: ":-_."))
-        guard let safe = id.addingPercentEncoding(withAllowedCharacters: allowed) else { return nil }
-        return URL(string: base + "stream/\(type)/\(safe).json")
+        guard let safeType = type.addingPercentEncoding(withAllowedCharacters: allowed),
+              let safe = id.addingPercentEncoding(withAllowedCharacters: allowed) else { return nil }
+        let base = String(c.percentEncodedPath.dropLast("manifest.json".count))
+        c.percentEncodedPath = base + "\(resource)/\(safeType)/\(safe).json"
+        return c.url
     }
 }
 
@@ -223,10 +336,16 @@ public final class AddonClient: @unchecked Sendable {
         guard let url = AddonLink.manifestURL(text) else { throw AddonError.badLink }
         var request = URLRequest(url: url, timeoutInterval: 12)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        let data: Data, status: Int
-        do { (data, status) = try await fetch(request) } catch { throw AddonError.unreachable }
-        guard (200..<300).contains(status) else { throw AddonError.unreachable }
-        return InstalledAddon(manifestURL: url, manifest: try AddonManifest.parse(data))
+        // A link that does not answer the first time is asked once more (a slow server, a blip in the connection).
+        var lastError = AddonError.unreachable
+        for attempt in 0..<2 {
+            if attempt > 0 { try? await Task.sleep(nanoseconds: 600_000_000) }
+            let data: Data, status: Int
+            do { (data, status) = try await fetch(request) } catch { lastError = .unreachable; continue }
+            guard (200..<300).contains(status) else { lastError = .unreachable; continue }
+            return InstalledAddon(manifestURL: url, manifest: try AddonManifest.parse(data))
+        }
+        throw lastError
     }
 
     private struct RawStreams: Decodable {
@@ -255,4 +374,99 @@ public final class AddonClient: @unchecked Sendable {
                                addonID: addon.manifest.id, addonName: addon.manifest.name)
         }
     }
+
+    private struct RawMetas: Decodable {
+        struct M: Decodable {
+            let id: String?
+            let type: String?
+            let name: String?
+            let poster: String?
+            let releaseInfo: String?
+            let imdb_id: String?
+        }
+        let metas: Lossy<M>?
+    }
+
+    /// One catalog as a list of titles (first page).
+    public func catalog(_ addon: InstalledAddon, _ catalog: AddonCatalog, timeout: TimeInterval = 15) async throws -> [AddonMeta] {
+        guard let url = AddonLink.catalogURL(manifest: addon.manifestURL, type: catalog.type, id: catalog.id) else { throw AddonError.badLink }
+        var request = URLRequest(url: url, timeoutInterval: timeout)
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        let data: Data, status: Int
+        do { (data, status) = try await fetch(request) } catch { throw AddonError.unreachable }
+        guard (200..<300).contains(status) else { throw AddonError.unreachable }
+        guard let raw = try? JSONDecoder().decode(RawMetas.self, from: data) else { throw AddonError.notManifest }
+        var seen = Set<String>()
+        return (raw.metas?.items ?? []).compactMap { m in
+            guard let id = m.id?.trimmingCharacters(in: .whitespaces), !id.isEmpty, seen.insert(id).inserted else { return nil }
+            let name = (m.name ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !name.isEmpty else { return nil }
+            let poster = m.poster.flatMap { p -> URL? in
+                guard let u = URL(string: p), let s = u.scheme?.lowercased(), s == "https" || s == "http" else { return nil }
+                return u
+            }
+            let imdb = [m.imdb_id, id].compactMap { $0 }.first { $0.hasPrefix("tt") }.map { String($0.split(separator: ":")[0]) }
+            return AddonMeta(id: id, type: m.type ?? catalog.type, name: name, poster: poster,
+                             year: m.releaseInfo.map { String($0.prefix(4)) }, imdbID: imdb)
+        }
+    }
+
+    private struct RawSubs: Decodable {
+        struct S: Decodable {
+            let id: String?
+            let url: String?
+            let lang: String?
+        }
+        let subtitles: Lossy<S>?
+    }
+
+    /// Subtitle files an add-on has for one film or episode.
+    public func subtitles(_ addon: InstalledAddon, type: String, id: String, timeout: TimeInterval = 12) async throws -> [AddonSubtitle] {
+        guard let url = AddonLink.subtitlesURL(manifest: addon.manifestURL, type: type, id: id) else { throw AddonError.badLink }
+        var request = URLRequest(url: url, timeoutInterval: timeout)
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        let data: Data, status: Int
+        do { (data, status) = try await fetch(request) } catch { throw AddonError.unreachable }
+        guard (200..<300).contains(status) else { throw AddonError.unreachable }
+        guard let raw = try? JSONDecoder().decode(RawSubs.self, from: data) else { throw AddonError.notManifest }
+        var seen = Set<URL>()
+        return (raw.subtitles?.items ?? []).compactMap { s in
+            guard let t = s.url, let u = URL(string: t), let scheme = u.scheme?.lowercased(),
+                  scheme == "http" || scheme == "https", seen.insert(u).inserted else { return nil }
+            return AddonSubtitle(url: u, lang: (s.lang ?? "").trimmingCharacters(in: .whitespaces),
+                                 addonID: addon.manifest.id, addonName: addon.manifest.name)
+        }
+    }
+}
+
+/// One title in an add-on catalog.
+public struct AddonMeta: Hashable, Sendable, Identifiable {
+    public let id: String
+    public let type: String
+    public let name: String
+    public let poster: URL?
+    public let year: String?
+    /// "tt…" when the add-on uses IMDb ids (most do): the app opens the title page from it.
+    public let imdbID: String?
+
+    public init(id: String, type: String, name: String, poster: URL?, year: String?, imdbID: String?) {
+        self.id = id; self.type = type; self.name = name; self.poster = poster; self.year = year; self.imdbID = imdbID
+    }
+}
+
+/// One subtitle file from an add-on.
+public struct AddonSubtitle: Hashable, Sendable, Identifiable {
+    public var id: String { url.absoluteString }
+    public let url: URL
+    /// As the add-on wrote it ("ara", "eng", "en", "Arabic").
+    public let lang: String
+    public let addonID: String
+    public let addonName: String
+
+    public init(url: URL, lang: String, addonID: String, addonName: String) {
+        self.url = url; self.lang = lang; self.addonID = addonID; self.addonName = addonName
+    }
+
+    /// ISO 639-1 code when the add-on's language can be read ("ar" for "ara").
+    public var languageCode: String? { TrackName.languageCode(lang) }
 }

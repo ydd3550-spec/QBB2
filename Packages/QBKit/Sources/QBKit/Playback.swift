@@ -13,6 +13,8 @@ public final class SourceSwitchLock: @unchecked Sendable {
         case slowStart
         /// Playback died after the reveal.
         case totalFailure
+        /// He picked a source himself (the sources panel). Always his call, also after the reveal.
+        case userChoice
     }
 
     public struct Token: Hashable, Sendable {
@@ -39,7 +41,7 @@ public final class SourceSwitchLock: @unchecked Sendable {
     public func beginSwitch(_ t: Token, _ reason: Reason) -> Bool {
         lock.lock(); defer { lock.unlock() }
         guard t.value == session, !switching else { return false }
-        if revealed && reason != .totalFailure { return false }
+        if revealed && reason != .totalFailure && reason != .userChoice { return false }
         switching = true
         return true
     }

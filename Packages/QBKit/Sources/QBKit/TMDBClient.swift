@@ -542,3 +542,30 @@ extension TMDBClient {
         return v
     }
 }
+
+// MARK: find by IMDb id (titles from add-on catalogs)
+
+extension TMDBClient {
+    private struct RawFind: Decodable {
+        let movie_results: [RawItem]?
+        let tv_results: [RawItem]?
+    }
+
+    public func findEndpoint(imdb: String) -> Endpoint {
+        Endpoint("find/\(imdb)", ["external_source": "imdb_id"])
+    }
+
+    /// The TMDB title behind an IMDb id ("tt0111161"); `kind` decides when the id matches both a film and a series.
+    public func item(imdb: String, kind: MediaKind?) async throws -> MediaItem? {
+        let data = try await data(findEndpoint(imdb: imdb), maxAge: 30 * 86_400)
+        return try Self.found(data, kind: kind)
+    }
+
+    static func found(_ data: Data, kind: MediaKind?) throws -> MediaItem? {
+        let raw = try decode(RawFind.self, data)
+        let movies = (raw.movie_results ?? []).compactMap { $0.item(fallbackKind: .movie) }
+        let shows = (raw.tv_results ?? []).compactMap { $0.item(fallbackKind: .tv) }
+        if kind == .tv { return shows.first ?? movies.first }
+        return movies.first ?? shows.first
+    }
+}

@@ -1,24 +1,37 @@
 import Foundation
 import Network
 
-/// A tiny local add-on served from inside the UI test runner (loopback only). It returns a test manifest and two
-/// fixture links that point back to this server: one plain, one marked dubbed (the app must drop it). The video
-/// path never answers, so the app stays on its preparing screen while it checks, then ends calmly.
-/// No real source is ever contacted.
+/// A tiny local add-on served from inside the UI test runner (loopback only). No real source is ever contacted.
+/// - /manifest.json: a stream + subtitles add-on. Its links point back here: with `playable` off they never answer
+///   (the app tries each one quietly, then shows its failure screen); with `playable` on one of them is a short local
+///   test film (fixture.mkv: three audio tracks named like real releases, "Hindi BMS AAC 2.0 256kbps ~ site.com").
+///   Its subtitles are two small local files (Arabic, English).
+/// - /cat/manifest.json: a catalog-only add-on (like Cinemeta): one list of three real IMDb titles with local posters.
 final class TestAddonServer {
     private let listener: NWListener
     private let queue = DispatchQueue(label: "qbb2.test.addon")
     private(set) var port: UInt16 = 0
     /// Seconds before the stream list answers (so the "searching" state can be seen).
-    var streamDelay: TimeInterval = 5
+    var streamDelay: TimeInterval = 3
+    /// When on, the first link is the local test film; when off every link hangs.
+    var playable = false
     private var held: [NWConnection] = []
+    private let film: Data
+    private let posters: [Data]
 
     init?() {
         guard let l = try? NWListener(using: .tcp, on: .any) else { return nil }
         listener = l
+        let bundle = Bundle(for: TestAddonServer.self)
+        film = bundle.url(forResource: "fixture", withExtension: "mkv").flatMap { try? Data(contentsOf: $0) } ?? Data()
+        posters = (1...3).map { i in
+            bundle.url(forResource: "poster\(i)", withExtension: "jpg").flatMap { try? Data(contentsOf: $0) } ?? Data()
+        }
     }
 
     var manifestURL: String { "http://127.0.0.1:\(port)/manifest.json" }
+    var catalogManifestURL: String { "http://127.0.0.1:\(port)/cat/manifest.json" }
+    var hasFilm: Bool { !film.isEmpty }
 
     func start() -> Bool {
         let ready = DispatchSemaphore(value: 0)
@@ -49,40 +62,121 @@ final class TestAddonServer {
             guard let self else { return }
             let head = String(decoding: data ?? Data(), as: UTF8.self)
             let path = head.split(separator: " ").dropFirst().first.map(String.init) ?? "/"
-            if path.hasSuffix("/manifest.json") {
-                self.send(c, 200, Self.manifest)
+            if path == "/cat/manifest.json" {
+                self.send(c, 200, Data(Self.catalogManifest.utf8))
+            } else if path.hasPrefix("/cat/catalog/") {
+                self.send(c, 200, Data(self.metas.utf8))
+            } else if path.hasPrefix("/cat/poster/") {
+                let n = Int(path.filter(\.isNumber)) ?? 1
+                self.send(c, 200, self.posters[max(0, min(2, n - 1))], type: "image/jpeg")
+            } else if path.hasSuffix("/manifest.json") {
+                self.send(c, 200, Data(Self.manifest.utf8))
             } else if path.hasPrefix("/stream/") {
                 self.queue.asyncAfter(deadline: .now() + self.streamDelay) {
-                    self.send(c, 200, self.streams)
+                    self.send(c, 200, Data(self.streams.utf8))
                 }
+            } else if path.hasPrefix("/subtitles/") {
+                self.send(c, 200, Data(self.subtitles.utf8))
+            } else if path.hasPrefix("/subs/") {
+                self.send(c, 200, Data((path.contains("ar") ? Self.arabicSRT : Self.englishSRT).utf8), type: "text/plain; charset=utf-8")
+            } else if path.hasPrefix("/video/film.mkv") {
+                self.sendFilm(c, head: head)
             } else if path.hasPrefix("/video/") {
                 // Never answers: the player keeps checking until its own time limit.
                 self.held.append(c)
             } else {
-                self.send(c, 404, "{}")
+                self.send(c, 404, Data("{}".utf8))
             }
         }
     }
 
-    private func send(_ c: NWConnection, _ status: Int, _ body: String) {
-        let bytes = Data(body.utf8)
-        let head = "HTTP/1.1 \(status) \(status == 200 ? "OK" : "Not Found")\r\nContent-Type: application/json\r\n"
-            + "Content-Length: \(bytes.count)\r\nConnection: close\r\n\r\n"
-        c.send(content: Data(head.utf8) + bytes, completion: .contentProcessed { _ in c.cancel() })
+    private func send(_ c: NWConnection, _ status: Int, _ body: Data, type: String = "application/json") {
+        let head = "HTTP/1.1 \(status) \(status == 200 ? "OK" : "Not Found")\r\nContent-Type: \(type)\r\n"
+            + "Content-Length: \(body.count)\r\nConnection: close\r\n\r\n"
+        c.send(content: Data(head.utf8) + body, completion: .contentProcessed { _ in c.cancel() })
+    }
+
+    /// The test film, with byte ranges (VLC reads the end of the file first).
+    private func sendFilm(_ c: NWConnection, head: String) {
+        let total = film.count
+        var start = 0, end = total - 1
+        var partial = false
+        for line in head.components(separatedBy: "\r\n") where line.lowercased().hasPrefix("range:") {
+            let spec = line.split(separator: "=").dropFirst().first.map(String.init) ?? ""
+            let parts = spec.split(separator: "-", omittingEmptySubsequences: false).map(String.init)
+            if parts.count == 2 {
+                if let s = Int(parts[0].trimmingCharacters(in: .whitespaces)) {
+                    start = s
+                    if let e = Int(parts[1].trimmingCharacters(in: .whitespaces)) { end = min(e, total - 1) }
+                } else if let suffix = Int(parts[1].trimmingCharacters(in: .whitespaces)) {
+                    start = max(0, total - suffix)
+                }
+                partial = true
+            }
+        }
+        guard total > 0, start <= end, start < total else {
+            let h = "HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */\(total)\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            c.send(content: Data(h.utf8), completion: .contentProcessed { _ in c.cancel() })
+            return
+        }
+        let body = film.subdata(in: start..<(end + 1))
+        var h = partial ? "HTTP/1.1 206 Partial Content\r\n" : "HTTP/1.1 200 OK\r\n"
+        h += "Content-Type: video/x-matroska\r\nAccept-Ranges: bytes\r\nContent-Length: \(body.count)\r\n"
+        if partial { h += "Content-Range: bytes \(start)-\(end)/\(total)\r\n" }
+        h += "Connection: close\r\n\r\n"
+        c.send(content: Data(h.utf8) + body, completion: .contentProcessed { _ in c.cancel() })
     }
 
     static let manifest = #"""
     {"id":"qbb2.test.fixture","version":"1.0.0","name":"QBB2 Test","description":"Local test fixture",
-     "resources":["stream"],"types":["movie","series"],"idPrefixes":["tt","tmdb:"],"catalogs":[]}
+     "resources":["stream",{"name":"subtitles","types":["movie","series"],"idPrefixes":["tt"]}],
+     "types":["movie","series"],"idPrefixes":["tt","tmdb:"],"catalogs":[]}
     """#
 
-    private var streams: String {
-        let base = "http://127.0.0.1:\(port)/video"
+    static let catalogManifest = #"""
+    {"id":"qbb2.test.catalog","version":"3.0.0","name":"QBB2 Lists","description":"Local catalog fixture (like Cinemeta)",
+     "resources":["catalog","meta"],"types":["movie","series"],"idPrefixes":["tt"],
+     "catalogs":[{"type":"movie","id":"top","name":"Popular","extra":[{"name":"search"},{"name":"skip"}]},
+                 {"type":"movie","id":"search","name":"Search","extraRequired":["search"]}]}
+    """#
+
+    private var metas: String {
+        let b = "http://127.0.0.1:\(port)/cat/poster"
         return """
-        {"streams":[
-          {"name":"QBB2 Test","title":"Fixture 1080p 🇮🇹 Dubbed","url":"\(base)/dubbed.mp4"},
-          {"name":"QBB2 Test","title":"Fixture 1080p ENG","url":"\(base)/original.mp4"}
+        {"metas":[
+          {"id":"tt0111161","type":"movie","name":"The Shawshank Redemption","poster":"\(b)/1.jpg","releaseInfo":"1994"},
+          {"id":"tt0068646","type":"movie","name":"The Godfather","poster":"\(b)/2.jpg","releaseInfo":"1972"},
+          {"id":"tt0468569","type":"movie","name":"The Dark Knight","poster":"\(b)/3.jpg","releaseInfo":"2008"}
         ]}
         """
     }
+
+    private var streams: String {
+        let base = "http://127.0.0.1:\(port)/video"
+        if playable {
+            return """
+            {"streams":[
+              {"name":"QBB2 Test","title":"Fixture 1080p","url":"\(base)/film.mkv"},
+              {"name":"QBB2 Test","title":"Fixture 720p","url":"\(base)/hang-720.mp4"}
+            ]}
+            """
+        }
+        return """
+        {"streams":[
+          {"name":"QBB2 Test","title":"Fixture 1080p 🇮🇹 Dubbed","url":"\(base)/dubbed.mp4"},
+          {"name":"QBB2 Test","title":"Fixture 1080p","url":"\(base)/original.mp4"},
+          {"name":"QBB2 Test","title":"Fixture 720p","url":"\(base)/original-720.mp4"}
+        ]}
+        """
+    }
+
+    private var subtitles: String {
+        let b = "http://127.0.0.1:\(port)/subs"
+        return """
+        {"subtitles":[{"id":"en1","url":"\(b)/en.srt","lang":"eng"},{"id":"ar1","url":"\(b)/ar.srt","lang":"ara"}]}
+        """
+    }
+
+    static let arabicSRT = "1\n00:00:00,500 --> 00:00:30,000\nترجمة تجريبية\n"
+    static let englishSRT = "1\n00:00:00,500 --> 00:00:30,000\nTest subtitle\n"
 }

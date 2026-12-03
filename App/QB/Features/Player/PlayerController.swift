@@ -26,6 +26,16 @@ final class PlayerController: ObservableObject {
         let name: String
     }
 
+    /// A subtitle choice: off, one in the file, or a file from a subtitles add-on.
+    struct SubtitleTrack: Identifiable, Equatable {
+        enum Source: Equatable { case off, embedded(Int32), addon(URL) }
+        let id: String
+        let name: String
+        /// The add-on it came from, or nil for the file's own.
+        let from: String?
+        let source: Source
+    }
+
     @Published private(set) var phase: Phase = .searching
     /// Add-ons that answered, in the order they answered.
     @Published private(set) var answered: [String] = []
@@ -38,6 +48,16 @@ final class PlayerController: ObservableObject {
     @Published private(set) var duration: Double = 0
     @Published private(set) var audioTracks: [AudioTrack] = []
     @Published private(set) var currentAudio: Int32 = -1
+    /// Subtitles: off first, then Arabic, then the rest (the file's own, then the add-ons').
+    @Published private(set) var subtitles: [SubtitleTrack] = []
+    @Published private(set) var currentSubtitle = "off"
+    /// The sources panel: batches of links, how many are shown, the one playing, the one being opened, the ones
+    /// that did not play.
+    @Published private(set) var batches: [[AddonStream]] = []
+    @Published private(set) var shownBatches = 1
+    @Published private(set) var currentURL: URL?
+    @Published private(set) var switchingURL: URL?
+    @Published private(set) var failedURLs: Set<URL> = []
 
     let request: PlaybackRequest
     /// Holds the video views (the playing one on top, a replacement under it during a swap).
@@ -62,6 +82,12 @@ final class PlayerController: ObservableObject {
     private var ignoreTimeUntil = Date.distantPast
     private var recovering = false
     private var closed = false
+    /// Add-on names in the order they answered (the sources panel starts with the first).
+    private var addonOrder: [String] = []
+    /// Subtitle files from subtitles add-ons, and the file's own tracks known before any of those was added.
+    private var addonSubtitles: [AddonSubtitle] = []
+    private var baseSubtitleIDs: Set<Int32>?
+    private var subtitleTask: Task<Void, Never>?
 
     init(request: PlaybackRequest) {
         self.request = request
@@ -86,6 +112,7 @@ final class PlayerController: ObservableObject {
         found = 0
         progress = 0
         quality = nil
+        failedURLs = []
         phase = .searching
         start(addons: addons, tmdb: tmdb)
     }
@@ -102,6 +129,7 @@ final class PlayerController: ObservableObject {
         let type = item.kind == .movie ? "movie" : "series"
         let imdb = try? await tmdb.imdbID(item.kind, item.tmdbID)
         guard !Task.isCancelled else { return }
+        if let imdb { loadSubtitles(addons: addons, type: type, id: StremioID.make(imdb: imdb, season: request.season, episode: request.episode)) }
         var jobs: [(InstalledAddon, String)] = []
         for a in addons {
             if let imdb {
@@ -121,6 +149,7 @@ final class PlayerController: ObservableObject {
 
         // Ask every add-on at once; names appear as each one answers (the fastest first).
         collected = []
+        addonOrder = []
         let total = jobs.count
         let client = PlaybackServices.addonClient
         await withTaskGroup(of: (String, [AddonStream]).self) { group in
@@ -138,6 +167,8 @@ final class PlayerController: ObservableObject {
         }
         guard !Task.isCancelled, !closed else { return }
         candidates = StreamRanker.rank(collected, original: item.originalLanguage)
+        batches = SourceBatches.make(ranked: candidates, addonOrder: addonOrder)
+        shownBatches = min(1, batches.count)
         guard !candidates.isEmpty else {
             await holdAtLeast(began, 1.2)
             withAnimation(Motion.fade) { progress = 1 }
@@ -145,19 +176,23 @@ final class PlayerController: ObservableObject {
             return
         }
 
-        // Open the best links one by one behind this screen until one plays in the right language.
+        // Open the links one by one behind this screen until one plays in the right language: every one of them,
+        // quietly, before he is ever told that nothing played (the first few get longer to start).
         phase = .checking
         let start = PlaybackServices.resume.resume(key) ?? 0
         var fallback: (VLCMediaPlayer, UIView, Int)?
         var chosen: (VLCMediaPlayer, UIView, Int)?
-        let tries = min(candidates.count, 4)
+        let tries = candidates.count
         for i in 0..<tries {
             guard !Task.isCancelled, !closed else { break }
             guard lock.beginSwitch(token, i == 0 ? .preparing : .languageMismatch) else { break }
-            let outcome = await open(candidates[i], at: start, paused: true)
+            let outcome = await open(candidates[i], at: start, paused: true, timeout: i < 4 ? 12 : 8)
             lock.endSwitch(token)
             withAnimation(Motion.smoothOut(0.4)) { progress = 0.45 + 0.5 * Double(i + 1) / Double(tries) }
-            guard let o = outcome else { continue }
+            guard let o = outcome else {
+                failedURLs.insert(candidates[i].url)
+                continue
+            }
             if o.missing {
                 if fallback == nil { fallback = (o.player, o.view, i) } else { discard(o.player, o.view) }
                 continue
@@ -188,6 +223,7 @@ final class PlayerController: ObservableObject {
 
     private func received(_ name: String, _ streams: [AddonStream], done: Int, of total: Int) {
         collected += streams
+        if let id = streams.first?.addonID, !addonOrder.contains(id) { addonOrder.append(id) }
         withAnimation(Motion.reduceMotion ? Motion.fade : Motion.smoothOut(0.4)) {
             if !streams.isEmpty && !answered.contains(name) { answered.append(name) }
             found = StreamRanker.rank(collected, original: request.item.originalLanguage).count
@@ -201,8 +237,8 @@ final class PlayerController: ObservableObject {
     }
 
     /// Opens one link under the current picture, muted. Returns the player once it shows frames, with `missing`
-    /// true when every audio track is labeled in another language. Nil when it does not play within 12 s.
-    private func open(_ stream: AddonStream, at start: Double, paused: Bool) async -> (player: VLCMediaPlayer, view: UIView, missing: Bool)? {
+    /// true when every audio track is labeled in another language. Nil when it does not play within `timeout`.
+    private func open(_ stream: AddonStream, at start: Double, paused: Bool, timeout: TimeInterval = 12) async -> (player: VLCMediaPlayer, view: UIView, missing: Bool)? {
         let view = UIView(frame: container.bounds)
         view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         view.backgroundColor = .black
@@ -216,7 +252,7 @@ final class PlayerController: ObservableObject {
         p.media = media
         Self.mute(p, true)
         p.play()
-        let deadline = Date().addingTimeInterval(12)
+        let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
             if closed || Task.isCancelled { break }
             let st = p.state
@@ -259,6 +295,9 @@ final class PlayerController: ObservableObject {
         playerView = v
         current = index
         quality = candidates.indices.contains(index) ? candidates[index].quality : quality
+        currentURL = candidates.indices.contains(index) ? candidates[index].url : currentURL
+        baseSubtitleIDs = nil
+        currentSubtitle = "off"
         readTracks()
         if let old, let oldView { discard(old, oldView) }
     }
@@ -296,7 +335,7 @@ final class PlayerController: ObservableObject {
         if playing != isPlaying { isPlaying = playing }
         let buf = p.state == .buffering && !playing
         if buf != buffering { buffering = buf }
-        if audioTracks.isEmpty { readTracks() }
+        if audioTracks.isEmpty || baseSubtitleIDs == nil { readTracks() }
         if playing, Date().timeIntervalSince(lastSave) >= 5 { savePosition(flush: false) }
         let st = p.state
         let endedEarly = st == .ended && duration > 0 && time < duration * 0.9
@@ -304,13 +343,120 @@ final class PlayerController: ObservableObject {
         if st == .ended && !endedEarly && isPlaying == false { savePosition(flush: true) }
     }
 
+    /// Audio tracks with clean names ("English 5.1", never the release site), and the file's own subtitles.
     private func readTracks() {
         guard let p = player else { return }
         let names = p.audioTrackNames.compactMap { $0 as? String }
         let ids = p.audioTrackIndexes.compactMap { ($0 as? NSNumber)?.int32Value }
-        let tracks = zip(ids, names).filter { $0.0 >= 0 }.map { AudioTrack(id: $0.0, name: $0.1) }
+        let pairs = zip(ids, names).filter { $0.0 >= 0 }
+        let labels = TrackName.labels(pairs.map { $0.1 }, clean: TrackName.audio, fallback: { L("صوت %@", "\($0)") })
+        let tracks = zip(pairs, labels).map { AudioTrack(id: $0.0.0, name: $0.1) }
         if tracks != audioTracks { audioTracks = tracks }
         currentAudio = p.currentAudioTrackIndex
+        if baseSubtitleIDs == nil, p.isPlaying, p.time.intValue > 1500 {
+            let sids = p.videoSubTitlesIndexes.compactMap { ($0 as? NSNumber)?.int32Value }
+            baseSubtitleIDs = Set(sids.filter { $0 >= 0 })
+            buildSubtitles()
+        }
+    }
+
+    // MARK: subtitles (the file's own and the subtitles add-ons')
+
+    private func loadSubtitles(addons: [InstalledAddon], type: String, id: String) {
+        let subs = addons.filter { $0.manifest.supportsSubtitles(type: type, id: id) }
+        guard !subs.isEmpty else { return }
+        subtitleTask?.cancel()
+        let client = PlaybackServices.addonClient
+        subtitleTask = Task { [weak self] in
+            var all: [AddonSubtitle] = []
+            await withTaskGroup(of: [AddonSubtitle].self) { group in
+                for a in subs { group.addTask { (try? await client.subtitles(a, type: type, id: id)) ?? [] } }
+                for await list in group { all += list }
+            }
+            guard !Task.isCancelled else { return }
+            self?.addonSubtitles = all
+            self?.buildSubtitles()
+        }
+    }
+
+    private func buildSubtitles() {
+        var list: [SubtitleTrack] = [SubtitleTrack(id: "off", name: L("بدون ترجمة"), from: nil, source: .off)]
+        var embedded: [(SubtitleTrack, String?)] = []
+        if let p = player, let base = baseSubtitleIDs {
+            let names = p.videoSubTitlesNames.compactMap { $0 as? String }
+            let ids = p.videoSubTitlesIndexes.compactMap { ($0 as? NSNumber)?.int32Value }
+            let pairs = zip(ids, names).filter { $0.0 >= 0 && base.contains($0.0) }
+            let labels = TrackName.labels(pairs.map { $0.1 }, clean: TrackName.subtitle, fallback: { L("ترجمة %@", "\($0)") })
+            for (pair, label) in zip(pairs, labels) {
+                embedded.append((SubtitleTrack(id: "e\(pair.0)", name: label, from: nil, source: .embedded(pair.0)),
+                                 TrackName.language(in: pair.1)))
+            }
+        }
+        var fromAddons: [(SubtitleTrack, String?)] = []
+        let names = TrackName.labels(addonSubtitles.map(\.lang), clean: { TrackName.languageCode($0).flatMap(TrackName.languageName) },
+                                     fallback: { L("ترجمة %@", "\($0)") })
+        for (s, name) in zip(addonSubtitles, names) {
+            fromAddons.append((SubtitleTrack(id: s.url.absoluteString, name: name, from: s.addonName, source: .addon(s.url)), s.languageCode))
+        }
+        // Arabic first, then the rest in their order.
+        let rest = embedded + fromAddons
+        list += rest.filter { $0.1 == "ar" }.map { $0.0 } + rest.filter { $0.1 != "ar" }.map { $0.0 }
+        if list != subtitles { subtitles = list }
+    }
+
+    func selectSubtitle(_ t: SubtitleTrack) {
+        guard let p = player else { return }
+        switch t.source {
+        case .off:
+            p.currentVideoSubTitleIndex = -1
+        case .embedded(let id):
+            p.currentVideoSubTitleIndex = id
+        case .addon(let url):
+            _ = p.addPlaybackSlave(url, type: .subtitle, enforce: true)
+        }
+        currentSubtitle = t.id
+    }
+
+    // MARK: sources panel (his own pick)
+
+    /// Shows the next batch of sources. False when there is nothing new (the button then says so and rests).
+    func moreSources() async -> Bool {
+        try? await Task.sleep(nanoseconds: 700_000_000)
+        guard shownBatches < batches.count else { return false }
+        shownBatches += 1
+        return true
+    }
+
+    var shownSources: [[AddonStream]] { Array(batches.prefix(shownBatches)) }
+
+    /// He picked a source: open it at the same second (or where he stopped) and swap it in when it plays.
+    func pick(_ s: AddonStream) {
+        guard switchingURL == nil, s.url != currentURL || phase != .playing, !closed else { return }
+        switchingURL = s.url
+        let at = phase == .playing || phase == .stopped ? time : (PlaybackServices.resume.resume(key) ?? 0)
+        Task {
+            guard lock.beginSwitch(token, .userChoice) else {
+                switchingURL = nil
+                return
+            }
+            let o = await open(s, at: at, paused: false, timeout: 15)
+            lock.endSwitch(token)
+            if let o, !closed {
+                Self.mute(o.player, false)
+                if let i = candidates.firstIndex(of: s) {
+                    install(o.player, o.view, index: i)
+                } else {
+                    candidates.append(s)
+                    install(o.player, o.view, index: candidates.count - 1)
+                }
+                failedURLs.remove(s.url)
+                if phase != .playing { reveal() }
+            } else {
+                if let o { discard(o.player, o.view) }
+                failedURLs.insert(s.url)
+            }
+            switchingURL = nil
+        }
     }
 
     /// Total failure after the reveal: open the next link at the same second under the frozen picture, swap when
@@ -396,6 +542,7 @@ final class PlayerController: ObservableObject {
         savePosition(flush: true)
         closed = true
         task?.cancel()
+        subtitleTask?.cancel()
         stopPlayer()
         UIApplication.shared.isIdleTimerDisabled = false
     }

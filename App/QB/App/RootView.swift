@@ -75,7 +75,7 @@ struct RootView: View {
                             .accessibilityHidden(tab != app.tab)
                     }
                 }
-                StatusBarFade(covered: covered)
+                StatusBarFade(onHome: app.tab == .home)
                 if !keyboardUp {
                     QTabBar(selection: $app.tab) { app.reselect($0) }
                         .ignoresSafeArea(.keyboard, edges: .bottom)
@@ -93,6 +93,13 @@ struct RootView: View {
                 SettingsPanel()
                     .zIndex(4.5)
             }
+            if let t = app.trailer {
+                // The trailer window, as on the website: dark glass over whatever is on screen.
+                TrailerModal(request: t) { app.trailer = nil }
+                    .id(t.id)
+                    .ignoresSafeArea()
+                    .zIndex(6)
+            }
             if let s = app.surprise {
                 SurpriseOverlay(request: s)
                     .transition(.opacity)
@@ -107,9 +114,6 @@ struct RootView: View {
             }
         }
         .animation(Motion.fade, value: app.surprise?.id)
-        .fullScreenCover(item: $app.trailer) { t in
-            TrailerScreen(request: t)
-        }
         .fullScreenCover(item: $app.gallery) { g in
             GalleryViewer(request: g)
         }
@@ -148,9 +152,11 @@ struct RootView: View {
 
 /// A soft black fade under the status bar on every tab, so scrolling content never clashes with the clock and
 /// battery. Drawn above the pages, under cards and the tab bar; it never takes touches.
-/// While a card is open the strip above the card is solid black, so nothing of the page behind peeks out above it.
+/// On Home at its top it steps aside: the hero runs to the very top of the glass with its own thin shade.
+/// While a card is open nothing solid is drawn above the card: the still, dimmed page shows there (no black band).
 struct StatusBarFade: View {
-    var covered = false
+    var onHome = false
+    @ObservedObject private var chrome = HomeChrome.shared
 
     var body: some View {
         GeometryReader { geo in
@@ -167,13 +173,10 @@ struct StatusBarFade: View {
                                        .init(color: .black.opacity(0), location: 1)],
                                startPoint: .top, endPoint: .bottom)
                     .frame(width: width, height: h)
-                // Down to the card's top edge (cards start 10 pt under the status bar).
-                Color.black
-                    .frame(width: width, height: top + 14)
-                    .opacity(covered ? 1 : 0)
             }
             .offset(x: -geo.safeAreaInsets.leading, y: -top)
-            .animation(Motion.quickFade, value: covered)
+            .opacity(onHome && chrome.atTop ? 0 : 1)
+            .animation(Motion.quickFade, value: onHome && chrome.atTop)
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)

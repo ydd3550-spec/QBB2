@@ -143,3 +143,32 @@ public enum AudioTrackPicker {
         return labeled > 0 && labeled == real ? .missing : .keep
     }
 }
+
+/// The sources panel shows sources a batch at a time: the first add-on that answered first, each add-on's links in
+/// rank order, at most `size` per batch; "جرّب مصدر ثاني" appends the next batch.
+public enum SourceBatches {
+    public static func make(ranked: [AddonStream], addonOrder: [String], size: Int = 6) -> [[AddonStream]] {
+        guard size > 0, !ranked.isEmpty else { return [] }
+        var order = addonOrder
+        for s in ranked where !order.contains(s.addonID) { order.append(s.addonID) }
+        var out: [[AddonStream]] = []
+        for id in order {
+            let mine = ranked.filter { $0.addonID == id }
+            var i = 0
+            while i < mine.count {
+                out.append(Array(mine[i..<min(mine.count, i + size)]))
+                i += size
+            }
+        }
+        return out
+    }
+
+    /// "4K", "1080p", "720p", "480p", or "Auto" when the add-on does not say.
+    public static func qualityLabel(_ q: Int?) -> String {
+        switch q {
+        case .some(let v) where v >= 2160: "4K"
+        case .some(let v): "\(v)p"
+        case .none: "Auto"
+        }
+    }
+}

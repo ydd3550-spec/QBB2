@@ -20,6 +20,8 @@ struct RemoteImage: View {
     let pixel: Int
     let lowPixel: Int
     var mode: ContentMode = .fill
+    /// Crops a frame painted around the picture (some posters carry a light margin and a thin line on their sides).
+    var trimFrame = false
 
     @State private var image: UIImage?
     @State private var shownURL: URL?
@@ -73,16 +75,21 @@ struct RemoteImage: View {
     }
 
     init(path: String?, kind: TMDBImage.Kind, width: CGFloat, height: CGFloat? = nil, mode: ContentMode = .fill,
-         aspect: CGFloat? = nil, quality: ImageQuality = .display) {
+         aspect: CGFloat? = nil, quality: ImageQuality = .display, trimFrame: Bool = false) {
         let p = Self.plan(path: path, kind: kind, width: width, height: height, mode: mode, aspect: aspect, quality: quality)
         let ready = p.pixel >= 64
-        let hit = ready ? p.url.flatMap { ImagePipeline.shared.cached($0, pixel: p.pixel) } : nil
-        let lowHit = hit == nil && ready ? p.lowURL.flatMap { ImagePipeline.shared.cached($0, pixel: p.lowPixel) } : nil
+        let trim = trimFrame
+        func cachedHit(_ u: URL, _ px: Int) -> UIImage? {
+            trim ? FrameTrimmer.cached(u, pixel: px) : ImagePipeline.shared.cached(u, pixel: px)
+        }
+        let hit = ready ? p.url.flatMap { cachedHit($0, p.pixel) } : nil
+        let lowHit = hit == nil && ready ? p.lowURL.flatMap { cachedHit($0, p.lowPixel) } : nil
         self.url = p.url
         self.lowURL = p.lowURL
         self.pixel = p.pixel
         self.lowPixel = p.lowPixel
         self.mode = mode
+        self.trimFrame = trimFrame
         _image = State(initialValue: hit ?? lowHit)
         _shownURL = State(initialValue: hit != nil ? p.url : (lowHit != nil ? p.lowURL : nil))
         _shownPixel = State(initialValue: hit != nil ? p.pixel : (lowHit != nil ? p.lowPixel : 0))
@@ -112,18 +119,71 @@ struct RemoteImage: View {
         guard pixel >= 64 else { return }
         if shownURL == url, image != nil, shownPixel >= pixel { return }
         if let hit = ImagePipeline.shared.cached(url, pixel: pixel) {
-            image = hit; shownURL = url; shownPixel = pixel; return
+            let shown = trimFrame ? await FrameTrimmer.trimmed(hit, url: url, pixel: pixel) : hit
+            guard !Task.isCancelled else { return }
+            image = shown; shownURL = url; shownPixel = pixel; return
         }
         // Progressive: small copy first (fast), then the full one.
         if let lowURL, shownURL != lowURL, image == nil {
             if let low = await ImagePipeline.shared.image(lowURL, pixel: lowPixel) {
+                let shown = trimFrame ? await FrameTrimmer.trimmed(low, url: lowURL, pixel: lowPixel) : low
                 guard !Task.isCancelled else { return }
-                if image == nil { withAnimation(Motion.fade) { image = low; shownURL = lowURL; shownPixel = lowPixel } }
+                if image == nil { withAnimation(Motion.fade) { image = shown; shownURL = lowURL; shownPixel = lowPixel } }
             }
         }
-        let img = await ImagePipeline.shared.image(url, pixel: pixel)
-        guard !Task.isCancelled, let img else { return }
+        guard let loaded = await ImagePipeline.shared.image(url, pixel: pixel) else { return }
+        let img = trimFrame ? await FrameTrimmer.trimmed(loaded, url: url, pixel: pixel) : loaded
+        guard !Task.isCancelled else { return }
         withAnimation(.easeInOut(duration: 0.3)) { image = img; shownURL = url; shownPixel = pixel }
+    }
+}
+
+/// Crops a frame painted around a picture (ArtFrame finds it on a small grey copy), off the main thread, once per
+/// picture and size.
+enum FrameTrimmer {
+    private static let cache: NSCache<NSString, UIImage> = {
+        let c = NSCache<NSString, UIImage>()
+        c.totalCostLimit = 60 * 1024 * 1024
+        return c
+    }()
+
+    private static func key(_ url: URL, _ pixel: Int) -> NSString { "\(url.absoluteString)#\(pixel)#trim" as NSString }
+
+    static func cached(_ url: URL, pixel: Int) -> UIImage? { cache.object(forKey: key(url, pixel)) }
+
+    static func trimmed(_ image: UIImage, url: URL, pixel: Int) async -> UIImage {
+        let k = key(url, pixel)
+        if let hit = cache.object(forKey: k) { return hit }
+        let out = await Task.detached(priority: .userInitiated) { trim(image) }.value
+        let cost = Int(out.size.width * out.size.height * out.scale * out.scale * 4)
+        cache.setObject(out, forKey: k, cost: cost)
+        return out
+    }
+
+    static func trim(_ image: UIImage) -> UIImage {
+        guard let cg = image.cgImage else { return image }
+        let W = cg.width, H = cg.height
+        guard W >= 64, H >= 64 else { return image }
+        let w = 160
+        let h = max(16, Int((Double(H) * Double(w) / Double(W)).rounded()))
+        var luma = [UInt8](repeating: 0, count: w * h)
+        let drawn = luma.withUnsafeMutableBytes { buf -> Bool in
+            guard let ctx = CGContext(data: buf.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w,
+                                      space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return false }
+            ctx.interpolationQuality = .high
+            ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+            return true
+        }
+        guard drawn else { return image }
+        let ins = ArtFrame.insets(luma: luma, width: w, height: h)
+        guard !ins.isZero else { return image }
+        let sx = Double(W) / Double(w), sy = Double(H) / Double(h)
+        let x = Double(ins.left) * sx, y = Double(ins.top) * sy
+        let cw = Double(W) - Double(ins.left + ins.right) * sx
+        let ch = Double(H) - Double(ins.top + ins.bottom) * sy
+        guard cw > Double(W) / 2, ch > Double(H) / 2,
+              let cropped = cg.cropping(to: CGRect(x: x, y: y, width: cw, height: ch).integral) else { return image }
+        return UIImage(cgImage: cropped, scale: image.scale, orientation: .up)
     }
 }
 

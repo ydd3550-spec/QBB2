@@ -3,8 +3,12 @@ import WebKit
 import QBKit
 
 // Trailers play inside the app with every piece of YouTube chrome hidden:
-// - IFrame API with controls=0, rel=0, iv_load_policy=3, cc_load_policy=0, disablekb=1, fs=0, playsinline=1;
-// - the web view is rendered 1.32× larger than the visible frame and clipped, so the top title bar and the
+// - the privacy-enhanced player (youtube-nocookie.com), as on the website, through the IFrame API with controls=0,
+//   rel=0, iv_load_policy=3, cc_load_policy=0, disablekb=1, fs=0, playsinline=1;
+// - the page is loaded from the app's own https origin (https://<bundle id>), which YouTube's embed rules ask of an
+//   app: the player then gets a proper Referer and origin. Loading it as youtube.com (as before) made YouTube refuse
+//   every video (error 152/153), which is why every film said لا يوجد إعلان;
+// - the web view is rendered a little larger than the visible frame and clipped, so the top title bar and the
 //   corner watermark sit outside the frame; it never receives touches;
 // - our artwork stays on top until clean playback is running (≥1.2 s in, at HD or after 3 s), then cross-fades;
 // - playback stops ~3 s before the end, so the end screen never shows.
@@ -20,6 +24,8 @@ final class TrailerEngine: ObservableObject {
     @Published private(set) var time: Double = 0
     @Published private(set) var duration: Double = 0
     @Published private(set) var quality = ""
+    /// YouTube's error code when it refused the video (shown to UI tests only).
+    @Published private(set) var errorCode: Int?
     @Published var muted = true { didSet { if oldValue != muted { js(muted ? "player.mute()" : "player.unMute()") } } }
 
     fileprivate weak var web: WKWebView?
@@ -29,8 +35,15 @@ final class TrailerEngine: ObservableObject {
 
     var visible: Bool { phase == .showing || phase == .paused }
 
+    /// One line for UI tests: what the trailer is doing ("showing t=4.2 q=hd1080").
+    var status: String {
+        let t = String(format: "%.1f", time)
+        return "\(phase) t=\(t) q=\(quality.isEmpty ? "-" : quality)" + (errorCode.map { " e=\($0)" } ?? "")
+    }
+
     func start() {
         phase = .loading
+        errorCode = nil
         time = 0; duration = 0; ready = false
         timeout?.cancel()
         timeout = Task { [weak self] in
@@ -85,6 +98,7 @@ final class TrailerEngine: ObservableObject {
             quality = body["q"] as? String ?? quality
         case "error":
             timeout?.cancel()
+            errorCode = (body["c"] as? NSNumber)?.intValue
             phase = .failed
         default:
             break
@@ -105,10 +119,14 @@ final class TrailerEngine: ObservableObject {
         web?.evaluateJavaScript("try{\(code)}catch(e){}", completionHandler: nil)
     }
 
+    /// The app's own https origin, which the page is loaded from (YouTube's rules for apps: Referer = https://<bundle id>).
+    static var origin: String { "https://" + (Bundle.main.bundleIdentifier ?? "com.y.qbb2").lowercased() }
+
     static func html(_ id: String, muted: Bool) -> String {
         let safe = id.filter { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }
         return """
         <!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+        <meta name="referrer" content="strict-origin-when-cross-origin">
         <style>html,body{margin:0;padding:0;background:#000;overflow:hidden;width:100%;height:100%}
         #p,iframe{position:absolute;top:0;left:0;width:100%;height:100%;border:0;pointer-events:none}</style></head>
         <body><div id="p"></div>
@@ -117,9 +135,9 @@ final class TrailerEngine: ObservableObject {
         function post(m){try{window.webkit.messageHandlers.qb.postMessage(m)}catch(e){}}
         function tick(){try{post({e:'time',t:player.getCurrentTime(),d:player.getDuration(),q:player.getPlaybackQuality()})}catch(e){}}
         function onYouTubeIframeAPIReady(){
-          player=new YT.Player('p',{videoId:'\(safe)',host:'https://www.youtube.com',
+          player=new YT.Player('p',{videoId:'\(safe)',host:'https://www.youtube-nocookie.com',
             playerVars:{autoplay:1,mute:\(muted ? 1 : 0),playsinline:1,controls:0,rel:0,iv_load_policy:3,cc_load_policy:0,
-              disablekb:1,fs:0,modestbranding:1,showinfo:0,enablejsapi:1,vq:'hd2160',origin:'https://www.youtube.com'},
+              disablekb:1,fs:0,modestbranding:1,showinfo:0,enablejsapi:1,vq:'hd2160',origin:'\(origin)',widget_referrer:'\(origin)'},
             events:{
               onReady:function(e){try{e.target.setPlaybackQuality('hd2160')}catch(x){};\(muted ? "e.target.mute();" : "")e.target.playVideo();post({e:'ready'})},
               onStateChange:function(e){post({e:'state',s:e.data});clearInterval(timer);if(e.data==1){timer=setInterval(tick,250)}},
@@ -169,7 +187,8 @@ struct YouTubeSurface: UIViewRepresentable {
         web.isUserInteractionEnabled = false
         web.accessibilityElementsHidden = true
         engine.web = web
-        web.loadHTMLString(TrailerEngine.html(videoID, muted: muted), baseURL: URL(string: "https://www.youtube.com"))
+        // Loaded from the app's own origin (never as youtube.com): YouTube then plays the video instead of refusing it.
+        web.loadHTMLString(TrailerEngine.html(videoID, muted: muted), baseURL: URL(string: TrailerEngine.origin + "/"))
         return web
     }
 
@@ -186,15 +205,17 @@ final class ScriptBridgeHolder {
     fileprivate var bridge: ScriptBridge?
 }
 
-/// A trailer filling a frame (aspect-fill, then 1.32× oversize, clipped), invisible until clean playback.
+/// A trailer filling a frame (aspect-fill, then oversized a little, clipped), invisible until clean playback.
 struct TrailerLayer: View {
     let key: String
     @ObservedObject var engine: TrailerEngine
     var muted = true
+    /// How much larger than the frame the player is drawn (its title bar and watermark fall outside).
+    var oversize: CGFloat = 1.32
 
     var body: some View {
         GeometryReader { g in
-            let size = Self.coverSize(g.size)
+            let size = Self.coverSize(g.size, oversize: oversize)
             YouTubeSurface(videoID: key, engine: engine, muted: muted)
                 .frame(width: size.width, height: size.height)
                 .position(x: g.size.width / 2, y: g.size.height / 2)
@@ -207,156 +228,319 @@ struct TrailerLayer: View {
     }
 
     /// 16:9 video covering `box`, then enlarged so YouTube's edges fall outside it.
-    static func coverSize(_ box: CGSize) -> CGSize {
+    static func coverSize(_ box: CGSize, oversize: CGFloat = 1.32) -> CGSize {
         guard box.width > 0, box.height > 0 else { return .zero }
         let ratio: CGFloat = 16 / 9
         var w = box.width, h = box.width / ratio
         if h < box.height { h = box.height; w = h * ratio }
-        return CGSize(width: (w * 1.32).rounded(), height: (h * 1.32).rounded())
+        return CGSize(width: (w * oversize).rounded(), height: (h * oversize).rounded())
     }
 }
 
-// MARK: - Full-screen trailer with our own controls
+// MARK: - The trailer window (as on the website: شاهد الإعلان opens a dark glass window titled الإعلان)
 
-struct TrailerScreen: View {
+/// The website's Glisse modal, natively: a dark glass card over the page with the same spring (in: stiffness 520,
+/// damping 42; out: 900, 60; the card grows from 0.92 and fades in over the first 60% while the scrim darkens),
+/// a 48 pt bar with الإعلان and a close button, and the 16:9 trailer with rounded corners. YouTube's own controls are
+/// hidden; one small button opens it full screen. Sound plays (he opened it). Close with the X, a tap outside or a
+/// swipe down. Reduce Motion: fades only.
+struct TrailerModal: View {
     let request: TrailerRequest
-    @Environment(\.dismiss) private var dismiss
+    let onClose: () -> Void
     @StateObject private var engine = TrailerEngine()
-    @State private var controls = true
-    @State private var scrubbing: Double?
-    @State private var hideTask: Task<Void, Never>?
+    @State private var progress: Double = 0
+    @State private var drag: CGFloat = 0
+    @State private var full = false
+    @State private var closing = false
+    @State private var attempt = 0
+    @State private var turn: Double = 90
+
+    private static let radius: CGFloat = 16
+    private static let frameRadius: CGFloat = 12
+    private static let bar: CGFloat = 48
+    private static let pad: CGFloat = 20
 
     var body: some View {
-        GeometryReader { g in
-            let videoH = (g.size.width * 9 / 16).rounded()
-            ZStack {
-                Color.black.ignoresSafeArea()
-                TrailerLayer(key: request.key, engine: engine, muted: false)
-                    .frame(width: g.size.width, height: videoH)
-                if !engine.visible && engine.phase != .ended && engine.phase != .failed {
-                    QRefreshIndicator(pull: 1, refreshing: true)
-                }
-                if engine.phase == .failed {
-                    VStack(spacing: 12) {
-                        Image(systemName: "play.slash.fill").font(.system(size: 26, weight: .bold)).foregroundStyle(Theme.text2)
-                        Text(L("لا يوجد إعلان")).font(Typo.secondary()).foregroundStyle(Theme.text2)
-                    }
-                }
-                Color.clear
+        GeometryReader { geo in
+            let inset = geo.safeAreaInsets
+            let screen = CGSize(width: geo.size.width + inset.leading + inset.trailing,
+                                height: geo.size.height + inset.top + inset.bottom)
+            let cardW = min(screen.width - 32, 560)
+            let videoW = cardW - Self.pad * 2
+            let videoH = (videoW * 9 / 16).rounded()
+            let cardH = Self.bar + Self.pad + videoH + Self.pad
+            let cardX = (screen.width - cardW) / 2
+            let cardY = ((screen.height - cardH) / 2).rounded()
+            let videoRect = CGRect(x: cardX + Self.pad, y: cardY + Self.bar + Self.pad, width: videoW, height: videoH)
+            let dragFade = Double(max(0, min(1, drag / 400)))
+
+            ZStack(alignment: .topLeading) {
+                // Scrim: the site's (black 62%), darkening as the window rises; solid black while full screen.
+                Color.black
+                    .opacity(full ? 1 : 0.62 * progress * (1 - dragFade))
                     .contentShape(Rectangle())
-                    .onTapGesture { toggleControls() }
-                overlayControls(width: g.size.width, videoH: videoH)
-                    .opacity(controls ? 1 : 0)
-                    .allowsHitTesting(controls)
-                    .animation(Motion.fade, value: controls)
+                    .onTapGesture { if !full { close() } }
+                    .accessibilityHidden(true)
+
+                ZStack(alignment: .topLeading) {
+                    card(width: cardW, height: cardH)
+                        .offset(x: cardX, y: cardY)
+                        .opacity(full ? 0 : 1)
+                    video(rect: videoRect, screen: screen)
+                }
+                .frame(width: screen.width, height: screen.height, alignment: .topLeading)
+                .modifier(GlisseRise(progress: full ? 1 : progress, reduce: Motion.reduceMotion))
+                .offset(y: full ? 0 : drag)
+                .gesture(swipeDown, including: full ? .none : .all)
             }
+            .frame(width: screen.width, height: screen.height, alignment: .topLeading)
+            .offset(x: -inset.leading, y: -inset.top)
+            // Placed in screen points; the card's own content keeps his language's direction.
+            .environment(\.layoutDirection, .leftToRight)
         }
-        .background(Color.black.ignoresSafeArea())
+        .statusBarHidden(full)
         .onAppear {
+            UIDevice.current.beginGeneratingDeviceOrientationNotifications()
+            readTurn()
             engine.muted = false
             engine.start()
-            scheduleHide()
+            withAnimation(Motion.reduceMotion ? .easeOut(duration: 0.2) : .interpolatingSpring(mass: 1, stiffness: 520, damping: 42)) {
+                progress = 1
+            }
         }
-        .onDisappear { engine.setPlaying(false) }
-        .statusBarHidden(!controls)
-        .screenID("trailer.screen")
+        .onDisappear {
+            engine.setPlaying(false)
+            UIDevice.current.endGeneratingDeviceOrientationNotifications()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIDevice.orientationDidChangeNotification)) { _ in
+            readTurn()
+        }
+        .screenID("trailer.modal")
+        .accessibilityValue(engine.status)
+        .accessibilityAddTraits(.isModal)
+        .accessibilityAction(.escape) { close() }
     }
 
-    private func overlayControls(width: CGFloat, videoH: CGFloat) -> some View {
+    // MARK: card: dark glass, bar with the title and the close button
+
+    private func card(width: CGFloat, height: CGFloat) -> some View {
         VStack(spacing: 0) {
-            HStack(spacing: 12) {
-                CircleButton(icon: "xmark", size: 36) { dismiss() }
-                    .accessibilityIdentifier("trailer.close")
-                    .accessibilityLabel(L("إغلاق"))
-                Text(request.title).font(Typo.rowTitle()).foregroundStyle(.white).lineLimit(1)
-                Spacer()
-                MuteButton(muted: engine.muted) {
-                    engine.muted.toggle()
-                    scheduleHide()
+            HStack(spacing: 10) {
+                Text(L("الإعلان"))
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(Theme.text)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 8)
+                Button { close() } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 30, height: 30)
+                        .background(Color.white.opacity(0.12), in: Circle())
+                        .overlay(Circle().strokeBorder(Color.white.opacity(0.13), lineWidth: 0.5))
+                        .frame(width: 44, height: 44)
+                        .contentShape(Circle())
                 }
-                .accessibilityIdentifier("trailer.mute")
+                .buttonStyle(FlatPressStyle())
+                .accessibilityLabel(L("إغلاق"))
+                .accessibilityIdentifier("trailer.close")
             }
-            .padding(.horizontal, 12)
-            .padding(.top, 8)
-            Spacer()
+            .padding(.leading, Self.pad)
+            .padding(.trailing, 4)
+            .frame(height: Self.bar)
+            Spacer(minLength: 0)
+        }
+        .environment(\.layoutDirection, L10n.language.direction)
+        .frame(width: width, height: height)
+        .background {
+            ZStack {
+                Rectangle().fill(.ultraThinMaterial)
+                Color(red: 28 / 255, green: 28 / 255, blue: 31 / 255).opacity(0.86)
+            }
+            .environment(\.colorScheme, .dark)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: Self.radius, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Self.radius, style: .continuous)
+            .strokeBorder(Color.white.opacity(0.13), lineWidth: 0.5))
+        .shadow(color: .black.opacity(0.38), radius: 24, x: 0, y: 16)
+    }
+
+    // MARK: the trailer: one view that moves between the card and the full screen (never reloaded)
+
+    private func video(rect: CGRect, screen: CGSize) -> some View {
+        // Full screen: the trailer turns sideways over the whole glass (the app itself stays portrait).
+        let fullSize = CGSize(width: screen.height, height: screen.width)
+        let size = full ? fullSize : rect.size
+        let center = full ? CGPoint(x: screen.width / 2, y: screen.height / 2) : CGPoint(x: rect.midX, y: rect.midY)
+        let corner = full ? 0 : Self.frameRadius
+        return ZStack(alignment: .bottomTrailing) {
+            Color.black
+            poster(size)
+                .opacity(engine.visible ? 0 : 1)
+            TrailerLayer(key: request.key, engine: engine, muted: false, oversize: 1.16)
+                .id(attempt)
+            if engine.phase == .loading || engine.phase == .idle {
+                QRefreshIndicator(pull: 1, refreshing: true)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .allowsHitTesting(false)
+            }
+            if engine.phase == .failed {
+                failed
+            }
+            fullButton
+                .padding(8)
+                .opacity(engine.phase == .failed ? 0 : 1)
+        }
+        .environment(\.layoutDirection, .leftToRight)
+        .frame(width: size.width, height: size.height)
+        .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
+        .rotationEffect(.degrees(full ? turn : 0))
+        .position(center)
+        .animation(Motion.reduceMotion ? Motion.fade : .interpolatingSpring(mass: 1, stiffness: 300, damping: 32), value: full)
+        .animation(Motion.fade, value: engine.visible)
+        .animation(Motion.fade, value: engine.phase)
+    }
+
+    /// The video's own still (YouTube's 16:9 frame) until clean playback begins.
+    private func poster(_ size: CGSize) -> some View {
+        URLImage(url: URL(string: "https://i.ytimg.com/vi/\(request.key)/hqdefault.jpg"), pixel: Screen.pixels(max(size.width, size.height)))
+            .frame(width: size.width, height: size.height)
+            .clipped()
+            .accessibilityHidden(true)
+    }
+
+    private var failed: some View {
+        VStack(spacing: 10) {
+            Text(L("ما اشتغل الإعلان الحين"))
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(Theme.text)
             Button {
                 Haptics.press()
-                switch engine.phase {
-                case .ended: engine.replay()
-                case .paused: engine.setPlaying(true)
-                default: engine.setPlaying(false)
-                }
-                scheduleHide()
+                attempt += 1
+                engine.start()
             } label: {
-                Image(systemName: engine.phase == .ended ? "arrow.counterclockwise" : (engine.phase == .paused ? "play.fill" : "pause.fill"))
-                    .font(.system(size: 26, weight: .bold))
+                Text(L("حاول مرة ثانية"))
+                    .font(.system(size: 13, weight: .bold))
                     .foregroundStyle(.black)
-                    .contentTransition(.symbolEffect(.replace))
-                    .frame(width: 64, height: 64)
-                    .background(Color.white, in: Circle())
+                    .padding(.horizontal, 14)
+                    .frame(height: 32)
+                    .background(Color.white, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
-            .buttonStyle(FlatPressStyle())
-            .opacity(engine.visible || engine.phase == .ended ? 1 : 0)
-            .accessibilityIdentifier("trailer.playpause")
-            Spacer()
-            scrubber
-                .padding(.horizontal, 20)
-                .padding(.bottom, 24)
-                .opacity(engine.duration > 0 ? 1 : 0)
+            .buttonStyle(PressStyle())
+            .accessibilityIdentifier("trailer.retry")
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.black.opacity(0.55))
+        .environment(\.layoutDirection, L10n.language.direction)
     }
 
-    private var scrubber: some View {
-        let shown = scrubbing ?? engine.time
-        let fraction = engine.duration > 0 ? min(1, shown / engine.duration) : 0
-        return VStack(spacing: 8) {
-            GeometryReader { g in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Color.white.opacity(0.22)).frame(height: 4)
-                    Capsule().fill(Color.white).frame(width: max(4, (g.size.width * fraction).rounded()), height: 4)
-                    Circle().fill(Color.white).frame(width: 14, height: 14)
-                        .offset(x: (g.size.width * fraction - 7).rounded())
-                }
-                .frame(height: 24)
+    /// The one control on the trailer: small, dark, sharp.
+    private var fullButton: some View {
+        Button {
+            Haptics.press()
+            readTurn()
+            full.toggle()
+        } label: {
+            Image(systemName: full ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(.white)
+                .contentTransition(.symbolEffect(.replace))
+                .frame(width: 28, height: 28)
+                .background(Color.black.opacity(0.55), in: Circle())
+                .overlay(Circle().strokeBorder(Color.white.opacity(0.28), lineWidth: 0.5))
+                .frame(width: 44, height: 44, alignment: .bottomTrailing)
                 .contentShape(Rectangle())
-                .gesture(DragGesture(minimumDistance: 0)
-                    .onChanged { v in
-                        scrubbing = max(0, min(1, v.location.x / max(1, g.size.width))) * engine.duration
-                        hideTask?.cancel()
-                    }
-                    .onEnded { _ in
-                        if let s = scrubbing { engine.seek(s) }
-                        scrubbing = nil
-                        scheduleHide()
-                    })
-            }
-            .frame(height: 24)
-            .environment(\.layoutDirection, .leftToRight)
-            HStack {
-                Text(Self.clock(shown)).font(Typo.mono(12)).foregroundStyle(Theme.text2)
-                Spacer()
-                Text(Self.clock(engine.duration)).font(Typo.mono(12)).foregroundStyle(Theme.text2)
-            }
-            .environment(\.layoutDirection, .leftToRight)
+        }
+        .buttonStyle(FlatPressStyle())
+        .accessibilityLabel(full ? L("تصغير") : L("ملء الشاشة"))
+        .accessibilityIdentifier("trailer.fullscreen")
+    }
+
+    /// Which way to turn the trailer so it stands upright in his hands.
+    private func readTurn() {
+        switch UIDevice.current.orientation {
+        case .landscapeRight: turn = -90
+        case .landscapeLeft: turn = 90
+        default: break
         }
     }
 
-    private func toggleControls() {
-        controls.toggle()
-        if controls { scheduleHide() }
+    // MARK: closing
+
+    private var swipeDown: some Gesture {
+        DragGesture(minimumDistance: 12)
+            .onChanged { v in
+                guard !closing else { return }
+                drag = max(0, v.translation.height)
+            }
+            .onEnded { v in
+                guard !closing else { return }
+                let projected = v.predictedEndTranslation.height
+                if drag > 120 || projected > 320 {
+                    close()
+                } else {
+                    withAnimation(.interpolatingSpring(mass: 1, stiffness: 520, damping: 42)) { drag = 0 }
+                }
+            }
     }
 
-    private func scheduleHide() {
-        hideTask?.cancel()
-        hideTask = Task {
-            try? await Task.sleep(nanoseconds: 3_000_000_000)
-            guard !Task.isCancelled, engine.phase == .showing else { return }
-            controls = false
+    private func close() {
+        guard !closing else { return }
+        closing = true
+        Haptics.press()
+        engine.setPlaying(false)
+        let anim: Animation = Motion.reduceMotion ? .easeIn(duration: 0.15) : .interpolatingSpring(mass: 1, stiffness: 900, damping: 60)
+        withAnimation(anim, completionCriteria: .logicallyComplete) {
+            progress = 0
+            full = false
+        } completion: {
+            onClose()
         }
     }
+}
 
-    static func clock(_ s: Double) -> String {
-        let t = max(0, Int(s.rounded()))
-        return String(format: "%d:%02d", t / 60, t % 60)
+/// The Glisse card motion: scale 0.92 → 1 and opacity over the first 60% of the spring.
+private struct GlisseRise: ViewModifier, Animatable {
+    var progress: Double
+    let reduce: Bool
+
+    var animatableData: Double {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        let t = max(0, min(1, progress))
+        content
+            .scaleEffect(reduce ? 1 : 0.92 + 0.08 * progress)
+            .opacity(min(1, t / 0.6))
+    }
+}
+
+/// A picture from any https link (not a TMDB path), decoded to the size it is shown at.
+struct URLImage: View {
+    let url: URL?
+    let pixel: Int
+    @State private var image: UIImage?
+
+    var body: some View {
+        ZStack {
+            Color.black
+            if let image {
+                Image(uiImage: image)
+                    .resizable()
+                    .interpolation(.high)
+                    .aspectRatio(contentMode: .fill)
+                    .transition(.opacity)
+            }
+        }
+        .clipped()
+        .task(id: url) {
+            guard let url else { return }
+            if let hit = ImagePipeline.shared.cached(url, pixel: pixel) { image = hit; return }
+            let img = await ImagePipeline.shared.image(url, pixel: pixel)
+            guard !Task.isCancelled, let img else { return }
+            withAnimation(Motion.fade) { image = img }
+        }
     }
 }
