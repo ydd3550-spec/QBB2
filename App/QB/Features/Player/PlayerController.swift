@@ -108,6 +108,8 @@ final class PlayerController: ObservableObject {
     /// "Buffering" smoothed: shown after 0.7 s of steady buffering, hidden after 0.3 s of steady playing.
     private var bufferGate = Debounced(onAfter: 0.7, offAfter: 0.3)
     private var lastToggle = Date.distantPast
+    /// He picked a source himself on the preparing screen: the automatic tries stop and give way to his pick.
+    private var userTookOver = false
 
     init(request: PlaybackRequest) {
         self.request = request
@@ -175,6 +177,7 @@ final class PlayerController: ObservableObject {
         tried = []
         sourceNumber = 1
         installed = false
+        userTookOver = false
         answeredCount = 0
         addonsDone = false
         let total = jobs.count
@@ -203,7 +206,7 @@ final class PlayerController: ObservableObject {
         var fallback: (VLCMediaPlayer, UIView, Int)?
         var chosen: (VLCMediaPlayer, UIView, Int)?
         var afterFallback = 0
-        while !Task.isCancelled, !closed {
+        while !Task.isCancelled, !closed, !userTookOver {
             guard let next = nextCandidate() else {
                 // Nothing to try right now: wait for answers or checks, or stop when everything is in.
                 if addonsDone && !probesPending { break }
@@ -240,7 +243,7 @@ final class PlayerController: ObservableObject {
             discard(f.0, f.1)
             fallback = nil
         }
-        if closed || Task.isCancelled {
+        if closed || Task.isCancelled || userTookOver {
             if let c = chosen { discard(c.0, c.1) }
             if let f = fallback { discard(f.0, f.1) }
             return
@@ -371,7 +374,7 @@ final class PlayerController: ObservableObject {
     /// Opens one link under the current picture, muted. Returns the player once it shows frames, with `missing`
     /// true when every audio track is labeled in another language. Nil when it fails (error, stopped, ended, stuck
     /// opening) or does not play within `timeout`.
-    private func open(_ stream: AddonStream, at start: Double, paused: Bool, timeout: TimeInterval = 8) async -> (player: VLCMediaPlayer, view: UIView, missing: Bool)? {
+    private func open(_ stream: AddonStream, at start: Double, paused: Bool, timeout: TimeInterval = 8, byUser: Bool = false) async -> (player: VLCMediaPlayer, view: UIView, missing: Bool)? {
         let view = UIView(frame: container.bounds)
         view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         view.backgroundColor = .black
@@ -391,7 +394,7 @@ final class PlayerController: ObservableObject {
         var seenActive = false
         var openingSince: Date?
         while Date() < deadline {
-            if closed || Task.isCancelled { break }
+            if closed || Task.isCancelled || (userTookOver && !byUser) { break }
             let st = p.state
             let elapsed = Date().timeIntervalSince(began)
             if st == .error || st == .ended { break }
@@ -588,12 +591,21 @@ final class PlayerController: ObservableObject {
         guard switchingURL == nil, s.url != currentURL || phase != .playing, !closed else { return }
         switchingURL = s.url
         let at = phase == .playing || phase == .stopped ? time : (PlaybackServices.resume.resume(key) ?? 0)
+        if phase != .playing && phase != .stopped { userTookOver = true }
         Task {
-            guard lock.beginSwitch(token, .userChoice) else {
+            // The automatic try in progress (if any) stops within a moment and hands the lock over.
+            var got = lock.beginSwitch(token, .userChoice)
+            var waited = 0
+            while !got && waited < 60 && !closed {
+                try? await Task.sleep(nanoseconds: 100_000_000)
+                waited += 1
+                got = lock.beginSwitch(token, .userChoice)
+            }
+            guard got else {
                 switchingURL = nil
                 return
             }
-            let o = await open(s, at: at, paused: false, timeout: 10)
+            let o = await open(s, at: at, paused: false, timeout: 10, byUser: true)
             lock.endSwitch(token)
             if let o, !closed {
                 Self.mute(o.player, false)
@@ -608,6 +620,8 @@ final class PlayerController: ObservableObject {
             } else {
                 if let o { discard(o.player, o.view) }
                 failedURLs.insert(s.url)
+                // Still on the preparing screen with the automatic tries stopped: its way-on button comes up.
+                if userTookOver && phase != .playing && phase != .stopped && !closed { phase = .failed }
             }
             switchingURL = nil
         }

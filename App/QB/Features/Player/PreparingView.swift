@@ -14,6 +14,8 @@ struct PreparingView: View {
     let onRetry: () -> Void
     @State private var slide = 0
     @State private var logoIn = false
+    /// تبديل المصدر fades in about 1.5 s after the screen opens (its space is kept from the start).
+    @State private var changeShown = false
 
     private var details: MediaDetails? { request.details }
     private var item: MediaItem { request.item }
@@ -182,6 +184,33 @@ struct PreparingView: View {
         VStack(spacing: 12) {
             LoadingLine(width: 176)
             SourcePill(number: player.sourceNumber)
+            // Always laid out (opacity only), so nothing above it shifts when it appears.
+            Button {
+                Haptics.press()
+                onOtherSource()
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "rectangle.on.rectangle")
+                        .font(.system(size: 13, weight: .semibold))
+                    Text(L("تبديل المصدر"))
+                        .font(.system(size: 14, weight: .semibold))
+                        .lineLimit(1)
+                }
+                .foregroundStyle(Color.white)
+                .padding(.horizontal, 16)
+                .frame(height: 36)
+                .background(SiteGlass(shape: Capsule()))
+                .contentShape(Capsule())
+            }
+            .buttonStyle(FlatPressStyle())
+            .opacity(changeShown ? 1 : 0)
+            .allowsHitTesting(changeShown)
+            .accessibilityHidden(!changeShown)
+            .accessibilityIdentifier("prepare.changeSource")
+            .task {
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                withAnimation(.easeInOut(duration: 0.45)) { changeShown = true }
+            }
         }
     }
 
