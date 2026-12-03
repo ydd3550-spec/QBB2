@@ -227,9 +227,13 @@ struct PreparingView: View {
                     .frame(width: 170)
                     .accessibilityIdentifier("prepare.addSource")
             case .noMatch:
-                PrimaryButton(title: L("المصادر"), height: 44) { onSources() }
-                    .frame(width: 160)
+                // No source has this title: only the way on, no words (رجوع white, المصادر glass).
+                SecondaryButton(title: L("المصادر"), height: 44) { onSources() }
+                    .frame(width: 150)
                     .accessibilityIdentifier("prepare.sources")
+                PrimaryButton(title: L("رجوع"), height: 44) { onClose() }
+                    .frame(width: 150)
+                    .accessibilityIdentifier("prepare.back")
             default:
                 PrimaryButton(title: L("مصدر ثاني"), height: 44) { onOtherSource() }
                     .frame(width: 180)
