@@ -63,7 +63,20 @@ struct SettingsPanel: View {
 /// The panel's content: language and version.
 struct SettingsView: View {
     @EnvironmentObject private var app: AppState
+    @ObservedObject private var subtitles = SubtitlePrefs.shared
     let onClose: () -> Void
+    /// مسح السجل answers inside itself: one tap asks (the row says so for 3 s), a second clears, a check shows.
+    @State private var clearStep: ClearStep = .idle
+    @State private var clearReset: Task<Void, Never>?
+
+    enum ClearStep: String { case idle, confirm, done }
+
+    /// Subtitle languages offered: Arabic, English, or none.
+    private static let subtitleLanguages = ["ar", "en", "off"]
+
+    private var subtitleLanguage: Binding<String> {
+        Binding(get: { subtitles.settings.language }, set: { subtitles.settings.language = $0 })
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -87,6 +100,12 @@ struct SettingsView: View {
                         .frame(width: 190)
                 }
                 Rectangle().fill(Theme.hairline).frame(height: 0.5).padding(.horizontal, 14)
+                row(icon: "captions.bubble", title: L("الترجمة")) {
+                    Segmented(options: Self.subtitleLanguages, title: { Self.languageTitle($0) }, selection: subtitleLanguage,
+                              idPrefix: "settings.subLang")
+                        .frame(width: 216)
+                }
+                Rectangle().fill(Theme.hairline).frame(height: 0.5).padding(.horizontal, 14)
                 Button { app.showSources = true } label: {
                     row(icon: "puzzlepiece.extension", title: L("المصادر")) {
                         HStack(spacing: 8) {
@@ -102,6 +121,8 @@ struct SettingsView: View {
                 }
                 .buttonStyle(FlatPressStyle())
                 .accessibilityIdentifier("settings.sources")
+                Rectangle().fill(Theme.hairline).frame(height: 0.5).padding(.horizontal, 14)
+                clearHistoryRow
                 Rectangle().fill(Theme.hairline).frame(height: 0.5).padding(.horizontal, 14)
                 row(icon: "info.circle", title: L("الإصدار")) {
                     Text(Services.version)
@@ -123,6 +144,64 @@ struct SettingsView: View {
         .padding(.horizontal, Theme.pad)
         .frame(maxWidth: .infinity)
         .screenID("settings.sheet")
+    }
+
+    private static func languageTitle(_ code: String) -> String {
+        switch code {
+        case "ar": return L("عربي")
+        case "en": return L("إنجليزي")
+        default: return L("بدون")
+        }
+    }
+
+    /// Clears what he watched (متابعة المشاهدة, شاهدته مؤخرًا and every saved position). Downloads and قائمتك stay.
+    private var clearHistoryRow: some View {
+        Button {
+            switch clearStep {
+            case .idle:
+                Haptics.press()
+                withAnimation(Motion.fade) { clearStep = .confirm }
+                scheduleClearReset(after: 3)
+            case .confirm:
+                Haptics.success()
+                HistoryStore.shared.clear()
+                withAnimation(Motion.fade) { clearStep = .done }
+                scheduleClearReset(after: 1.6)
+            case .done:
+                break
+            }
+        } label: {
+            row(icon: "clock.arrow.circlepath", title: L("مسح السجل")) {
+                ZStack(alignment: .trailing) {
+                    Text(L("اضغط مرة ثانية للمسح"))
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Theme.text2)
+                        .opacity(clearStep == .confirm ? 1 : 0)
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(Color.white)
+                        .opacity(clearStep == .done ? 1 : 0)
+                    Image(systemName: "chevron.forward")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(Color.white)
+                        .opacity(clearStep == .idle ? 1 : 0)
+                }
+                .lineLimit(1)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(FlatPressStyle())
+        .accessibilityIdentifier("settings.clearHistory")
+        .accessibilityValue(clearStep.rawValue)
+    }
+
+    private func scheduleClearReset(after seconds: Double) {
+        clearReset?.cancel()
+        clearReset = Task {
+            try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            withAnimation(Motion.fade) { clearStep = .idle }
+        }
     }
 
     /// "2" when he has add-ons, "لا يوجد" when none.

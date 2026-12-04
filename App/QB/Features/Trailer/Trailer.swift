@@ -297,7 +297,8 @@ struct TrailerModal: View {
     @State private var drag: CGFloat = 0
     @State private var full = false
     @State private var closing = false
-    @State private var attempt = 0
+    /// Which of the title's trailers is playing (the next one is tried when YouTube refuses one).
+    @State private var keyIndex = 0
 
     private static let radius: CGFloat = 16
     private static let frameRadius: CGFloat = 12
@@ -355,8 +356,20 @@ struct TrailerModal: View {
             engine.setPlaying(false)
             if full { Orientation.set(.portrait) }
         }
+        .onChange(of: engine.phase) { _, phase in
+            guard phase == .failed, !closing else { return }
+            // YouTube refused this video (or it never loaded): the next trailer of the title, else the window closes
+            // by itself. Nothing is written on screen.
+            let keys = request.keys
+            if keyIndex + 1 < keys.count {
+                keyIndex += 1
+                engine.start()
+            } else {
+                close()
+            }
+        }
         .screenID("trailer.modal")
-        .accessibilityValue(engine.status)
+        .accessibilityValue(engine.status + " k=\(keyIndex + 1)/\(request.keys.count)")
         .accessibilityAddTraits(.isModal)
         .accessibilityAction(.escape) { close() }
     }
@@ -418,15 +431,13 @@ struct TrailerModal: View {
         let corner = full ? 0 : Self.frameRadius
         return ZStack {
             Color.black
-            YouTubeSurface(videoID: request.key, engine: engine, muted: false, interactive: true)
-                .id(attempt)
+            let keys = request.keys
+            YouTubeSurface(videoID: keys[min(keyIndex, keys.count - 1)], engine: engine, muted: false, interactive: true)
+                .id(keyIndex)
                 .accessibilityHidden(true)
-            if !engine.ready && engine.phase != .failed {
+            if !engine.ready || engine.phase == .failed {
                 SiteSpinner(size: .lg)
                     .allowsHitTesting(false)
-            }
-            if engine.phase == .failed {
-                failed
             }
         }
         .environment(\.layoutDirection, .leftToRight)
@@ -451,31 +462,6 @@ struct TrailerModal: View {
             .frame(width: size.width, height: size.height)
             .clipped()
             .accessibilityHidden(true)
-    }
-
-    private var failed: some View {
-        VStack(spacing: 10) {
-            Text(L("ما اشتغل الإعلان الحين"))
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(Theme.text)
-            Button {
-                Haptics.press()
-                attempt += 1
-                engine.start()
-            } label: {
-                Text(L("حاول مرة ثانية"))
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(.black)
-                    .padding(.horizontal, 14)
-                    .frame(height: 32)
-                    .background(Color.white, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            }
-            .buttonStyle(PressStyle())
-            .accessibilityIdentifier("trailer.retry")
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.black.opacity(0.55))
-        .environment(\.layoutDirection, L10n.language.direction)
     }
 
     /// The one control on the trailer: small, dark, sharp.

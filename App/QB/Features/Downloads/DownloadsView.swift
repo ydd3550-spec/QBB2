@@ -1,23 +1,206 @@
 import SwiftUI
+import QBKit
 
-/// التنزيلات. Downloading arrives with the player in phase 2; for now an honest empty state (no dead buttons).
+/// التنزيلات: films and episodes saved on the phone (newest first). A saved one plays with one tap, offline. Each
+/// row has one round button on its end that never moves: delete when saved, stop while saving, start again when
+/// it was cut off. A thin bar shows how much of the phone the downloads take.
 struct DownloadsView: View {
+    @EnvironmentObject private var app: AppState
+    @ObservedObject private var downloads = DownloadManager.shared
+    @State private var shakes: [String: Int] = [:]
+
     var body: some View {
         ScrollView(.vertical) {
             VStack(alignment: .leading, spacing: 18) {
                 Text(L("التنزيلات")).font(Typo.largeTitle()).foregroundStyle(Theme.text)
                     .padding(.horizontal, Theme.pad)
                     .padding(.top, 8)
-                EmptyStateCard(icon: "arrow.down", title: L("لا توجد تنزيلات بعد"),
-                               message: L("الأعمال اللي تنزّلها تظهر هنا وتقدر تشاهدها بدون إنترنت"))
-                    .riseIn(0)
-                    .accessibilityIdentifier("downloads.empty")
+                if downloads.list.items.isEmpty {
+                    EmptyStateCard(icon: "arrow.down", title: L("لا توجد تنزيلات بعد"),
+                                   message: L("الأعمال اللي تنزّلها تظهر هنا وتقدر تشاهدها بدون إنترنت"))
+                        .riseIn(0)
+                        .accessibilityIdentifier("downloads.empty")
+                } else {
+                    storage
+                    VStack(spacing: 10) {
+                        ForEach(Array(downloads.list.items.enumerated()), id: \.element.id) { i, r in
+                            DownloadRow(record: r, index: i, shakes: shakes[r.id] ?? 0,
+                                        onPlay: { play(r) }, onAction: { act(r) })
+                                .transition(.opacity)
+                        }
+                    }
+                    .padding(.horizontal, Theme.pad)
+                    .animation(Motion.open, value: downloads.list.items.map(\.id))
+                }
                 TabBarSpacer()
             }
+            .noBounce()
         }
         .scrollIndicators(.hidden)
         .background(Theme.bg.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         .screenID("downloads")
+    }
+
+    // MARK: storage
+
+    private var storage: some View {
+        let used = downloads.usedBytes
+        let free = downloads.freeBytes ?? 0
+        let fraction = used + free > 0 ? Double(used) / Double(used + free) : 0
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(L("مستخدمة %@", ByteSize.text(used)))
+                Spacer()
+                if free > 0 { Text(L("متاحة %@", ByteSize.text(free))) }
+            }
+            .font(Typo.secondary())
+            .foregroundStyle(Theme.text2)
+            .monospacedDigit()
+            GeometryReader { g in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.white.opacity(0.14))
+                    Capsule().fill(Color.white).frame(width: max(4, g.size.width * min(1, fraction)))
+                }
+            }
+            .frame(height: 4)
+        }
+        .padding(.horizontal, Theme.pad)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("downloads.storage")
+    }
+
+    // MARK: actions
+
+    private func play(_ r: DownloadList.Record) {
+        guard r.state == .done else { return }
+        app.playback = downloads.playbackRequest(item: r.item, details: nil, season: r.season, episode: r.episode,
+                                                 episodeName: r.episodeName)
+    }
+
+    private func act(_ r: DownloadList.Record) {
+        switch r.state {
+        case .done, .finding, .downloading:
+            withAnimation(Motion.open) { downloads.remove(r.id) }
+        case .stopped:
+            downloads.retry(r, addons: app.addons.enabled, tmdb: app.tmdb) {
+                Haptics.error()
+                shakes[r.id, default: 0] += 1
+            }
+        }
+    }
+}
+
+/// One download: poster, title, the episode or year, then its size or progress. Tap plays when saved.
+struct DownloadRow: View {
+    let record: DownloadList.Record
+    let index: Int
+    let shakes: Int
+    let onPlay: () -> Void
+    let onAction: () -> Void
+
+    private var detail: String {
+        if let s = record.season, let e = record.episode {
+            let ep = L("م%@ ح%@", "\(s)", "\(e)")
+            if let name = record.episodeName, !name.isEmpty { return ep + " · " + name }
+            return ep
+        }
+        return record.item.year ?? ""
+    }
+
+    private var status: String {
+        switch record.state {
+        case .done: return ByteSize.text(record.written)
+        case .finding: return L("جارٍ التجهيز...")
+        case .downloading:
+            let pct = Int((record.fraction * 100).rounded())
+            return record.total > 0 ? "\(pct)% · " + ByteSize.text(record.total) : L("جارٍ التنزيل...")
+        case .stopped: return L("متوقف")
+        }
+    }
+
+    private var actionIcon: String {
+        switch record.state {
+        case .done: return "trash"
+        case .finding, .downloading: return "xmark"
+        case .stopped: return "arrow.clockwise"
+        }
+    }
+
+    private var actionLabel: String {
+        switch record.state {
+        case .done: return L("حذف")
+        case .finding, .downloading: return L("إيقاف")
+        case .stopped: return L("أعد التنزيل")
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Button(action: onPlay) {
+                HStack(spacing: 12) {
+                    ZStack {
+                        PosterCard(item: record.item, width: 56)
+                        if record.state == .done {
+                            Image(systemName: "play.fill")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundStyle(.black)
+                                .frame(width: 26, height: 26)
+                                .background(Color.white, in: Circle())
+                        }
+                    }
+                    .frame(width: 56, height: 84)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(record.item.title).font(Typo.rowTitle()).foregroundStyle(Theme.text).lineLimit(1)
+                        if !detail.isEmpty {
+                            Text(detail).font(Typo.secondary()).foregroundStyle(Theme.text2).lineLimit(1)
+                        }
+                        Text(status)
+                            .font(Typo.caption())
+                            .foregroundStyle(Theme.text3)
+                            .monospacedDigit()
+                            .lineLimit(1)
+                            .contentTransition(.numericText())
+                        // Same height in every state so the row never grows or shrinks.
+                        GeometryReader { g in
+                            ZStack(alignment: .leading) {
+                                Capsule().fill(Color.white.opacity(0.14))
+                                Capsule().fill(Color.white).frame(width: max(3, g.size.width * record.fraction))
+                                    .animation(.linear(duration: 0.5), value: record.fraction)
+                            }
+                        }
+                        .frame(height: 3)
+                        .opacity(record.state == .downloading ? 1 : 0)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(FlatPressStyle())
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("downloads.row.\(index)")
+            .accessibilityValue(record.state.rawValue)
+            Button {
+                Haptics.press()
+                onAction()
+            } label: {
+                Image(systemName: actionIcon)
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(.white)
+                    .contentTransition(.symbolEffect(.replace))
+                    .frame(width: 40, height: 40)
+                    .siteGlass(20)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(FlatPressStyle())
+            .shake(shakes)
+            .accessibilityLabel(actionLabel)
+            .accessibilityIdentifier("downloads.action.\(index)")
+            .accessibilityValue(record.state.rawValue)
+        }
+        .padding(10)
+        .background(Theme.layer2, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
     }
 }

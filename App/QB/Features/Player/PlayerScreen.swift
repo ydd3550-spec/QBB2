@@ -7,6 +7,7 @@ struct PlayerScreen: View {
     let request: PlaybackRequest
     @EnvironmentObject private var app: AppState
     @StateObject private var player: PlayerController
+    @ObservedObject private var subtitlePrefs = SubtitlePrefs.shared
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.layoutDirection) private var direction
     @State private var controls = true
@@ -39,6 +40,9 @@ struct PlayerScreen: View {
                     .accessibilityHidden(true)
                 if player.phase == .playing {
                     gestureLayer
+                    // The add-on subtitle line: always above the scrubber and the buttons, never under them.
+                    SubtitleOverlay(text: player.subtitleLine, settings: subtitlePrefs.settings, raised: controls)
+                        .allowsHitTesting(false)
                     if player.buffering && !controls {
                         RingSpinner(size: 34)
                             .allowsHitTesting(false)
@@ -341,13 +345,15 @@ struct PlayerScreen: View {
     private func trackList(kind: ListKind, anchor: CGRect, screen: CGSize) -> some View {
         let rows = kind == .audio ? player.audioTracks.count : player.subtitles.count
         let rowH: CGFloat = 44
-        let listH = min(CGFloat(rows) * (rowH + 4), max(120, screen.height - 140))
-        let panelH: CGFloat = rows <= 1 && kind == .audio ? 112 : 14 + 30 + 10 + listH + 14
         // Physical placement: the list's corner sits on its button's corner, on the side the button is on.
         let onLeft = anchor.midX < screen.width / 2
         let x0 = onLeft ? anchor.minX : anchor.maxX - Self.listWidth
         let left = min(max(8, x0), max(8, screen.width - Self.listWidth - 8))
         let top = max(8, anchor.minY)
+        // Subtitles: the tracks, then size, style and timing under them, in one scrolling list.
+        let content = CGFloat(rows) * (rowH + 4) + (kind == .subtitles ? Self.subtitleControlsHeight : 0)
+        let listH = min(content, max(120, screen.height - top - 8 - (14 + 30 + 10 + 14)))
+        let panelH: CGFloat = rows <= 1 && kind == .audio ? 112 : 14 + 30 + 10 + listH + 14
         let unit = UnitPoint(x: (anchor.midX - left) / Self.listWidth, y: (anchor.midY - top) / max(1, panelH))
         return list(kind: kind, listHeight: listH, rows: rows)
             .environment(\.layoutDirection, direction)
@@ -382,17 +388,20 @@ struct PlayerScreen: View {
                 ScrollView(.vertical) {
                     VStack(spacing: 4) {
                         if kind == .audio {
-                            ForEach(player.audioTracks) { t in
+                            ForEach(Array(player.audioTracks.enumerated()), id: \.element.id) { i, t in
                                 trackRow(name: t.name, caption: nil, on: t.id == player.currentAudio) {
                                     player.selectAudio(t.id)
                                 }
+                                .accessibilityIdentifier("audio.track.\(i)")
                             }
                         } else {
-                            ForEach(player.subtitles) { t in
+                            ForEach(Array(player.subtitles.enumerated()), id: \.element.id) { i, t in
                                 trackRow(name: t.name, caption: t.from, on: t.id == player.currentSubtitle) {
                                     player.selectSubtitle(t)
                                 }
+                                .accessibilityIdentifier("subs.track.\(i)")
                             }
+                            subtitleControls
                         }
                     }
                 }
@@ -403,6 +412,111 @@ struct PlayerScreen: View {
         }
         .padding(14)
         .screenID(kind == .audio ? "player.audioSheet" : "player.subtitleSheet")
+    }
+
+    // MARK: subtitle size, style and timing (inside the subtitles list; each choice shows at once on the film)
+
+    private static let subtitleControlsHeight: CGFloat = 3 * (8 + 16 + 6 + 36) + 8
+
+    private var subtitleControls: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Rectangle().fill(Theme.hairline).frame(height: 0.5).padding(.top, 4)
+            controlGroup(L("الحجم")) {
+                HStack(spacing: 4) {
+                    ForEach(SubtitleSettings.Size.allCases, id: \.self) { size in
+                        choice(title: sizeTitle(size), on: subtitlePrefs.settings.size == size, id: "subs.size.\(size.rawValue)") {
+                            subtitlePrefs.settings.size = size
+                        }
+                    }
+                }
+            }
+            controlGroup(L("الشكل")) {
+                HStack(spacing: 4) {
+                    ForEach(SubtitleSettings.Style.allCases, id: \.self) { style in
+                        choice(title: styleTitle(style), on: subtitlePrefs.settings.style == style, id: "subs.style.\(style.rawValue)") {
+                            subtitlePrefs.settings.style = style
+                        }
+                    }
+                }
+            }
+            controlGroup(L("التوقيت")) {
+                HStack(spacing: 4) {
+                    timingButton(icon: "minus", title: L("أبكر"), id: "subs.earlier") { player.subtitlesEarlier() }
+                    Text(L("%@ ث", player.subtitleTiming.offsetLabel))
+                        .font(Typo.mono(13))
+                        .foregroundStyle(Theme.text)
+                        .environment(\.layoutDirection, .leftToRight)
+                        .frame(width: 64, height: 36)
+                        .accessibilityIdentifier("subs.offset")
+                        .accessibilityValue(player.subtitleTiming.offsetLabel)
+                    timingButton(icon: "plus", title: L("أخّر"), id: "subs.later") { player.subtitlesLater() }
+                }
+            }
+        }
+    }
+
+    private func controlGroup<C: View>(_ title: String, @ViewBuilder content: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Theme.text3)
+                .frame(height: 16)
+            content()
+        }
+    }
+
+    private func sizeTitle(_ s: SubtitleSettings.Size) -> String {
+        switch s {
+        case .small: return L("صغير")
+        case .medium: return L("وسط")
+        case .large: return L("كبير")
+        }
+    }
+
+    private func styleTitle(_ s: SubtitleSettings.Style) -> String {
+        switch s {
+        case .outline: return L("إطار")
+        case .box: return L("خلفية")
+        case .shadow: return L("ظل")
+        }
+    }
+
+    /// One choice of three: white when picked (the list's own check style), never moving.
+    private func choice(title: String, on: Bool, id: String, action: @escaping () -> Void) -> some View {
+        Button {
+            Haptics.tick()
+            action()
+        } label: {
+            Text(title)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(on ? Color.black : Color.white)
+                .frame(maxWidth: .infinity)
+                .frame(height: 36)
+                .background(on ? Color.white : Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
+        .buttonStyle(FlatPressStyle())
+        .accessibilityIdentifier(id)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    private func timingButton(icon: String, title: String, id: String, action: @escaping () -> Void) -> some View {
+        Button {
+            Haptics.tick()
+            action()
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: icon).font(.system(size: 11, weight: .bold))
+                Text(title).font(.system(size: 13, weight: .semibold))
+            }
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity)
+            .frame(height: 36)
+            .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
+        .buttonStyle(FlatPressStyle())
+        .accessibilityIdentifier(id)
     }
 
     /// One row, flush with the list's edges: name (and where it came from), a check on the one playing.
@@ -803,4 +917,63 @@ struct VideoSurface: UIViewRepresentable {
     let view: UIView
     func makeUIView(context: Context) -> UIView { view }
     func updateUIView(_ uiView: UIView, context: Context) {}
+}
+
+/// The add-on subtitle line, drawn by the app: white text only (black and white rule) with his size and style,
+/// centred near the bottom, lifted above the scrubber while the controls show. Arabic lines read right to left.
+struct SubtitleOverlay: View {
+    let text: String?
+    let settings: SubtitleSettings
+    let raised: Bool
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Spacer(minLength: 0)
+            if let text, !text.isEmpty {
+                line(text)
+                    .padding(.horizontal, 48)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(text)
+                    .accessibilityIdentifier("player.subtitleText")
+                    .accessibilityValue("\(settings.size.rawValue) \(settings.style.rawValue)")
+            }
+        }
+        .padding(.bottom, raised ? 104 : 26)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .ignoresSafeArea(edges: .horizontal)
+        .animation(Motion.reduceMotion ? nil : Motion.smoothOut(0.3), value: raised)
+    }
+
+    private static func rtl(_ s: String) -> Bool {
+        s.unicodeScalars.contains { (0x0600...0x06FF).contains($0.value) || (0x0750...0x077F).contains($0.value) }
+    }
+
+    @ViewBuilder
+    private func line(_ text: String) -> some View {
+        let size = CGFloat(settings.size.points)
+        let label = Text(text)
+            .font(.system(size: size, weight: .semibold))
+            .foregroundStyle(.white)
+            .multilineTextAlignment(.center)
+            .lineSpacing(2)
+            .fixedSize(horizontal: false, vertical: true)
+            .environment(\.layoutDirection, Self.rtl(text) ? .rightToLeft : .leftToRight)
+        switch settings.style {
+        case .outline:
+            // A crisp black edge: the same text drawn under itself in four directions.
+            label
+                .shadow(color: .black, radius: 0, x: 1, y: 1)
+                .shadow(color: .black, radius: 0, x: -1, y: -1)
+                .shadow(color: .black, radius: 0, x: 1, y: -1)
+                .shadow(color: .black, radius: 0, x: -1, y: 1)
+        case .box:
+            label
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .background(Color.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        case .shadow:
+            label
+                .shadow(color: .black.opacity(0.9), radius: 4, x: 0, y: 1)
+        }
+    }
 }

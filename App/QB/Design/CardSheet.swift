@@ -39,6 +39,11 @@ final class CardStack: ObservableObject {
     func remove(_ id: UUID) {
         cards.removeAll { $0.id == id }
     }
+
+    /// Closes every card (going to another tab from inside a page).
+    func removeAll() {
+        cards = []
+    }
 }
 
 /// Tap-to-page timing measured inside the app (UI tests read it; no effect on the app).

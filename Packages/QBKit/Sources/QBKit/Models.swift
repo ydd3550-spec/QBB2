@@ -170,6 +170,8 @@ public struct MediaDetails: Hashable, Sendable {
     /// Films: the cinema date he would see, as on the website: the Saudi theatrical date, else the US one, else
     /// TMDB's main release date ("yyyy-MM-dd").
     public var cinemaDate: String? = nil
+    /// Every YouTube trailer key, best first (the trailer window falls back to the next one when YouTube refuses one).
+    public var trailerKeys: [String] = []
 }
 
 public struct Trailer: Hashable, Sendable {

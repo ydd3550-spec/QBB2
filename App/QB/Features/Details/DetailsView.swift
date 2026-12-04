@@ -29,6 +29,9 @@ private struct DetailsContent: View {
     @State private var openMs: Int?
     @State private var showRest = false
     @State private var trailerShakes = 0
+    @State private var downloadShakes = 0
+    @ObservedObject private var history = HistoryStore.shared
+    @ObservedObject private var downloads = DownloadManager.shared
     /// False when the page opened with its full data in hand (prefetched): everything is drawn in the first frame
     /// and rides up with the card, with no entrance animations running after it has landed. True when the data
     /// comes later, so what arrives then still reveals.
@@ -225,10 +228,18 @@ private struct DetailsContent: View {
                 CinemaSoonLabel(date: release.date, daysLeft: release.days)
                     .accessibilityIdentifier("details.cinemaSoon")
             } else {
-                PrimaryButton(title: playTitle(target), icon: "play.fill") {
-                    play(season: target.season, episode: target.episode, name: target.name)
+                HStack(spacing: 12) {
+                    PrimaryButton(title: playTitle(target), icon: "play.fill") {
+                        play(season: target.season, episode: target.episode, name: target.name)
+                    }
+                    .accessibilityIdentifier("details.play")
+                    WatchedButton(watched: history.isWatched(item)) { history.toggleWatched(item) }
+                        .accessibilityIdentifier("details.watched")
+                    DownloadButton(record: downloads.record(for: downloadKey(target)), shakes: downloadShakes) {
+                        download(target)
+                    }
+                    .accessibilityIdentifier("details.download")
                 }
-                .accessibilityIdentifier("details.play")
             }
             HStack(spacing: 12) {
                 BoxButton(saved: saved) { app.toggleLibrary(item) }
@@ -252,7 +263,7 @@ private struct DetailsContent: View {
         return Button {
             if let key {
                 Haptics.press()
-                app.trailer = TrailerRequest(key: key, title: item.title)
+                app.trailer = TrailerRequest(key: key, title: item.title, fallbacks: model.details?.trailerKeys ?? [])
             } else if none {
                 Haptics.error()
                 trailerShakes += 1
@@ -330,7 +341,41 @@ private struct DetailsContent: View {
     }
 
     private func play(season: Int?, episode: Int?, name: String?) {
-        app.playback = PlaybackRequest(item: item, details: model.details, season: season, episode: episode, episodeName: name)
+        // From the phone when it is downloaded (works offline), otherwise from his add-ons.
+        app.playback = downloads.playbackRequest(item: item, details: model.details, season: season, episode: episode, episodeName: name)
+    }
+
+    // MARK: download (the film, or the episode the Play button would play)
+
+    private func downloadKey(_ t: (season: Int?, episode: Int?, name: String?)) -> PlaybackKey {
+        PlaybackKey(tmdbID: item.tmdbID, kind: item.kind, season: t.season, episode: t.episode)
+    }
+
+    private func download(_ t: (season: Int?, episode: Int?, name: String?)) {
+        let key = downloadKey(t)
+        if let r = downloads.record(for: key) {
+            switch r.state {
+            case .done:
+                // Saved: its place in التنزيلات.
+                app.tab = .downloads
+                CardStack.shared.removeAll()
+            case .stopped:
+                downloads.retry(r, addons: app.addons.enabled, tmdb: app.tmdb) { downloadShakes += 1 }
+            case .finding, .downloading:
+                Haptics.tick()
+            }
+            return
+        }
+        guard !app.addons.enabled.isEmpty else {
+            // No add-on yet: the sources page, where he adds one.
+            app.showSources = true
+            return
+        }
+        downloads.start(item: item, season: t.season, episode: t.episode, episodeName: t.name,
+                        addons: app.addons.enabled, tmdb: app.tmdb) {
+            Haptics.error()
+            downloadShakes += 1
+        }
     }
 
     // MARK: story

@@ -453,12 +453,12 @@ struct ErrorRetry: View {
     }
 }
 
-// MARK: - Platform logo (grey, always readable)
+// MARK: - Platform logo (its own brand colours)
 
-/// A streaming service's logo in greys only, made readable whatever its colours: a dark logo tile (Netflix's red
-/// "N" on black) keeps its brightest channel, so the mark comes out light on black; a light tile (Prime Video's
-/// blue on white) keeps its darkest channel, so the mark comes out dark on white. Plain greyscale turned the red
-/// "N" into dark grey on black, nearly invisible.
+/// A streaming service's logo in its ORIGINAL brand colours (his rule, QBB2-9: the one exception to the black and
+/// white interface, logos only). Same rounded tile as before. A square app-icon logo (TMDB's usual) fills the
+/// tile; any other shape is fitted inside it, never stretched or cropped. Decoded at the tile's exact pixel size, so
+/// it stays sharp.
 struct PlatformLogo: View {
     let path: String?
     let size: CGFloat
@@ -469,10 +469,13 @@ struct PlatformLogo: View {
         ZStack {
             Theme.cardHigh
             if let image {
+                let w = image.size.width, h = image.size.height
+                let square = h > 0 && abs(w / h - 1) < 0.06
                 Image(uiImage: image)
                     .resizable()
                     .interpolation(.high)
-                    .aspectRatio(contentMode: .fill)
+                    .aspectRatio(contentMode: square ? .fill : .fit)
+                    .padding(square ? 0 : size * 0.12)
                     .transition(.opacity)
             }
         }
@@ -486,21 +489,18 @@ struct PlatformLogo: View {
     private func load() async {
         let plan = RemoteImage.plan(path: path, kind: .logo, width: size, height: size, aspect: 1)
         guard let url = plan.url else { return }
-        let key = "\(url.absoluteString)#\(plan.pixel)"
+        let key = "\(url.absoluteString)#\(plan.pixel)#color"
         if let hit = LogoTone.cached(key) { image = hit; return }
         guard let raw = await ImagePipeline.shared.image(url, pixel: plan.pixel) else { return }
-        let toned = await Task.detached(priority: .userInitiated) { LogoTone.mono(raw) }.value
         guard !Task.isCancelled else { return }
-        let out = toned ?? raw
-        LogoTone.store(out, key)
-        withAnimation(Motion.fade) { image = out }
+        LogoTone.store(raw, key)
+        withAnimation(Motion.fade) { image = raw }
     }
 }
 
 enum LogoTone {
     nonisolated(unsafe) private static var images: [String: UIImage] = [:]
     private static let lock = NSLock()
-    private static let context = CIContext(options: [.cacheIntermediates: false])
 
     static func cached(_ key: String) -> UIImage? {
         lock.lock(); defer { lock.unlock() }
@@ -510,23 +510,5 @@ enum LogoTone {
     static func store(_ image: UIImage, _ key: String) {
         lock.lock(); defer { lock.unlock() }
         images[key] = image
-    }
-
-    /// Grey version that keeps the mark visible (see PlatformLogo).
-    static func mono(_ image: UIImage) -> UIImage? {
-        guard let cg = image.cgImage else { return nil }
-        let input = CIImage(cgImage: cg)
-        let extent = input.extent
-        guard let avg = CIFilter(name: "CIAreaAverage", parameters: [kCIInputImageKey: input,
-                                                                    kCIInputExtentKey: CIVector(cgRect: extent)])?.outputImage
-        else { return nil }
-        var px = [UInt8](repeating: 0, count: 4)
-        context.render(avg, toBitmap: &px, rowBytes: 4, bounds: CGRect(x: 0, y: 0, width: 1, height: 1),
-                       format: .RGBA8, colorSpace: CGColorSpaceCreateDeviceRGB())
-        let luma = (0.2126 * Double(px[0]) + 0.7152 * Double(px[1]) + 0.0722 * Double(px[2])) / 255
-        let filter = luma < 0.5 ? "CIMaximumComponent" : "CIMinimumComponent"
-        let out = input.applyingFilter(filter)
-        guard let result = context.createCGImage(out, from: extent) else { return nil }
-        return UIImage(cgImage: result, scale: image.scale, orientation: .up)
     }
 }

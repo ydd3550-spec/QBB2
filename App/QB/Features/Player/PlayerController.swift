@@ -34,6 +34,8 @@ final class PlayerController: ObservableObject {
         /// The add-on it came from, or nil for the file's own.
         let from: String?
         let source: Source
+        /// ISO 639-1 code when known ("ar").
+        var lang: String? = nil
     }
 
     @Published private(set) var phase: Phase = .searching
@@ -57,6 +59,10 @@ final class PlayerController: ObservableObject {
     /// Subtitles: off first, then Arabic, then the rest (the file's own, then the add-ons').
     @Published private(set) var subtitles: [SubtitleTrack] = []
     @Published private(set) var currentSubtitle = "off"
+    /// The add-on subtitle line for this second (drawn by the app with his size and style), nil when none.
+    @Published private(set) var subtitleLine: String?
+    /// Timing for this film (earlier / later); his size and style live in SubtitlePrefs.
+    @Published private(set) var subtitleTiming = SubtitleSettings()
     /// The sources panel: batches of links, how many are shown, the one playing, the one being opened, the ones
     /// that did not play.
     @Published private(set) var batches: [[AddonStream]] = []
@@ -94,6 +100,12 @@ final class PlayerController: ObservableObject {
     private var addonSubtitles: [AddonSubtitle] = []
     private var baseSubtitleIDs: Set<Int32>?
     private var subtitleTask: Task<Void, Never>?
+    /// The add-on subtitle file on screen, its loading, and the 0.1 s clock that picks its line.
+    private var timeline: SubtitleTimeline?
+    private var timelineTask: Task<Void, Never>?
+    private var subtitleClock: Timer?
+    /// The subtitle in his language is turned on by itself once per film (he can turn it off).
+    private var autoPicked = false
     /// The add-on answers (kept running after the start so later links still reach the sources panel).
     private var fetchTask: Task<Void, Never>?
     private var answeredCount = 0
@@ -283,6 +295,10 @@ final class PlayerController: ObservableObject {
         answeredCount = 0
         addonsDone = true
         phase = .checking
+        if let local = request.localSubtitle {
+            addonSubtitles = [local]
+            buildSubtitles()
+        }
         received(s.addonName, [s], done: 1, of: 1)
         // Wait for the quick check (2.5 s at most).
         while !Task.isCancelled, !closed, probesPending { try? await Task.sleep(nanoseconds: 80_000_000) }
@@ -545,7 +561,9 @@ final class PlayerController: ObservableObject {
         quality = candidates.indices.contains(index) ? candidates[index].quality : quality
         currentURL = candidates.indices.contains(index) ? candidates[index].url : currentURL
         baseSubtitleIDs = nil
-        currentSubtitle = "off"
+        // An add-on subtitle is drawn by the app and stays on through a source change; the old file's own track
+        // does not exist in the new one.
+        if currentSubtitle.hasPrefix("e") { currentSubtitle = "off" }
         readTracks()
         if let old, let oldView { discard(old, oldView) }
     }
@@ -590,10 +608,14 @@ final class PlayerController: ObservableObject {
         if playing, Date().timeIntervalSince(lastSave) >= 5 { savePosition(flush: false) }
         let st = p.state
         let endedEarly = st == .ended && duration > 0 && time < duration * 0.9
+        // VLC often reports "stopped" (not "ended") when a network file reaches its end: in the last seconds that is
+        // the end of the film, never a broken link.
+        let naturalEnd = (st == .stopped || st == .ended) && PlaybackEnd.isNaturalEnd(time: time, duration: duration)
         // A link that dies (error, or VLC simply stops while he wants it playing): the next one at the same second.
-        if st == .error || endedEarly || (st == .stopped && isPlaying && time > 0) { recover() }
-        if st == .ended && !endedEarly && isPlaying {
+        if st == .error || (endedEarly && !naturalEnd) || (st == .stopped && isPlaying && time > 0 && !naturalEnd) { recover() }
+        if ((st == .ended && !endedEarly) || naturalEnd) && isPlaying {
             isPlaying = false
+            if duration > 0 { time = duration }
             savePosition(flush: true)
         }
     }
@@ -643,33 +665,131 @@ final class PlayerController: ObservableObject {
             let pairs = zip(ids, names).filter { $0.0 >= 0 && base.contains($0.0) }
             let labels = TrackName.labels(pairs.map { $0.1 }, clean: TrackName.subtitle, fallback: { L("ترجمة %@", "\($0)") })
             for (pair, label) in zip(pairs, labels) {
-                embedded.append((SubtitleTrack(id: "e\(pair.0)", name: label, from: nil, source: .embedded(pair.0)),
-                                 TrackName.language(in: pair.1)))
+                let code = TrackName.language(in: pair.1)
+                embedded.append((SubtitleTrack(id: "e\(pair.0)", name: label, from: nil, source: .embedded(pair.0), lang: code), code))
             }
         }
         var fromAddons: [(SubtitleTrack, String?)] = []
-        let names = TrackName.labels(addonSubtitles.map(\.lang), clean: { TrackName.languageCode($0).flatMap(TrackName.languageName) },
+        let names = TrackName.labels(addonSubtitles.map(\.lang), clean: { TrackName.languageCode($0).flatMap(Self.languageName) },
                                      fallback: { L("ترجمة %@", "\($0)") })
         for (s, name) in zip(addonSubtitles, names) {
-            fromAddons.append((SubtitleTrack(id: s.url.absoluteString, name: name, from: s.addonName, source: .addon(s.url)), s.languageCode))
+            fromAddons.append((SubtitleTrack(id: s.url.absoluteString, name: name, from: s.addonName, source: .addon(s.url), lang: s.languageCode),
+                               s.languageCode))
         }
         // Arabic first, then the rest in their order.
         let rest = embedded + fromAddons
         list += rest.filter { $0.1 == "ar" }.map { $0.0 } + rest.filter { $0.1 != "ar" }.map { $0.0 }
         if list != subtitles { subtitles = list }
+        autoPick()
+    }
+
+    /// Subtitle language names: Arabic and English in his language, the rest as the files name them.
+    private static func languageName(_ code: String) -> String? {
+        switch code {
+        case "ar": return L("العربية")
+        case "en": return L("الإنجليزية")
+        default: return TrackName.languageName(code)
+        }
+    }
+
+    /// Turns on the first subtitle in his language (Settings), once per film, unless the film is in that language.
+    private func autoPick() {
+        guard !autoPicked, currentSubtitle == "off", subtitles.count > 1 else { return }
+        let rest = Array(subtitles.dropFirst())
+        let preferred = SubtitlePrefs.shared.settings.language
+        guard let i = SubtitleAutoPick.index(languages: rest.map(\.lang), preferred: preferred,
+                                             original: request.item.originalLanguage) else { return }
+        let t = rest[i]
+        if case .embedded = t.source, player == nil { return }
+        autoPicked = true
+        selectSubtitle(t)
     }
 
     func selectSubtitle(_ t: SubtitleTrack) {
-        guard let p = player else { return }
+        autoPicked = true
         switch t.source {
         case .off:
-            p.currentVideoSubTitleIndex = -1
+            player?.currentVideoSubTitleIndex = -1
+            clearTimeline()
         case .embedded(let id):
+            guard let p = player else { return }
+            clearTimeline()
             p.currentVideoSubTitleIndex = id
+            applyEmbeddedDelay()
         case .addon(let url):
-            _ = p.addPlaybackSlave(url, type: .subtitle, enforce: true)
+            player?.currentVideoSubTitleIndex = -1
+            loadTimeline(url)
         }
         currentSubtitle = t.id
+    }
+
+    // MARK: the app's own subtitle drawing (add-on files)
+
+    private func clearTimeline() {
+        timelineTask?.cancel()
+        timeline = nil
+        subtitleClock?.invalidate()
+        subtitleClock = nil
+        if subtitleLine != nil { subtitleLine = nil }
+    }
+
+    private func loadTimeline(_ url: URL) {
+        clearTimeline()
+        timelineTask = Task { [weak self] in
+            let data: Data?
+            if url.isFileURL {
+                data = try? Data(contentsOf: url)
+            } else {
+                var req = URLRequest(url: url, timeoutInterval: 15)
+                req.setValue("*/*", forHTTPHeaderField: "Accept")
+                data = (try? await URLSession.shared.data(for: req))?.0
+            }
+            guard let self, !Task.isCancelled, let data else { return }
+            let cues = await Task.detached(priority: .userInitiated) { SubtitleParser.parse(SubtitleText.decode(data)) }.value
+            guard !Task.isCancelled, !self.closed else { return }
+            self.timeline = SubtitleTimeline(cues)
+            self.startSubtitleClock()
+        }
+    }
+
+    private func startSubtitleClock() {
+        subtitleClock?.invalidate()
+        let t = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.subtitleTick() }
+        }
+        RunLoop.main.add(t, forMode: .common)
+        subtitleClock = t
+        subtitleTick()
+    }
+
+    private func subtitleTick() {
+        guard let timeline else { return }
+        let now: Double
+        if let p = player, p.isPlaying, Date() >= ignoreTimeUntil {
+            now = Double(p.time.intValue) / 1000
+        } else {
+            now = time
+        }
+        let line = timeline.text(at: now, offset: subtitleTiming.offset)
+        if line != subtitleLine { subtitleLine = line }
+    }
+
+    /// Subtitles earlier or later by half a second (this film only).
+    func subtitlesEarlier() {
+        subtitleTiming.earlier()
+        applyEmbeddedDelay()
+        subtitleTick()
+    }
+
+    func subtitlesLater() {
+        subtitleTiming.later()
+        applyEmbeddedDelay()
+        subtitleTick()
+    }
+
+    private func applyEmbeddedDelay() {
+        guard currentSubtitle.hasPrefix("e") || timeline == nil, let p = player else { return }
+        p.currentVideoSubTitleDelay = Int(subtitleTiming.offset * 1_000_000)
     }
 
     // MARK: sources panel (his own pick)
@@ -801,6 +921,8 @@ final class PlayerController: ObservableObject {
         lastSave = Date()
         PlaybackServices.resume.save(key, position: time, duration: duration)
         if flush { PlaybackServices.resume.flush() }
+        HistoryStore.shared.record(request.details?.item ?? request.item, season: request.season, episode: request.episode,
+                                   episodeName: request.episodeName, position: time, duration: duration, flush: flush)
     }
 
     private func stopPlayer() {
@@ -819,6 +941,7 @@ final class PlayerController: ObservableObject {
         task?.cancel()
         fetchTask?.cancel()
         subtitleTask?.cancel()
+        clearTimeline()
         stopPlayer()
         UIApplication.shared.isIdleTimerDisabled = false
     }

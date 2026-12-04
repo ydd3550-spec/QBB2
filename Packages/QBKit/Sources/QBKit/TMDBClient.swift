@@ -254,7 +254,8 @@ public final class TMDBClient: @unchecked Sendable {
         if similar.count < 6 { similar += (r.similar?.results ?? []).compactMap { $0.item(fallbackKind: kind) } }
         var seen = Set<String>()
         similar = similar.filter { $0.tmdbID != id && seen.insert($0.id).inserted }
-        let trailer = Self.trailer(r.videos?.results ?? [], language: lang)
+        let trailerList = Self.trailers(r.videos?.results ?? [], language: lang)
+        let trailer = trailerList.first
         let seasons: [SeasonSummary] = (r.seasons ?? []).compactMap { s in
             guard let n = s.season_number, (s.episode_count ?? 0) > 0 else { return nil }
             return SeasonSummary(number: n, name: s.name ?? "", episodeCount: s.episode_count ?? 0,
@@ -271,7 +272,8 @@ public final class TMDBClient: @unchecked Sendable {
                             trailer: trailer, certification: Self.certification(r, region: region),
                             gallery: Self.gallery(r.images?.backdrops ?? []),
                             logos: Self.logos(r.images?.logos ?? [], language: lang),
-                            cinemaDate: kind == .movie ? Self.cinemaDate(r) : nil)
+                            cinemaDate: kind == .movie ? Self.cinemaDate(r) : nil,
+                            trailerKeys: trailerList.prefix(6).map(\.key))
     }
 
     /// The website's cinemaDate: earliest theatrical (type 3) date in SA, else in the US, else the main release date.
@@ -287,6 +289,12 @@ public final class TMDBClient: @unchecked Sendable {
     /// The trailer to play: YouTube only; a real Trailer beats a Teaser beats anything else;
     /// app language first, then English; official first; then the highest resolution (2160, then 1080).
     public static func pickTrailer(_ videos: [Trailer], site: (Trailer) -> Bool = { _ in true }, language: String) -> Trailer? {
+        rankTrailers(videos.filter(site), language: language).first
+    }
+
+    /// Every trailer, best first (same scoring as `pickTrailer`; equal scores keep TMDB's order). The trailer window
+    /// tries the next one when YouTube refuses one (embedding blocked for that video).
+    public static func rankTrailers(_ videos: [Trailer], language: String) -> [Trailer] {
         func score(_ v: Trailer) -> Int {
             var s = 0
             switch v.type {
@@ -305,15 +313,24 @@ public final class TMDBClient: @unchecked Sendable {
             }
             return s
         }
-        return videos.filter(site).max { score($0) < score($1) }
+        return videos.enumerated()
+            .sorted { a, b in
+                let sa = score(a.element), sb = score(b.element)
+                return sa != sb ? sa > sb : a.offset < b.offset
+            }
+            .map(\.element)
     }
 
     static func trailer(_ videos: [RawVideo], language: String) -> Trailer? {
+        trailers(videos, language: language).first
+    }
+
+    static func trailers(_ videos: [RawVideo], language: String) -> [Trailer] {
         let list: [Trailer] = videos.compactMap { v in
             guard v.site == "YouTube", let key = v.key.nonEmpty else { return nil }
             return Trailer(key: key, language: v.iso_639_1, size: v.size, official: v.official ?? false, type: v.type ?? "")
         }
-        return pickTrailer(list, language: language)
+        return rankTrailers(list, language: language)
     }
 
     static func certification(_ r: RawDetails, region: String) -> String? {

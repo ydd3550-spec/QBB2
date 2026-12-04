@@ -116,18 +116,38 @@ final class QBUITests: XCTestCase {
 
     /// Value of an element, read as text.
     /// Closes the player (shows the controls first when hidden) and goes back to the title's page in portrait.
-    private func closePlayer() {
+    private func closePlayer(backTo screen: String = "details", file: StaticString = #filePath, line: UInt = #line) {
         if el("prepare.close").exists {
             // Still on the preparing / failure screen (the film did not play): its X closes the player.
             if el("player.sourcesPanel").exists, el("player.sourcesClose").exists { el("player.sourcesClose").tap(); sleep(1) }
             el("prepare.close").tap()
         } else {
-            if !(el("player.close").exists && el("player.close").isHittable) { app.tap() }
+            // Paused first: the controls then stay up (they fade after 4 s only while the film plays), so the X is
+            // still there when the tap lands on this slow simulator.
+            pauseFilm()
             if el("player.close").waitForExistence(timeout: 5) { el("player.close").tap() }
         }
-        XCTAssertTrue(gone("player.screen", 10), "X closes the player")
+        XCTAssertTrue(gone("player.screen", 10), "X closes the player", file: file, line: line)
         XCUIDevice.shared.orientation = .portrait
-        wait("details", 10)
+        wait(screen, 10, file: file, line: line)
+    }
+
+    /// Shows the player's controls and pauses the film (a tap on an empty part of the picture shows them; the
+    /// pause button then keeps them up). Tried a few times: on the CI simulator one tap can take 2 s to land.
+    private func pauseFilm() {
+        let pp = el("player.playPause")
+        for _ in 0..<4 {
+            if !(pp.exists && pp.isHittable) {
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.18, dy: 0.62)).tap()
+                _ = pp.waitForExistence(timeout: 3)
+            }
+            guard pp.exists, pp.isHittable else { continue }
+            let label = pp.label
+            if label == "تشغيل" || label == "Play" { return }
+            pp.tap()
+            usleep(600_000)
+            if pp.exists, pp.label == "تشغيل" || pp.label == "Play" { return }
+        }
     }
 
     private func value(_ id: String) -> String { (el(id).value as? String) ?? "" }
@@ -252,8 +272,14 @@ final class QBUITests: XCTestCase {
             if el("trailer.modal").waitForExistence(timeout: 5) {
                 sleep(2)
                 shot("trailer-window")
-                tap("trailer.close")
-                XCTAssertTrue(gone("trailer.modal"), "the trailer window closes with its X")
+                if el("trailer.close").exists {
+                    el("trailer.close").tap()
+                    XCTAssertTrue(gone("trailer.modal"), "the trailer window closes with its X")
+                } else {
+                    // QBB2-9: when YouTube refuses every trailer of the title, the window closes by itself.
+                    XCTAssertTrue(gone("trailer.modal", 20), "a trailer that does not load never stays on screen")
+                }
+                XCTAssertTrue(el("details").exists, "back on the title page")
             }
         }
         if findByScrolling("gallery.0") {
@@ -535,6 +561,23 @@ final class QBUITests: XCTestCase {
         f.typeText("dune")
         wait("search.result.0", 15)
         shot("search")
+
+        // QBB2-9: the new settings rows, My Box and Downloads in English.
+        tap("tab.mybox")
+        wait("mybox")
+        shot("mybox-en")
+        tap("tab.downloads")
+        wait("downloads.empty")
+        shot("downloads-en")
+        tap("tab.home")
+        wait("home.settings", 10)
+        tap("home.settings")
+        wait("settings.sheet")
+        wait("settings.subLang.0")
+        XCTAssertEqual(el("settings.subLang.0").label, "Arabic")
+        XCTAssertEqual(el("settings.clearHistory").label.contains("Clear history"), true, "English label")
+        shot("settings-en")
+        tap("settings.close")
     }
 
     // MARK: 3. Reduce Motion
@@ -765,9 +808,11 @@ final class QBUITests: XCTestCase {
         XCTAssertTrue(filmPlays, "the test film plays")
         if filmPlays {
             sleep(2)
-            if !el("player.playPause").isHittable { app.tap() }
-            _ = el("player.playPause").waitForExistence(timeout: 5)
             shot("player-playing")
+            // QBB2-9: paused before the lists. The test film is only 40 s long: on this slow simulator it used to
+            // reach its end in the middle of these steps, and the controls fade 4 s after each tap while it plays.
+            pauseFilm()
+            XCTAssertEqual(el("player.playPause").label, "تشغيل", "paused")
             // الصوت shows only when the file has more than one sound track (hidden for a single track).
             if el("player.audio").waitForExistence(timeout: 3) {
                 if !el("player.audio").isHittable { app.tap() }
@@ -798,7 +843,6 @@ final class QBUITests: XCTestCase {
             } else {
                 XCTFail("subtitles from the subtitles add-on should show a الترجمة button")
             }
-            if !el("player.close").isHittable { app.tap() }
             tap("player.close")
         }
         XCTAssertTrue(gone("player.screen", 10), "X closes the player")
@@ -916,13 +960,35 @@ final class QBUITests: XCTestCase {
         wait("trailer.modal", 5)
         usleep(300_000)
         shot("trailer-opening")
-        let playing = waitValue("trailer.modal", 75) { v in
-            guard v.hasPrefix("showing") || v.hasPrefix("paused") else { return v.hasPrefix("failed") }
-            let t = Double(v.components(separatedBy: "t=").last?.components(separatedBy: " ").first ?? "") ?? 0
-            return t >= 3
+        // Plays (3 s of real time in YouTube's player), or, when YouTube refuses every trailer of the title here,
+        // the window closes by itself (QBB2-9). Either way it never stays stuck over the page.
+        var last = value("trailer.modal")
+        var closedByItself = false
+        let until = Date().addingTimeInterval(75)
+        while Date() < until {
+            guard el("trailer.modal").exists else { closedByItself = true; break }
+            let v = value("trailer.modal")
+            if !v.isEmpty { last = v }
+            if v.hasPrefix("showing") || v.hasPrefix("paused") {
+                let t = Double(v.components(separatedBy: "t=").last?.components(separatedBy: " ").first ?? "") ?? 0
+                if t >= 3 { break }
+            }
+            usleep(400_000)
         }
-        note("trailer-state", playing)
-        XCTAssertTrue(playing.hasPrefix("showing") || playing.hasPrefix("paused"), "the trailer plays in the window: \(playing)")
+        note("trailer-state", last + (closedByItself ? " | closed by itself" : ""))
+        let played = !closedByItself && (last.hasPrefix("showing") || last.hasPrefix("paused"))
+        if closedByItself {
+            // Allowed only for a YouTube refusal (an error code from YouTube) or YouTube not answering at all (the
+            // last state was still loading or failed with no time played), and only with a clean close: the page is
+            // back and nothing of the window is left.
+            XCTAssertTrue(last.hasPrefix("failed") || last.hasPrefix("loading"), "closed only because YouTube did not play here: \(last)")
+            XCTAssertTrue(last.contains("t=0.0"), "no trailer time played before it closed: \(last)")
+            XCTAssertTrue(el("details").exists, "the title page is back")
+            XCTAssertFalse(el("trailer.close").exists, "nothing of the window is left")
+            shot("trailer-closed-itself")
+            return
+        }
+        XCTAssertTrue(played, "the trailer plays in the window: \(last)")
         shot("trailer-playing")
         if el("trailer.fullscreen").exists && el("trailer.fullscreen").isHittable {
             el("trailer.fullscreen").tap()
@@ -932,8 +998,184 @@ final class QBUITests: XCTestCase {
             el("trailer.fullscreen").tap()
             sleep(1)
         }
-        tap("trailer.close")
+        if el("trailer.close").exists { el("trailer.close").tap() }
         XCTAssertTrue(gone("trailer.modal", 5), "the trailer window closes")
         shot("details-after-trailer")
+    }
+
+    // MARK: 8. Step 3: subtitles (track, size, style, timing), My Box (continue watching, watched), downloads
+    //    (save, play offline, delete) and settings (subtitle language, clear history). Local test add-on only.
+
+    func test8_SubtitlesMyBoxDownloadsSettings() {
+        guard let server = TestAddonServer(), server.start() else {
+            XCTFail("local test add-on server did not start")
+            return
+        }
+        defer { server.stop() }
+        launch(language: "ar")
+        waitHome()
+
+        // Settings: subtitle language (Arabic by default) and clear history.
+        tap("home.settings")
+        wait("settings.sheet")
+        let arabic = wait("settings.subLang.0")
+        XCTAssertTrue(arabic.isSelected, "Arabic subtitles by default")
+        XCTAssertEqual(value("settings.clearHistory"), "idle")
+        shot("settings")
+        // The add-on (streams + subtitles), added by link as he does.
+        tap("settings.sources")
+        wait("sources.screen", 10)
+        let field = wait("sources.field")
+        field.tap()
+        field.typeText(server.manifestURL)
+        tap("sources.add")
+        wait("sources.row.0", 15)
+        tap("sources.back")
+        _ = gone("sources.screen")
+        tap("settings.close")
+        _ = gone("settings.sheet", 5)
+
+        // My Box and Downloads empty.
+        tap("tab.mybox")
+        wait("mybox")
+        XCTAssertFalse(el("mybox.continueRow").exists, "no continue-watching row while empty")
+        shot("mybox-empty")
+        tap("tab.downloads")
+        wait("downloads.empty")
+        tap("tab.home")
+        wait("hero.play", 20)
+
+        // The title page: شاهدته and تنزيل beside Play, same height, nothing moves.
+        server.mode = .film
+        scrollTo("card.top10.0").tap()
+        wait("details", 10)
+        XCTAssertEqual(wait("details.watched").value as? String, "none")
+        XCTAssertEqual(wait("details.download").value as? String, "none")
+        let playFrame = wait("details.play").frame
+        XCTAssertEqual(el("details.watched").frame.height, playFrame.height, accuracy: 1, "same height as Play")
+        shot("details-play-row")
+
+        // Subtitles: Arabic first, his pick shows on the film, size, style and timing answer at once.
+        tap("details.play")
+        wait("prepare.screen", 10)
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let plays = el("player.playPause").waitForExistence(timeout: 60)
+        XCTAssertTrue(plays, "the test film plays")
+        if plays {
+            pauseFilm()
+            XCTAssertEqual(el("player.playPause").label, "تشغيل", "paused")
+            tap("player.subtitles")
+            wait("player.subtitleSheet", 5)
+            let first = wait("subs.track.1")
+            XCTAssertTrue(first.label.contains("العربية"), "Arabic first: \(first.label)")
+            first.tap()
+            let line = wait("player.subtitleText", 10)
+            XCTAssertEqual(line.label, "ترجمة تجريبية", "the Arabic line shows on the film")
+            sleep(1)
+            shot("player-subtitles-list")
+            if !el("subs.size.large").isHittable { el("player.subtitleSheet").swipeUp() }
+            tap("subs.size.large")
+            XCTAssertTrue((el("player.subtitleText").value as? String ?? "").hasPrefix("large"), "size answers at once")
+            tap("subs.style.box")
+            XCTAssertTrue((el("player.subtitleText").value as? String ?? "").hasSuffix("box"), "style answers at once")
+            if !el("subs.later").isHittable { el("player.subtitleSheet").swipeUp() }
+            tap("subs.later")
+            XCTAssertEqual(value("subs.offset"), "+0.5", "later by half a second")
+            tap("subs.earlier")
+            tap("subs.earlier")
+            XCTAssertEqual(value("subs.offset"), "-0.5", "earlier by half a second")
+            shot("player-subtitle-controls")
+            tap("player.subtitlesClose")
+            XCTAssertTrue(gone("player.subtitleSheet", 5), "the list folds away")
+            sleep(1)
+            shot("player-subtitle-large-box")
+
+            // 32 s of 40 watched (the scrubber dragged to 80%): متابعة المشاهدة.
+            let bar = wait("player.scrubber")
+            bar.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.3))
+                .press(forDuration: 0.1, thenDragTo: bar.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.3)))
+            sleep(1)
+            note("scrubber", value("player.scrubber"))
+        }
+        closePlayer()
+
+        // My Box: the film in متابعة المشاهدة.
+        dismissSheet()
+        _ = gone("details")
+        tap("tab.mybox")
+        wait("mybox")
+        let card = wait("mybox.continue.0", 10)
+        note("continue-card", "\(card.label) | \((card.value as? String) ?? "")")
+        sleep(1)
+        shot("mybox-continue")
+
+        // شاهدته on the title page: it leaves متابعة المشاهدة and shows in شاهدته مؤخرًا.
+        tap("tab.home")
+        wait("hero.play", 20)
+        scrollTo("card.top10.0").tap()
+        wait("details", 10)
+        tap("details.watched")
+        XCTAssertEqual(el("details.watched").value as? String, "watched")
+        XCTAssertEqual(el("details.play").frame, playFrame, "Play did not move")
+        shot("details-watched")
+
+        // Download: the button fills a ring, then a check.
+        tap("details.download")
+        let saved = waitValue("details.download", 120) { $0 == "done" }
+        XCTAssertEqual(saved, "done", "the film is saved on the phone")
+        XCTAssertEqual(el("details.play").frame, playFrame, "Play did not move")
+        shot("details-downloaded")
+        // Tapping the check opens التنزيلات.
+        tap("details.download")
+        wait("downloads.row.0", 10)
+        XCTAssertEqual(value("downloads.row.0"), "done")
+        wait("downloads.storage")
+        sleep(1)
+        shot("downloads-list")
+
+        // Plays from the phone: the add-on stops answering, the film still plays.
+        server.mode = .hang
+        tap("downloads.row.0")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let offline = el("player.playPause").waitForExistence(timeout: 45)
+        note("try-log-offline", value("player.screen"))
+        XCTAssertTrue(offline, "the download plays from the phone")
+        if offline {
+            pauseFilm()
+            sleep(1)
+            shot("player-offline")
+        }
+        closePlayer(backTo: "downloads")
+
+        // Delete: the row goes, the empty state is back.
+        tap("downloads.action.0")
+        XCTAssertTrue(el("downloads.empty").waitForExistence(timeout: 10), "deleted")
+        shot("downloads-after-delete")
+
+        // My Box now: شاهدته مؤخرًا, no متابعة المشاهدة.
+        tap("tab.mybox")
+        wait("mybox")
+        wait("mybox.recent.0", 10)
+        XCTAssertFalse(el("mybox.continue.0").exists, "a watched title leaves متابعة المشاهدة")
+        sleep(1)
+        shot("mybox-recent")
+
+        // Clear history: one tap asks inside the row, the second clears.
+        tap("tab.home")
+        wait("home.settings", 10)
+        tap("home.settings")
+        wait("settings.sheet")
+        tap("settings.clearHistory")
+        XCTAssertEqual(waitValue("settings.clearHistory", 3) { $0 == "confirm" }, "confirm")
+        shot("settings-clear-confirm")
+        tap("settings.clearHistory")
+        XCTAssertEqual(waitValue("settings.clearHistory", 3) { $0 == "done" }, "done")
+        tap("settings.close")
+        _ = gone("settings.sheet", 5)
+        tap("tab.mybox")
+        wait("mybox")
+        XCTAssertTrue(gone("mybox.recentRow", 5), "history cleared")
+        XCTAssertFalse(el("mybox.continueRow").exists)
+        shot("mybox-after-clear")
     }
 }

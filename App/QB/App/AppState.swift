@@ -76,6 +76,9 @@ final class AppState: ObservableObject {
             UsageStore.shared.reset()
             addons.removeAll()
             PlaybackServices.resume.removeAll()
+            HistoryStore.shared.clear()
+            DownloadManager.shared.removeAll()
+            SubtitlePrefs.shared.reset()
         }
         loadGenreNamesFromCache()
     }
@@ -114,7 +117,7 @@ final class AppState: ObservableObject {
         let d: MediaDetails?
         if let c = tmdb.cachedDetails(item.kind, item.tmdbID) { d = c } else { d = try? await tmdb.details(item.kind, item.tmdbID, maxAge: Services.Age.details) }
         guard let t = d?.trailer else { return false }
-        trailer = TrailerRequest(key: t.key, title: item.title)
+        trailer = TrailerRequest(key: t.key, title: item.title, fallbacks: d?.trailerKeys ?? [])
         return true
     }
 }
@@ -130,6 +133,8 @@ struct PlaybackRequest: Identifiable {
     let episodeName: String?
     /// One link to play directly (from the website's "open in our app" button): no add-ons are asked.
     var direct: AddonStream? = nil
+    /// A subtitle file saved with a download (played from the phone).
+    var localSubtitle: AddonSubtitle? = nil
 
     var key: PlaybackKey { PlaybackKey(tmdbID: item.tmdbID, kind: item.kind, season: season, episode: episode) }
 }
@@ -138,6 +143,16 @@ struct TrailerRequest: Identifiable, Equatable {
     var id: String { key }
     let key: String
     let title: String
+    /// The title's other trailers, best first: tried in turn when YouTube refuses one.
+    var fallbacks: [String] = []
+
+    /// The keys to try, the chosen one first, each once, at most three (so a window that cannot play closes
+    /// within about 40 s at worst, usually at once when YouTube refuses).
+    var keys: [String] {
+        var out = [key]
+        for k in fallbacks where !out.contains(k) && out.count < 3 { out.append(k) }
+        return out
+    }
 }
 
 struct GalleryRequest: Identifiable {
