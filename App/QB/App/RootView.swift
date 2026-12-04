@@ -152,7 +152,9 @@ struct RootView: View {
 
 /// A soft black fade under the status bar on every tab, so scrolling content never clashes with the clock and
 /// battery. Drawn above the pages, under cards and the tab bar; it never takes touches.
-/// On Home at its top it steps aside: the hero runs to the very top of the glass with its own thin shade.
+/// On Home at its top it steps aside: the hero runs to the very top of the glass with its own thin shade. While the
+/// hero picture is still under the status bar it is only a light shade (the picture shows to the top, the clock stays
+/// readable); the solid fade comes back once the rows reach the status bar.
 /// While a card is open nothing solid is drawn above the card: the still, dimmed page shows there (no black band).
 struct StatusBarFade: View {
     var onHome = false
@@ -164,6 +166,7 @@ struct StatusBarFade: View {
             let tail: CGFloat = 12
             let h = top + tail
             let width = geo.size.width + geo.safeAreaInsets.leading + geo.safeAreaInsets.trailing
+            let light = onHome && !chrome.atTop && chrome.heroUnderBar
             ZStack(alignment: .top) {
                 // Solid black behind the clock and battery, then a short soft tail that ends just under the
                 // status bar (so page titles at the top are not dimmed).
@@ -173,10 +176,20 @@ struct StatusBarFade: View {
                                        .init(color: .black.opacity(0), location: 1)],
                                startPoint: .top, endPoint: .bottom)
                     .frame(width: width, height: h)
+                    .opacity(light ? 0 : 1)
+                // Over the hero picture: a light shade only (as dark as the hero's own top shade), fading out
+                // smoothly just under the status bar, no band.
+                LinearGradient(stops: [.init(color: .black.opacity(0.42), location: 0),
+                                       .init(color: .black.opacity(0.2), location: top * 0.75 / max(1, h + 20)),
+                                       .init(color: .black.opacity(0), location: 1)],
+                               startPoint: .top, endPoint: .bottom)
+                    .frame(width: width, height: h + 20)
+                    .opacity(light ? 1 : 0)
             }
             .offset(x: -geo.safeAreaInsets.leading, y: -top)
             .opacity(onHome && chrome.atTop ? 0 : 1)
             .animation(Motion.quickFade, value: onHome && chrome.atTop)
+            .animation(Motion.quickFade, value: light)
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)

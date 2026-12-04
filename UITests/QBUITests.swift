@@ -115,6 +115,21 @@ final class QBUITests: XCTestCase {
     }
 
     /// Value of an element, read as text.
+    /// Closes the player (shows the controls first when hidden) and goes back to the title's page in portrait.
+    private func closePlayer() {
+        if el("prepare.close").exists {
+            // Still on the preparing / failure screen (the film did not play): its X closes the player.
+            if el("player.sourcesPanel").exists, el("player.sourcesClose").exists { el("player.sourcesClose").tap(); sleep(1) }
+            el("prepare.close").tap()
+        } else {
+            if !(el("player.close").exists && el("player.close").isHittable) { app.tap() }
+            if el("player.close").waitForExistence(timeout: 5) { el("player.close").tap() }
+        }
+        XCTAssertTrue(gone("player.screen", 10), "X closes the player")
+        XCUIDevice.shared.orientation = .portrait
+        wait("details", 10)
+    }
+
     private func value(_ id: String) -> String { (el(id).value as? String) ?? "" }
 
     /// Waits until the element's value satisfies `ok`, polling (the trailer and the add button report their state).
@@ -280,8 +295,11 @@ final class QBUITests: XCTestCase {
         dismissSheet()
         _ = gone("details")
 
-        // Pills switch Home in place.
+        // Pills switch Home in place. QBB2-8: the strip starts at the right edge in Arabic.
         scrollToTop()
+        let winAr = app.windows.firstMatch.frame
+        let firstAr = wait("pill.categories").frame
+        XCTAssertTrue(firstAr.maxX <= winAr.maxX && firstAr.maxX > winAr.maxX - 40, "the strip starts at the right edge in Arabic: \(firstAr)")
         for p in ["movies", "series", "arabic", "anime", "korean", "kids"] {
             tapPill(p)
             sleep(2)
@@ -474,7 +492,33 @@ final class QBUITests: XCTestCase {
         waitHome()
         XCTAssertEqual(el("tab.home").label, "Home")
         shot("home")
-        scrollTo("card.top10.0").tap()
+
+        // QBB2-8: the pill strip starts at the leading (left) edge in English and never scrolls by itself; a tapped
+        // pill stays where it was and fully on screen.
+        let win = app.windows.firstMatch.frame
+        let first = wait("pill.categories").frame
+        XCTAssertTrue(first.minX >= win.minX && first.minX < win.minX + 40, "the strip starts at the left edge in English: \(first)")
+        for p in ["anime", "korean", "kids"] {
+            tapPill(p)
+            let before = el("pill.\(p)").frame
+            sleep(2)
+            let after = el("pill.\(p)").frame
+            XCTAssertEqual(before.minX, after.minX, accuracy: 2, "the strip does not move by itself after tapping \(p)")
+            XCTAssertTrue(after.minX >= win.minX && after.maxX <= win.maxX, "the selected pill \(p) is fully on screen: \(after)")
+            shot("pills-en-\(p)")
+        }
+        tapPill("all")
+        sleep(2)
+        // Home scrolled a little: the hero picture still shows up to the top (only a light shade under the clock).
+        app.swipeUp(velocity: .slow)
+        sleep(2)
+        shot("home-scrolled-hero-top")
+        scrollToTop()
+        sleep(1)
+        let top10 = scrollTo("card.top10.0")
+        sleep(1)
+        shot("home-top10-en")
+        top10.tap()
         wait("details", 10)
         let shareFrame = wait("details.share").frame
         let winFrame = app.windows.firstMatch.frame
@@ -715,7 +759,11 @@ final class QBUITests: XCTestCase {
         tap("details.play")
         wait("prepare.screen", 10)
         XCUIDevice.shared.orientation = .landscapeLeft
-        if wait("player.playPause", 120).exists {
+        // QBB2-8: the test film MUST play (before, this step let a film that never played pass).
+        let filmPlays = el("player.playPause").waitForExistence(timeout: 60)
+        note("try-log-film", value("player.screen"))
+        XCTAssertTrue(filmPlays, "the test film plays")
+        if filmPlays {
             sleep(2)
             if !el("player.playPause").isHittable { app.tap() }
             _ = el("player.playPause").waitForExistence(timeout: 5)
@@ -756,6 +804,65 @@ final class QBUITests: XCTestCase {
         XCTAssertTrue(gone("player.screen", 10), "X closes the player")
         XCUIDevice.shared.orientation = .portrait
         wait("details", 10)
+
+        // QBB2-8: a slow host (every answer waits 2 s before its first byte, like PixelDrain on a phone) still plays.
+        server.mode = .slow
+        tap("details.play")
+        wait("prepare.screen", 10)
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let slowPlays = el("player.playPause").waitForExistence(timeout: 60)
+        note("try-log-slow", value("player.screen"))
+        XCTAssertTrue(slowPlays, "a slow link (2 s before each answer) plays")
+        if slowPlays {
+            sleep(2)
+            if !el("player.playPause").isHittable { app.tap() }
+            shot("player-slow-playing")
+        }
+        closePlayer()
+
+        // QBB2-8: a link that answers with a web page (like HubCloud "drive"), ranked first, is skipped by the quick
+        // check and never opened by the player; the next link plays.
+        server.mode = .htmlFirst
+        let pageHits = server.htmlHits
+        tap("details.play")
+        wait("prepare.screen", 10)
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let htmlPlays = el("player.playPause").waitForExistence(timeout: 60)
+        note("try-log-html", value("player.screen"))
+        XCTAssertTrue(htmlPlays, "after the web page link, the next link plays")
+        XCTAssertLessThanOrEqual(server.htmlHits - pageHits, 1, "the web page is only checked once, never opened by the player")
+        if htmlPlays {
+            sleep(2)
+            if !el("player.playPause").isHittable { app.tap() }
+            shot("player-after-html-link")
+        }
+        closePlayer()
+
+        // QBB2-8: from the failure screen, a tap on a slow source row plays it.
+        server.mode = .manualSlow
+        server.slowBlocked = true
+        tap("details.play")
+        wait("prepare.screen", 10)
+        XCUIDevice.shared.orientation = .landscapeLeft
+        wait("prepare.otherSource", 90)
+        shot("prepare-failed-before-pick")
+        server.slowBlocked = false
+        tap("prepare.otherSource")
+        wait("player.sourcesPanel", 10)
+        wait("source.0.1", 10)
+        sleep(1)
+        shot("sources-panel-before-pick")
+        tap("source.0.1")
+        let pickPlays = el("player.playPause").waitForExistence(timeout: 45)
+        note("try-log-pick", value("player.screen"))
+        XCTAssertTrue(pickPlays, "the slow source he tapped plays")
+        XCTAssertTrue(gone("player.sourcesPanel", 10), "the list closes once his pick plays")
+        if pickPlays {
+            sleep(2)
+            if !el("player.playPause").isHittable { app.tap() }
+            shot("player-picked-slow")
+        }
+        closePlayer()
         dismissSheet()
         _ = gone("details")
 

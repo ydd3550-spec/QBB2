@@ -13,8 +13,31 @@ final class TestAddonServer {
     private(set) var port: UInt16 = 0
     /// Seconds before the stream list answers (so the "searching" state can be seen).
     var streamDelay: TimeInterval = 3
-    /// When on, the first link is the local test film; when off every link hangs.
-    var playable = false
+    /// What the stream list holds.
+    enum Mode {
+        /// Every link hangs (nothing plays).
+        case hang
+        /// The first link is the local test film; the second hangs.
+        case film
+        /// Only the test film, but every answer waits 2 s before its first byte (like PixelDrain on a phone).
+        case slow
+        /// A link that answers 200 with a web page (like HubCloud "drive"), ranked first, then the test film.
+        case htmlFirst
+        /// A dead link (404), then the slow test film, which answers 404 too while `slowBlocked` is on.
+        case manualSlow
+    }
+    var mode: Mode = .hang
+    /// Kept for the older steps: on = `.film`, off = `.hang`.
+    var playable: Bool {
+        get { mode == .film }
+        set { mode = newValue ? .film : .hang }
+    }
+    /// While on, the gated slow film answers 404 (so the automatic tries end on the failure screen).
+    var slowBlocked = true
+    /// How many requests reached the web-page link (the quick check makes one; VLC opening it would make more).
+    private(set) var htmlHits = 0
+    /// How many requests reached the slow film.
+    private(set) var slowHits = 0
     private var held: [NWConnection] = []
     private let film: Data
     private let posters: [Data]
@@ -81,6 +104,18 @@ final class TestAddonServer {
                 self.send(c, 200, Data((path.contains("ar") ? Self.arabicSRT : Self.englishSRT).utf8), type: "text/plain; charset=utf-8")
             } else if path.hasPrefix("/video/film.mkv") {
                 self.sendFilm(c, head: head)
+            } else if path.hasPrefix("/video/slow/") {
+                self.slowHits += 1
+                if path.contains("/gate/") && self.slowBlocked {
+                    self.send(c, 404, Data("{}".utf8))
+                } else {
+                    self.queue.asyncAfter(deadline: .now() + 2) { self.sendFilm(c, head: head) }
+                }
+            } else if path.hasPrefix("/video/page/") {
+                self.htmlHits += 1
+                self.send(c, 200, Data("<!doctype html><html><body>Download page</body></html>".utf8), type: "text/html; charset=UTF-8")
+            } else if path.hasPrefix("/video/gone/") {
+                self.send(c, 404, Data("{}".utf8))
             } else if path.hasPrefix("/video/") {
                 // Never answers: the player keeps checking until its own time limit.
                 self.held.append(c)
@@ -153,13 +188,37 @@ final class TestAddonServer {
 
     private var streams: String {
         let base = "http://127.0.0.1:\(port)/video"
-        if playable {
+        switch mode {
+        case .film:
             return """
             {"streams":[
               {"name":"QBB2 Test","title":"Fixture 1080p","url":"\(base)/film.mkv"},
               {"name":"QBB2 Test","title":"Fixture 720p","url":"\(base)/hang-720.mp4"}
             ]}
             """
+        case .slow:
+            return """
+            {"streams":[
+              {"name":"QBB2 Test","title":"Fixture 1080p slow","url":"\(base)/slow/film.mkv"}
+            ]}
+            """
+        case .htmlFirst:
+            // Same quality; the page link says PixelDrain so the ranking puts it first.
+            return """
+            {"streams":[
+              {"name":"QBB2 Test","title":"Fixture 1080p PixelDrain","url":"\(base)/page/movie.mkv"},
+              {"name":"QBB2 Test","title":"Fixture 1080p","url":"\(base)/film.mkv"}
+            ]}
+            """
+        case .manualSlow:
+            return """
+            {"streams":[
+              {"name":"QBB2 Test","title":"Fixture 1080p","url":"\(base)/gone/one.mkv"},
+              {"name":"QBB2 Test","title":"Fixture 720p slow","url":"\(base)/slow/gate/film.mkv"}
+            ]}
+            """
+        case .hang:
+            break
         }
         return """
         {"streams":[

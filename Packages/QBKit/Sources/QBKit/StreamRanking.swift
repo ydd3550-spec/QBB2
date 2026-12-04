@@ -211,9 +211,16 @@ public enum LinkCheck {
     /// is dead; nil (no answer in time) is unknown.
     public enum Verdict: Equatable, Sendable { case alive, dead, unknown }
 
-    public static func verdict(status: Int?) -> Verdict {
+    /// A 2xx answer that is a web page or JSON (text/html, application/json) is dead: it is not a video file
+    /// (HubCloud "drive" pages, error JSON), and VLC would only fail on it.
+    public static func verdict(status: Int?, contentType: String? = nil) -> Verdict {
         guard let status else { return .unknown }
-        if (200..<300).contains(status) || status == 416 { return .alive }
+        if (200..<300).contains(status) {
+            let t = (contentType ?? "").lowercased().trimmingCharacters(in: .whitespaces)
+            if t.hasPrefix("text/html") || t.hasPrefix("application/json") || t.hasPrefix("application/xhtml") { return .dead }
+            return .alive
+        }
+        if status == 416 { return .alive }
         if status >= 400 { return .dead }
         return .unknown
     }

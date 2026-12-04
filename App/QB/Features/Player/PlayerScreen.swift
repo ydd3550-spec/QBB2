@@ -124,6 +124,8 @@ struct PlayerScreen: View {
             if playing { scheduleHide() } else { hideTask?.cancel(); controls = true }
         }
         .screenID("player.screen")
+        // Why each link ended (for the UI tests and logs; the container itself is never read out).
+        .accessibilityValue(player.tryLog.joined(separator: " | "))
     }
 
     // MARK: leaving

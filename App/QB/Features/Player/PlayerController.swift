@@ -175,6 +175,7 @@ final class PlayerController: ObservableObject {
         candidates = []
         probes = [:]
         tried = []
+        tryLog = []
         sourceNumber = 1
         installed = false
         userTookOver = false
@@ -217,8 +218,9 @@ final class PlayerController: ObservableObject {
             tried.insert(s.url)
             sourceNumber = tried.count
             guard lock.beginSwitch(token, tried.count == 1 ? .preparing : .languageMismatch) else { break }
-            let live = probes[s.url] == .alive
-            let outcome = await open(s, at: start, paused: true, timeout: live ? 8 : 5)
+            // The first two links get 25 s each (a slow host on mobile data needs that to show its first frame,
+            // as in QB); the rest 15 s. A link the quick check found dead is never opened at all.
+            let outcome = await open(s, at: start, paused: true, timeout: tried.count <= 2 ? 25 : 15)
             lock.endSwitch(token)
             withAnimation(Motion.smoothOut(0.3)) {
                 progress = min(0.95, max(progress, 0.45 + 0.5 * Double(tried.count) / Double(max(tried.count + 1, candidates.count))))
@@ -353,15 +355,19 @@ final class PlayerController: ObservableObject {
             req.httpMethod = "GET"
             req.setValue("bytes=0-1", forHTTPHeaderField: "Range")
             var status: Int?
+            var type: String?
             do {
                 let (bytes, resp) = try await Self.probeSession.bytes(for: req)
                 status = (resp as? HTTPURLResponse)?.statusCode
+                type = (resp as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Type")
                 bytes.task.cancel()
             } catch {
                 status = nil
             }
             guard let self else { return }
-            switch LinkCheck.verdict(status: status) {
+            let verdict = LinkCheck.verdict(status: status, contentType: type)
+            if verdict == .dead { self.note(url, .deadCheck(status: status, type: type)) }
+            switch verdict {
             case .alive: self.probes[url] = .alive
             case .dead:
                 self.probes[url] = .dead
@@ -383,7 +389,7 @@ final class PlayerController: ObservableObject {
         let p = VLCMediaPlayer()
         p.drawable = view
         let media = VLCMedia(url: stream.url)
-        media.addOption(":network-caching=800")
+        media.addOption(":network-caching=1500")
         media.addOption(":http-reconnect")
         if start >= 1 { media.addOption(":start-time=\(Int(start))") }
         p.media = media
@@ -391,23 +397,20 @@ final class PlayerController: ObservableObject {
         p.play()
         let began = Date()
         let deadline = began.addingTimeInterval(timeout)
+        // Same rule as QB: "stopped" counts as a failure only after VLC was seen opening, buffering or playing
+        // (before that it is just VLC not reporting yet). No separate limit on the opening phase: the link has the
+        // whole `timeout` to show its first frame.
         var seenActive = false
-        var openingSince: Date?
+        var end: TryEnd = .timeout
         while Date() < deadline {
-            if closed || Task.isCancelled || (userTookOver && !byUser) { break }
+            if closed || Task.isCancelled || (userTookOver && !byUser) { end = .cancelled; break }
             let st = p.state
-            let elapsed = Date().timeIntervalSince(began)
-            if st == .error || st == .ended { break }
-            // VLC often reports a link that would not open (400/403/404) as stopped: that is a failure too.
-            if st == .stopped && (seenActive || elapsed > 1.5) { break }
-            if st == .opening {
-                if openingSince == nil { openingSince = Date() }
-                if let o = openingSince, Date().timeIntervalSince(o) > 4.5 { break }
-            } else {
-                openingSince = nil
-            }
-            if st == .opening || st == .buffering || st == .playing || st == .esAdded { seenActive = true }
+            if st == .error { end = .error; break }
+            if st == .ended { end = .ended; break }
+            if st == .stopped && seenActive { end = .stopped; break }
+            if st == .opening || st == .buffering || st == .playing { seenActive = true }
             if p.isPlaying && p.time.intValue > 0 {
+                note(stream.url, .played(seconds: Date().timeIntervalSince(began)))
                 if paused { p.pause() }
                 // Audio tracks: keep the original language when the file says which is which.
                 let names = p.audioTrackNames.compactMap { $0 as? String }
@@ -423,8 +426,52 @@ final class PlayerController: ObservableObject {
             }
             try? await Task.sleep(nanoseconds: 100_000_000)
         }
+        note(stream.url, .failed(end, seconds: Date().timeIntervalSince(began), last: Self.name(p.state)))
         discard(p, view)
         return nil
+    }
+
+    // MARK: why each try ended (for logs and the UI tests; never shown as words on screen)
+
+    enum TryEnd: String { case timeout, stopped, error, ended, cancelled }
+
+    enum TryNote: Equatable {
+        case deadCheck(status: Int?, type: String?)
+        case played(seconds: Double)
+        case failed(TryEnd, seconds: Double, last: String)
+
+        var text: String {
+            switch self {
+            case .deadCheck(let s, let t): return "dead-check \(s.map(String.init) ?? "-") \(t ?? "-")"
+            case .played(let sec): return String(format: "played %.1fs", sec)
+            case .failed(let e, let sec, let last): return String(format: "%@ %.1fs last=%@", e.rawValue, sec, last)
+            }
+        }
+    }
+
+    /// One line per link, in the order they ended ("<last path part>: <why>"). Read by the UI tests through the
+    /// accessibility value of the preparing screen; also written to the system log.
+    @Published private(set) var tryLog: [String] = []
+
+    private func note(_ url: URL, _ n: TryNote) {
+        let line = "\(url.lastPathComponent): \(n.text)"
+        tryLog.append(line)
+        if tryLog.count > 40 { tryLog.removeFirst(tryLog.count - 40) }
+        NSLog("[QB player] %@", line)
+    }
+
+    private static func name(_ s: VLCMediaPlayerState) -> String {
+        switch s {
+        case .opening: return "opening"
+        case .buffering: return "buffering"
+        case .playing: return "playing"
+        case .paused: return "paused"
+        case .stopped: return "stopped"
+        case .ended: return "ended"
+        case .error: return "error"
+        case .esAdded: return "esAdded"
+        @unknown default: return "other"
+        }
     }
 
     private func discard(_ p: VLCMediaPlayer, _ v: UIView) {
@@ -605,7 +652,7 @@ final class PlayerController: ObservableObject {
                 switchingURL = nil
                 return
             }
-            let o = await open(s, at: at, paused: false, timeout: 10, byUser: true)
+            let o = await open(s, at: at, paused: false, timeout: 25, byUser: true)
             lock.endSwitch(token)
             if let o, !closed {
                 Self.mute(o.player, false)
@@ -638,7 +685,7 @@ final class PlayerController: ObservableObject {
             var i = current + 1
             while i < candidates.count, !closed {
                 if probes[candidates[i].url] == .dead { i += 1; continue }
-                if let o = await open(candidates[i], at: at, paused: false, timeout: 8) {
+                if let o = await open(candidates[i], at: at, paused: false, timeout: 15) {
                     Self.mute(o.player, false)
                     if !isPlaying { o.player.pause() }
                     install(o.player, o.view, index: i)

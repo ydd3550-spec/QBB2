@@ -75,8 +75,9 @@ struct HomeView: View {
     }
 
     /// Genres live here once (التصنيفات, first), then one page per type.
+    /// The strip starts at the leading edge (right in Arabic, left in English) and only moves when he scrolls it:
+    /// a tap selects in place (the pill he tapped is already on screen), nothing scrolls by itself.
     private var pills: some View {
-        ScrollViewReader { proxy in
         ScrollView(.horizontal) {
             HStack(spacing: 8) {
                 Button {
@@ -106,30 +107,32 @@ struct HomeView: View {
                     .buttonStyle(PressStyle(haptic: false))
                     .accessibilityIdentifier("pill.\(f.rawValue)")
                     .accessibilityAddTraits(feed == f ? .isSelected : [])
-                    .id(f.rawValue)
                 }
             }
             .padding(.horizontal, Theme.pad)
         }
         .scrollIndicators(.hidden)
         .padding(.horizontal, -Theme.pad)
-        // The selected pill slides to the middle, so it is never half off the edge and its neighbours show.
-        .onChange(of: feedRaw) { _, raw in
-            withAnimation(Motion.snappy) { proxy.scrollTo(raw, anchor: .center) }
-        }
-        }
+        .screenID("home.pills")
     }
 }
 
 /// Whether Home sits at its top (hero under the status bar). The status bar shade stays out of the way then, so the
-/// hero runs to the very top of the glass; once Home scrolls, the shade comes back over the rows.
+/// hero runs to the very top of the glass. While the hero picture is still under the status bar (Home scrolled a
+/// little), only a light shade is drawn there, so the picture shows up to the top; once the rows reach the status
+/// bar, the full shade comes back over them.
 @MainActor
 final class HomeChrome: ObservableObject {
     static let shared = HomeChrome()
     @Published private(set) var atTop = true
+    @Published private(set) var heroUnderBar = true
 
     func setAtTop(_ on: Bool) {
         if atTop != on { atTop = on }
+    }
+
+    func setHeroUnderBar(_ on: Bool) {
+        if heroUnderBar != on { heroUnderBar = on }
     }
 }
 
@@ -309,6 +312,8 @@ private struct FeedPage: View {
             if top != headerVisible { headerVisible = top }
             let heroVisible = y < 260
             if heroVisible != atTop { atTop = heroVisible }
+            // The hero's picture (not yet its black fade) still fills the space under the status bar.
+            HomeChrome.shared.setHeroUnderBar(y < width * HeroCarousel.aspect - 150)
             let p = max(0, -y)
             if abs(p - pull) > 0.5 || (p == 0 && pull != 0) { pull = p }
             if p > 96, !armed, !refreshing { armed = true; Haptics.thud() }

@@ -433,6 +433,18 @@ final class StreamRankingTests: XCTestCase {
         XCTAssertEqual(LinkCheck.verdict(status: nil), .unknown)
     }
 
+    /// HubCloud "drive" links answer 200/206 with a web page: not a video, so dead before VLC ever opens them.
+    func testProbeVerdictWebPageIsDead() {
+        XCTAssertEqual(LinkCheck.verdict(status: 200, contentType: "text/html; charset=UTF-8"), .dead)
+        XCTAssertEqual(LinkCheck.verdict(status: 206, contentType: "TEXT/HTML"), .dead)
+        XCTAssertEqual(LinkCheck.verdict(status: 200, contentType: "application/json"), .dead)
+        XCTAssertEqual(LinkCheck.verdict(status: 206, contentType: "video/x-matroska"), .alive)
+        XCTAssertEqual(LinkCheck.verdict(status: 206, contentType: "application/octet-stream"), .alive)
+        XCTAssertEqual(LinkCheck.verdict(status: 200, contentType: nil), .alive)
+        XCTAssertEqual(LinkCheck.verdict(status: 404, contentType: "text/html"), .dead)
+        XCTAssertEqual(LinkCheck.verdict(status: nil, contentType: "text/html"), .unknown)
+    }
+
     func testDebouncedBufferingIgnoresFlicker() {
         var d = Debounced(onAfter: 0.7, offAfter: 0.3)
         let t0 = Date(timeIntervalSince1970: 1000)
