@@ -299,3 +299,42 @@ final class TrailerFallbackTests: XCTestCase {
         XCTAssertEqual(TMDBClient.pickTrailer(list, language: "ar")?.key, "ar")
     }
 }
+
+/// QBB2-9 bug from his phone: the ring kept turning on the play button (and over the picture) while the episode
+/// played and its time moved on. The ring now follows the film's clock only: it shows when the time has not moved
+/// for a second while he wants it playing, and goes the moment the time moves again.
+final class StallDetectorTests: XCTestCase {
+    private let t0 = Date(timeIntervalSince1970: 3_000_000)
+
+    func testPlayingWithTheClockMovingNeverShowsTheRing() {
+        var d = StallDetector()
+        for i in 0..<40 {
+            // VLC may say "buffering" all along; only the clock counts: 15:53 → 15:55 in quarter seconds.
+            XCTAssertFalse(d.feed(wantPlaying: true, time: 953 + Double(i) * 0.25, at: t0.addingTimeInterval(Double(i) * 0.25)))
+        }
+    }
+
+    func testAClockStuckForASecondShowsTheRingAndItGoesAtTheNextFrame() {
+        var d = StallDetector()
+        XCTAssertFalse(d.feed(wantPlaying: true, time: 100, at: t0))
+        XCTAssertFalse(d.feed(wantPlaying: true, time: 100, at: t0.addingTimeInterval(0.5)))
+        XCTAssertTrue(d.feed(wantPlaying: true, time: 100, at: t0.addingTimeInterval(1.1)))
+        XCTAssertFalse(d.feed(wantPlaying: true, time: 100.2, at: t0.addingTimeInterval(1.35)))
+    }
+
+    func testPausedNeverShowsTheRing() {
+        var d = StallDetector()
+        XCTAssertFalse(d.feed(wantPlaying: false, time: 50, at: t0))
+        XCTAssertFalse(d.feed(wantPlaying: false, time: 50, at: t0.addingTimeInterval(5)))
+        // Pressing play again starts a fresh second of grace.
+        XCTAssertFalse(d.feed(wantPlaying: true, time: 50, at: t0.addingTimeInterval(5.2)))
+        XCTAssertTrue(d.feed(wantPlaying: true, time: 50, at: t0.addingTimeInterval(6.3)))
+    }
+
+    func testASeekBackCountsAsTheClockMoving() {
+        var d = StallDetector()
+        _ = d.feed(wantPlaying: true, time: 300, at: t0)
+        XCTAssertFalse(d.feed(wantPlaying: true, time: 290, at: t0.addingTimeInterval(0.9)))
+        XCTAssertFalse(d.feed(wantPlaying: true, time: 290, at: t0.addingTimeInterval(1.5)))
+    }
+}

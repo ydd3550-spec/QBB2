@@ -208,3 +208,37 @@ public enum PlaybackEnd {
         return time >= duration - 3 || time >= duration * 0.97
     }
 }
+
+/// The player's loading ring follows the film's own clock, never VLC's "buffering" state (VLC keeps reporting it on
+/// network files while the picture plays fine). Stalled = he wants it playing and the time has not moved for
+/// `after` seconds; it clears at the first reading where the time moved (forward or back after a seek).
+public struct StallDetector: Sendable {
+    public private(set) var stalled = false
+    public let after: TimeInterval
+    private var lastTime: Double?
+    private var lastMove: Date?
+
+    public init(after: TimeInterval = 1.0) { self.after = after }
+
+    @discardableResult
+    public mutating func feed(wantPlaying: Bool, time: Double, at now: Date = Date()) -> Bool {
+        guard wantPlaying else {
+            reset()
+            return false
+        }
+        if let last = lastTime, abs(time - last) < 0.01, let moved = lastMove {
+            if now.timeIntervalSince(moved) >= after { stalled = true }
+        } else {
+            lastTime = time
+            lastMove = now
+            stalled = false
+        }
+        return stalled
+    }
+
+    public mutating func reset() {
+        stalled = false
+        lastTime = nil
+        lastMove = nil
+    }
+}

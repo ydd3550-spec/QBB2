@@ -809,6 +809,19 @@ final class QBUITests: XCTestCase {
         if filmPlays {
             sleep(2)
             shot("player-playing")
+            // QBB2-9 (his phone): while the film plays and its time moves, no loading ring turns, neither over the
+            // picture with the controls hidden nor in the centre button (which shows pause).
+            sleep(4)
+            shot("player-playing-controls-hidden")
+            XCTAssertFalse(el("player.bufferRing").exists, "no ring over a playing film")
+            if !(el("player.playPause").exists && el("player.playPause").isHittable) {
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.18, dy: 0.62)).tap()
+            }
+            if el("player.playPause").waitForExistence(timeout: 3) {
+                XCTAssertEqual(value("player.playPause"), "idle", "the centre shows pause while the time moves")
+                XCTAssertEqual(el("player.playPause").label, "إيقاف مؤقت", "pause, not play")
+                shot("player-playing-centre-pause")
+            }
             // QBB2-9: paused before the lists. The test film is only 40 s long: on this slow simulator it used to
             // reach its end in the middle of these steps, and the controls fade 4 s after each tap while it plays.
             pauseFilm()

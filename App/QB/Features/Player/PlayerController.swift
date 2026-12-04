@@ -117,8 +117,10 @@ final class PlayerController: ObservableObject {
     private var tried: Set<URL> = []
     /// True once a link is on screen: the order of the links is then fixed.
     private var installed = false
-    /// "Buffering" smoothed: shown after 0.7 s of steady buffering, hidden after 0.3 s of steady playing.
-    private var bufferGate = Debounced(onAfter: 0.7, offAfter: 0.3)
+    /// The loading ring follows the film's clock (QBB2-9): on after 1 s with the time standing still while he wants
+    /// it playing, off the moment the time moves. VLC's own "buffering" state is not used (it stays on while a
+    /// network file plays fine, which kept the ring turning over a playing episode).
+    private var stall = StallDetector(after: 1.0)
     private var lastToggle = Date.distantPast
     /// He picked a source himself on the preparing screen: the automatic tries stop and give way to his pick.
     private var userTookOver = false
@@ -574,7 +576,7 @@ final class PlayerController: ObservableObject {
         Self.mute(p, false)
         p.play()
         isPlaying = true
-        bufferGate.reset()
+        stall.reset()
         withAnimation(Motion.reduceMotion ? Motion.fade : Motion.smoothOut(0.5)) { phase = .playing }
         UIApplication.shared.isIdleTimerDisabled = true
         startTicker()
@@ -600,9 +602,8 @@ final class PlayerController: ObservableObject {
             if abs(t - time) >= 0.25 { time = t }
         }
         let playing = p.isPlaying
-        // He wants it playing but VLC is not (yet) showing frames: buffering, smoothed so it never flickers.
-        let raw = isPlaying && (p.state == .buffering || p.state == .opening || !playing)
-        let buf = bufferGate.feed(raw)
+        // He wants it playing and the film's clock stands still: really stalled. Moving time clears it at once.
+        let buf = stall.feed(wantPlaying: isPlaying && p.state != .ended, time: Double(p.time.intValue) / 1000)
         if buf != buffering { buffering = buf }
         if audioTracks.isEmpty || baseSubtitleIDs == nil { readTracks() }
         if playing, Date().timeIntervalSince(lastSave) >= 5 { savePosition(flush: false) }
@@ -887,7 +888,7 @@ final class PlayerController: ObservableObject {
         if isPlaying {
             isPlaying = false
             p.pause()
-            bufferGate.reset()
+            stall.reset()
             buffering = false
             savePosition(flush: true)
         } else {
@@ -902,6 +903,7 @@ final class PlayerController: ObservableObject {
         let target = max(0, duration > 0 ? min(seconds, duration - 1) : seconds)
         p.time = VLCTime(int: Int32(target * 1000))
         time = target
+        stall.reset()
         ignoreTimeUntil = Date().addingTimeInterval(1)
         savePosition(flush: false)
     }

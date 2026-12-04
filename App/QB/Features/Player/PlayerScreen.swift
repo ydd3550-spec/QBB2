@@ -47,6 +47,7 @@ struct PlayerScreen: View {
                         RingSpinner(size: 34)
                             .allowsHitTesting(false)
                             .transition(.opacity)
+                            .accessibilityIdentifier("player.bufferRing")
                     }
                     if controls {
                         controlsLayer
@@ -327,6 +328,7 @@ struct PlayerScreen: View {
                 scheduleHide()
             }
             .accessibilityIdentifier("player.playPause")
+            .accessibilityValue(player.buffering && player.isPlaying ? "busy" : "idle")
             PlayerRoundButton(icon: "goforward.10", size: 52, label: L("تقديم 10 ثواني"), bounce: fwdBounce) {
                 player.skip(10)
                 scheduleHide()
