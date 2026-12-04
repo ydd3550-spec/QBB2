@@ -128,6 +128,8 @@ struct PlaybackRequest: Identifiable {
     let episode: Int?
     /// Episode name for the badge ("م1 ح2 · Pilot").
     let episodeName: String?
+    /// One link to play directly (from the website's "open in our app" button): no add-ons are asked.
+    var direct: AddonStream? = nil
 
     var key: PlaybackKey { PlaybackKey(tmdbID: item.tmdbID, kind: item.kind, season: season, episode: episode) }
 }

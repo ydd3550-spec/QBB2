@@ -142,6 +142,10 @@ final class PlayerController: ObservableObject {
 
     private func prepare(addons: [InstalledAddon], tmdb: TMDBClient) async {
         token = lock.begin()
+        if let direct = request.direct {
+            await prepareDirect(direct)
+            return
+        }
         guard !addons.isEmpty else {
             phase = .noAddons
             return
@@ -259,6 +263,53 @@ final class PlayerController: ObservableObject {
         installed = true
         withAnimation(Motion.smoothOut(0.3)) { progress = 1 }
         guard !closed else { return }
+        reveal()
+    }
+
+    /// The website's "open in our app" link: that one stream, opened by the same rules as any other link (quick
+    /// check, then up to 25 s to show its first frame) behind the same preparing screen.
+    private func prepareDirect(_ s: AddonStream) async {
+        fetchTask?.cancel()
+        round += 1
+        collected = []
+        addonOrder = []
+        candidates = []
+        probes = [:]
+        tried = []
+        tryLog = []
+        sourceNumber = 1
+        installed = false
+        userTookOver = false
+        answeredCount = 0
+        addonsDone = true
+        phase = .checking
+        received(s.addonName, [s], done: 1, of: 1)
+        // Wait for the quick check (2.5 s at most).
+        while !Task.isCancelled, !closed, probesPending { try? await Task.sleep(nanoseconds: 80_000_000) }
+        guard !Task.isCancelled, !closed, !userTookOver else { return }
+        if probes[s.url] == .dead {
+            withAnimation(Motion.fade) { progress = 1 }
+            phase = .failed
+            return
+        }
+        tried.insert(s.url)
+        guard lock.beginSwitch(token, .preparing) else { return }
+        let start = PlaybackServices.resume.resume(key) ?? 0
+        let o = await open(s, at: start, paused: true, timeout: 25)
+        lock.endSwitch(token)
+        if closed || Task.isCancelled || userTookOver {
+            if let o { discard(o.player, o.view) }
+            return
+        }
+        guard let o else {
+            failedURLs.insert(s.url)
+            withAnimation(Motion.fade) { progress = 1 }
+            phase = .failed
+            return
+        }
+        install(o.player, o.view, index: 0)
+        installed = true
+        withAnimation(Motion.smoothOut(0.3)) { progress = 1 }
         reveal()
     }
 

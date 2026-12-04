@@ -124,6 +124,20 @@ struct RootView: View {
                 .environment(\.locale, app.language.locale)
                 .preferredColorScheme(.dark)
         }
+        // The website's "open in our app" button: qbb2://play?url=...&title=...&tmdb=...&type=movie|tv opens the
+        // player straight on that link. Anything else is ignored silently.
+        .onOpenURL { url in
+            guard let link = PlayLink.parse(url) else { return }
+            let item = MediaItem(tmdbID: link.tmdbID, kind: link.kind, title: link.title)
+            let stream = AddonStream(url: link.stream, name: "", title: link.title, addonID: "qbb2.web", addonName: "QBB2")
+            let request = PlaybackRequest(item: item, details: nil, season: nil, episode: nil, episodeName: nil, direct: stream)
+            if app.playback != nil {
+                app.playback = nil
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { app.playback = request }
+            } else {
+                app.playback = request
+            }
+        }
         .fullScreenCover(item: $app.playback) { r in
             PlayerScreen(request: r)
                 .environmentObject(app)

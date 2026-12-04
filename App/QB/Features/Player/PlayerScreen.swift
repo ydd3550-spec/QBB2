@@ -102,7 +102,7 @@ struct PlayerScreen: View {
         .statusBarHidden(true)
         .persistentSystemOverlays(.hidden)
         .onAppear {
-            if !app.addons.enabled.isEmpty { Orientation.set(.landscape) }
+            if !app.addons.enabled.isEmpty || request.direct != nil { Orientation.set(.landscape) }
             player.start(addons: app.addons.enabled, tmdb: app.tmdb)
         }
         .onDisappear {
