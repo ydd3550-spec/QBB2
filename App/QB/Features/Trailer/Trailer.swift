@@ -50,7 +50,7 @@ final class TrailerEngine: ObservableObject {
     /// One line for UI tests: what the trailer is doing ("showing t=4.2 q=hd1080").
     var status: String {
         let t = String(format: "%.1f", time)
-        return "\(phase) t=\(t) q=\(quality.isEmpty ? "-" : quality)" + (errorCode.map { " e=\($0)" } ?? "")
+        return "\(phase) t=\(t) q=\(quality.isEmpty ? "-" : quality)" + (errorCode.map { " e=\($0)" } ?? "") + (ready ? " r=1" : "")
     }
 
     func start() {

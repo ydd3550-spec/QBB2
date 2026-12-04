@@ -103,7 +103,7 @@ struct SettingsView: View {
                 row(icon: "captions.bubble", title: L("الترجمة")) {
                     Segmented(options: Self.subtitleLanguages, title: { Self.languageTitle($0) }, selection: subtitleLanguage,
                               idPrefix: "settings.subLang")
-                        .frame(width: 216)
+                        .frame(width: 200)
                 }
                 Rectangle().fill(Theme.hairline).frame(height: 0.5).padding(.horizontal, 14)
                 Button { app.showSources = true } label: {
@@ -218,6 +218,8 @@ struct SettingsView: View {
                 .frame(width: 36, height: 36)
                 .background(Color.white.opacity(0.12), in: Circle())
             Text(title).font(Typo.rowTitle()).foregroundStyle(Theme.text)
+                .lineLimit(1)
+                .fixedSize()
             Spacer(minLength: 8)
             trailing()
         }

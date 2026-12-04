@@ -4,7 +4,7 @@ import QBKit
 
 /// Full-bleed hero: textless poster art (or the backdrop), the title logo revealed per slide, one dash per slide,
 /// and the trailer playing muted after the art has shown for 1.5 s. The slide never changes by itself: only a swipe,
-/// a tap on a dash, or a new pick after pull to refresh changes it. Tapping the picture opens the title.
+/// a tap on a dash changes it. Tapping the picture opens the title.
 struct HeroCarousel: View {
     @ObservedObject var model: HomeModel
     let active: Bool
@@ -48,8 +48,8 @@ struct HeroCarousel: View {
                     }
                 } else {
                     let item = model.hero[index]
-                    // The picture and its shading are one layer: on pull to refresh the whole layer stretches up
-                    // from its bottom edge, so the pulled area is filled by the same picture with no band or seam.
+                    // The picture and its shading are one layer (Home no longer bounces or pulls to refresh, so it
+                    // never stretches; the stretch below only guards a page that is pulled past its top).
                     // Scrolling up moves it with the page (no parallax: a picture sliding out under its own shading
                     // left a hard-edged dim copy below the hero).
                     ZStack {

@@ -4,7 +4,7 @@ import Network
 /// A tiny local add-on served from inside the UI test runner (loopback only). No real source is ever contacted.
 /// - /manifest.json: a stream + subtitles add-on. Its links point back here: with `playable` off they never answer
 ///   (the app tries each one quietly, then shows its failure screen); with `playable` on one of them is a short local
-///   test film (fixture.mkv: three audio tracks named like real releases, "Hindi BMS AAC 2.0 256kbps ~ site.com").
+///   test film (fixture.mkv, 10 minutes since QBB2-9 so it never ends in the middle of a step: three audio tracks named like real releases, "Hindi BMS AAC 2.0 256kbps ~ site.com").
 ///   Its subtitles are two small local files (Arabic, English).
 /// - /cat/manifest.json: a catalog-only add-on (like Cinemeta): one list of three real IMDb titles with local posters.
 final class TestAddonServer {
@@ -236,6 +236,6 @@ final class TestAddonServer {
         """
     }
 
-    static let arabicSRT = "1\n00:00:00,500 --> 00:00:30,000\nترجمة تجريبية\n"
-    static let englishSRT = "1\n00:00:00,500 --> 00:00:30,000\nTest subtitle\n"
+    static let arabicSRT = "1\n00:00:00,500 --> 00:10:00,000\nترجمة تجريبية\n"
+    static let englishSRT = "1\n00:00:00,500 --> 00:10:00,000\nTest subtitle\n"
 }

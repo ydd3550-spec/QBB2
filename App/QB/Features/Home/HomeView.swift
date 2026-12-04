@@ -2,16 +2,13 @@ import SwiftUI
 import QBKit
 
 /// Home: header with pills, full-bleed hero, اقتراحات لك (Picks for you) + moods, then rows in his order.
-/// The header hides while scrolling down and returns at the top. Pull down to refresh: the Q draws itself.
+/// The header hides while scrolling down and returns at the top. No pull to refresh and no bounce (his rule since
+/// QBB2-9: pages stay still at their edges; Home refreshes quietly on its own).
 struct HomeView: View {
     @EnvironmentObject private var app: AppState
     @EnvironmentObject private var library: LibraryStore
     @AppStorage("homeFeed") private var feedRaw = HomeFeed.all.rawValue
     @State private var headerVisible = true
-    @State private var pull: CGFloat = 0
-    @State private var refreshing = false
-    /// Finished pull-to-refresh rounds (read by UI tests as the Home value; nothing on screen).
-    @State private var refreshCount = 0
     @Namespace private var pillNS
 
     private var feed: HomeFeed { HomeFeed(rawValue: feedRaw) ?? .all }
@@ -19,27 +16,17 @@ struct HomeView: View {
     var body: some View {
         ZStack(alignment: .top) {
             Theme.bg.ignoresSafeArea()
-            FeedPages(selected: feed, tmdb: app.tmdb, saved: library.items, headerVisible: $headerVisible,
-                      pull: $pull, refreshing: $refreshing)
+            FeedPages(selected: feed, tmdb: app.tmdb, saved: library.items, headerVisible: $headerVisible)
             header
-                .opacity(headerVisible && pull < 8 && !refreshing ? 1 : 0)
+                .opacity(headerVisible ? 1 : 0)
                 .offset(y: headerVisible ? 0 : -24)
-                .allowsHitTesting(headerVisible && pull < 8)
+                .allowsHitTesting(headerVisible)
                 .animation(Motion.fade, value: headerVisible)
-                .animation(Motion.fade, value: pull < 8)
-            if pull > 4 || refreshing {
-                QRefreshIndicator(pull: min(1, pull / 96), refreshing: refreshing)
-                    .padding(.top, 8)
-                    .transition(.opacity)
-            }
         }
-        .animation(Motion.fade, value: refreshing)
         .toolbar(.hidden, for: .navigationBar)
-        .onChange(of: refreshing) { was, now in if was && !now { refreshCount += 1 } }
         .onAppear { HomeChrome.shared.setAtTop(headerVisible) }
         .onChange(of: headerVisible) { _, top in HomeChrome.shared.setAtTop(top) }
         .screenID("home")
-        .accessibilityValue(refreshCount == 0 ? "" : "refreshed \(refreshCount)")
     }
 
     private var header: some View {
@@ -109,6 +96,7 @@ struct HomeView: View {
                     .accessibilityAddTraits(feed == f ? .isSelected : [])
                 }
             }
+            .noBounce()
             .padding(.horizontal, Theme.pad)
         }
         .scrollIndicators(.hidden)
@@ -182,6 +170,7 @@ struct GenrePanel: View {
                             }
                         }
                     }
+                    .noBounce()
                     .padding(.horizontal, Theme.pad)
                     .padding(.top, 12)
                     TabBarSpacer()
@@ -218,8 +207,6 @@ private struct FeedPages: View {
     let tmdb: TMDBClient
     let saved: [MediaItem]
     @Binding var headerVisible: Bool
-    @Binding var pull: CGFloat
-    @Binding var refreshing: Bool
     /// Feeds kept alive, oldest first.
     @State private var alive: [HomeFeed] = []
 
@@ -227,8 +214,7 @@ private struct FeedPages: View {
         ZStack {
             ForEach(HomeFeed.allCases) { f in
                 if alive.contains(f) || f == selected {
-                    FeedPage(feed: f, tmdb: tmdb, saved: saved, active: f == selected, headerVisible: $headerVisible,
-                             pull: $pull, refreshing: $refreshing)
+                    FeedPage(feed: f, tmdb: tmdb, saved: saved, active: f == selected, headerVisible: $headerVisible)
                         .opacity(f == selected ? 1 : 0)
                         .allowsHitTesting(f == selected)
                         .accessibilityHidden(f != selected)
@@ -255,24 +241,18 @@ private struct FeedPage: View {
     let feed: HomeFeed
     let active: Bool
     @Binding var headerVisible: Bool
-    @Binding var pull: CGFloat
-    @Binding var refreshing: Bool
     @StateObject private var model: HomeModel
     @EnvironmentObject private var memory: SearchMemory
     @EnvironmentObject private var app: AppState
     @State private var mood: Mood?
     @State private var atTop = true
     @State private var width: CGFloat = 393
-    @State private var armed = false
     @State private var scrolling = false
 
-    init(feed: HomeFeed, tmdb: TMDBClient, saved: [MediaItem], active: Bool, headerVisible: Binding<Bool>,
-         pull: Binding<CGFloat>, refreshing: Binding<Bool>) {
+    init(feed: HomeFeed, tmdb: TMDBClient, saved: [MediaItem], active: Bool, headerVisible: Binding<Bool>) {
         self.feed = feed
         self.active = active
         _headerVisible = headerVisible
-        _pull = pull
-        _refreshing = refreshing
         _model = StateObject(wrappedValue: HomeModel(feed: feed, tmdb: tmdb, saved: saved))
     }
 
@@ -297,6 +277,7 @@ private struct FeedPage: View {
                 TabBarSpacer()
             }
             .animation(Motion.snappy, value: mood)
+            .noBounce()
         }
         .onChange(of: mood) { _, m in
             model.moodSpec = m.map { HomeFeed.moodRow($0, kind: feed.moodKind) }
@@ -314,34 +295,16 @@ private struct FeedPage: View {
             if heroVisible != atTop { atTop = heroVisible }
             // The hero's picture (not yet its black fade) still fills the space under the status bar.
             HomeChrome.shared.setHeroUnderBar(y < width * HeroCarousel.aspect - 150)
-            let p = max(0, -y)
-            if abs(p - pull) > 0.5 || (p == 0 && pull != 0) { pull = p }
-            if p > 96, !armed, !refreshing { armed = true; Haptics.thud() }
-            if p < 96, armed, p < 40 { armed = false }
         }
-        .onScrollPhaseChange { old, new in
+        .onScrollPhaseChange { _, new in
             guard active else { return }
             let moving = new != .idle
             if moving != scrolling { scrolling = moving }
-            if old == .interacting, new != .interacting, armed, !refreshing {
-                armed = false
-                Task { await runRefresh() }
-            }
         }
         .task {
             model.attach(memory)
             await model.loadHero()
         }
-    }
-
-    private func runRefresh() async {
-        refreshing = true
-        let start = Date()
-        await model.refresh()
-        let spent = Date().timeIntervalSince(start)
-        if spent < 0.8 { try? await Task.sleep(nanoseconds: UInt64((0.8 - spent) * 1_000_000_000)) }
-        Haptics.confirm()
-        refreshing = false
     }
 
     // MARK: اقتراحات لك + moods (no greeting: one row under the hero)
@@ -360,6 +323,7 @@ private struct FeedPage: View {
                             }
                         }
                     }
+                    .noBounce()
                     .padding(.horizontal, Theme.pad)
                 }
                 .scrollIndicators(.hidden)

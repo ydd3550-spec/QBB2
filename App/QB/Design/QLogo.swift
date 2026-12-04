@@ -129,19 +129,3 @@ struct LaunchOverlay: View {
         }
     }
 }
-
-// MARK: - Pull to refresh: the website's spinner, its spokes appearing as you pull, turning while refreshing
-
-struct QRefreshIndicator: View {
-    /// 0...1 while pulling.
-    let pull: CGFloat
-    let refreshing: Bool
-
-    var body: some View {
-        SiteSpinner(size: .lg, drawn: refreshing ? nil : pull)
-            .shadow(color: .black.opacity(0.35), radius: 3, x: 0, y: 1)
-            .opacity(refreshing ? 1 : Double(min(1, pull * 1.4)))
-            .frame(width: 44, height: 44)
-            .accessibilityIdentifier("refresh.indicator")
-    }
-}

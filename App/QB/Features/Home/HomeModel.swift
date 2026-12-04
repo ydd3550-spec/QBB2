@@ -275,7 +275,7 @@ final class HomeModel: ObservableObject {
         return picked.count >= 6 ? picked : all
     }
 
-    /// Full refresh (pull to refresh). The hero shows a new pick: the next slide (it never moves on by itself).
+    /// Full refresh (no longer wired to a gesture: pull to refresh was removed in QBB2-9). The hero shows a new pick: the next slide (it never moves on by itself).
     func refresh() async {
         started.removeAll()
         await loadHero(force: true)

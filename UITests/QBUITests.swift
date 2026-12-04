@@ -136,17 +136,17 @@ final class QBUITests: XCTestCase {
     /// pause button then keeps them up). Tried a few times: on the CI simulator one tap can take 2 s to land.
     private func pauseFilm() {
         let pp = el("player.playPause")
+        func paused() -> Bool { pp.exists && (pp.label == "تشغيل" || pp.label == "Play") }
         for _ in 0..<4 {
-            if !(pp.exists && pp.isHittable) {
+            if !pp.exists {
                 app.coordinate(withNormalizedOffset: CGVector(dx: 0.18, dy: 0.62)).tap()
                 _ = pp.waitForExistence(timeout: 3)
             }
-            guard pp.exists, pp.isHittable else { continue }
-            let label = pp.label
-            if label == "تشغيل" || label == "Play" { return }
+            guard pp.exists else { continue }
+            if paused() { return }
             pp.tap()
             usleep(600_000)
-            if pp.exists, pp.label == "تشغيل" || pp.label == "Play" { return }
+            if paused() { return }
         }
     }
 
@@ -421,21 +421,16 @@ final class QBUITests: XCTestCase {
         sleep(1)
         shot("home-end")
 
-        // Pull to refresh: the Q draws, Home reloads. The indicator is up for about a second, often less than one
-        // slow accessibility snapshot here, so a finished refresh round (Home's value) also counts as proof.
+        // QBB2-9: no pull to refresh and no bounce. Pulling down at the top does nothing: the page stays still,
+        // no refresh spinner, the hero keeps its place at the very top.
         scrollToTop()
-        let before = (el("home").value as? String) ?? ""
+        let heroTop = el("hero.art").frame.minY
         let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
         let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9))
         from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.3)
-        shot("pull-to-refresh")
-        var refreshed = el("refresh.indicator").exists
-        let until = Date().addingTimeInterval(10)
-        while !refreshed && Date() < until {
-            refreshed = ((el("home").value as? String) ?? "") != before || el("refresh.indicator").exists
-            if !refreshed { usleep(300_000) }
-        }
-        XCTAssertTrue(refreshed, "pull to refresh ran (indicator shown or Home reloaded)")
+        shot("home-pull-does-nothing")
+        XCTAssertFalse(el("refresh.indicator").exists, "no pull to refresh on Home")
+        XCTAssertEqual(el("hero.art").frame.minY, heroTop, accuracy: 2, "Home does not bounce down when pulled")
         sleep(1)
 
         // Settings sheet.
@@ -561,6 +556,9 @@ final class QBUITests: XCTestCase {
         f.typeText("dune")
         wait("search.result.0", 15)
         shot("search")
+        // Search pressed: the keyboard goes down and the tab bar comes back (it steps aside for the keyboard).
+        f.typeText("\n")
+        _ = el("tab.mybox").waitForExistence(timeout: 5)
 
         // QBB2-9: the new settings rows, My Box and Downloads in English.
         tap("tab.mybox")
@@ -977,11 +975,18 @@ final class QBUITests: XCTestCase {
         // the window closes by itself (QBB2-9). Either way it never stays stuck over the page.
         var last = value("trailer.modal")
         var closedByItself = false
+        var tappedCover = false
         let until = Date().addingTimeInterval(75)
         while Date() < until {
             guard el("trailer.modal").exists else { closedByItself = true; break }
             let v = value("trailer.modal")
             if !v.isEmpty { last = v }
+            // YouTube's player is in the page but waits on its cover (its red play button): tapped once, as he would.
+            if !tappedCover, v.hasPrefix("loading"), v.contains("r=1"), Date() > until.addingTimeInterval(-60) {
+                tappedCover = true
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).withOffset(CGVector(dx: 0, dy: 24)).tap()
+                note("trailer-cover", "tapped YouTube's play button on the cover: \(v)")
+            }
             if v.hasPrefix("showing") || v.hasPrefix("paused") {
                 let t = Double(v.components(separatedBy: "t=").last?.components(separatedBy: " ").first ?? "") ?? 0
                 if t >= 3 { break }

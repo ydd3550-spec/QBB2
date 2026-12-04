@@ -76,6 +76,7 @@ struct HomeRow: View {
                 }
                 .scrollTargetLayout()
                 .padding(.horizontal, Theme.pad)
+                .noBounce()
             }
             .scrollIndicators(.hidden)
             .scrollTargetBehavior(.viewAligned)
@@ -116,6 +117,7 @@ struct HomeRow: View {
                 }
                 .scrollTargetLayout()
                 .padding(.horizontal, Theme.pad)
+                .noBounce()
             }
             .scrollIndicators(.hidden)
             .scrollTargetBehavior(.viewAligned)
@@ -221,6 +223,7 @@ struct HomeRow: View {
                     }
                 }
             }
+            .noBounce()
             .padding(.horizontal, Theme.pad)
         }
         .scrollIndicators(.hidden)
@@ -247,6 +250,7 @@ struct HomeRow: View {
                     }
                 }
             }
+            .noBounce()
             .padding(.horizontal, Theme.pad)
         }
         .scrollIndicators(.hidden)
