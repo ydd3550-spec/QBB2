@@ -30,9 +30,13 @@ final class TrailerEngine: ObservableObject {
     enum Phase: Equatable { case idle, loading, showing, paused, ended, failed }
 
     @Published private(set) var phase: Phase = .idle
-    @Published private(set) var time: Double = 0
-    @Published private(set) var duration: Double = 0
-    @Published private(set) var quality = ""
+    // QBB2-13: time, duration and quality are not @Published. They change 4 times a second while a trailer plays,
+    // and publishing them redrew the whole Home hero for nothing (no Home view reads them). The trailer window
+    // (`interactive`) still shows them in its accessibility value (`status`, read by the UI tests), so there a change
+    // is still announced; no view reads `duration`.
+    private(set) var time: Double = 0 { willSet { if interactive, newValue != time { objectWillChange.send() } } }
+    private(set) var duration: Double = 0
+    private(set) var quality = "" { willSet { if interactive, newValue != quality { objectWillChange.send() } } }
     /// YouTube's error code when it refused the video (shown to UI tests only).
     @Published private(set) var errorCode: Int?
     @Published var muted = true { didSet { if oldValue != muted { js(muted ? "player.mute()" : "player.unMute()") } } }
