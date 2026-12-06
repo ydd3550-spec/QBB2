@@ -2,8 +2,9 @@ import SwiftUI
 import QBKit
 
 /// التنزيلات: films and episodes saved on the phone (newest first). A saved one plays with one tap, offline. Each
-/// row has one round button on its end that never moves: delete when saved, stop while saving, start again when
-/// it was cut off. A thin bar shows how much of the phone the downloads take.
+/// row has one round button on its end that never moves: delete when saved, pause while saving, continue when
+/// paused, try again (from the same point) when it stopped after its automatic tries. A thin bar shows how much
+/// of the phone the downloads take.
 struct DownloadsView: View {
     @EnvironmentObject private var app: AppState
     @ObservedObject private var downloads = DownloadManager.shared
@@ -113,16 +114,20 @@ struct DownloadRow: View {
         return record.item.year ?? ""
     }
 
+    /// "540 MB / 1.2 GB · 45%" while it downloads; the bytes alone when the host does not say the size.
     private var status: String {
+        let pct = Int((record.fraction * 100).rounded(.down))
+        let got = record.total > 0 ? ByteSize.text(record.written) + " / " + ByteSize.text(record.total) + " · \(pct)%" : nil
         switch record.state {
         case .done: return ByteSize.text(record.written)
         case .finding: return L("جارٍ التجهيز...")
         case .downloading:
-            let pct = Int((record.fraction * 100).rounded())
-            return record.total > 0 ? "\(pct)% · " + ByteSize.text(record.total) : L("جارٍ التنزيل...")
-        case .stopped: return L("متوقف")
+            if let got { return got }
+            return record.written > 0 ? ByteSize.text(record.written) : L("جارٍ التنزيل...")
+        case .stopped:
+            // Cut off and tried again by itself without luck: the round button tries again from the same point.
+            return L("متوقف") + (record.total > 0 ? " · \(pct)%" : "")
         case .paused:
-            let pct = Int((record.fraction * 100).rounded())
             return L("موقوف مؤقتًا") + (record.total > 0 ? " · \(pct)%" : "")
         }
     }
@@ -131,7 +136,8 @@ struct DownloadRow: View {
         switch record.state {
         case .done: return L("حذف")
         case .finding, .downloading: return L("إيقاف مؤقت")
-        case .stopped, .paused: return L("متابعة التنزيل")
+        case .paused: return L("متابعة التنزيل")
+        case .stopped: return L("إعادة المحاولة")
         }
     }
 
@@ -170,7 +176,7 @@ struct DownloadRow: View {
                             }
                         }
                         .frame(height: 3)
-                        .opacity(record.state == .downloading || record.state == .paused ? 1 : 0)
+                        .opacity(record.state == .downloading || record.state == .paused || (record.state == .stopped && record.written > 0) ? 1 : 0)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
