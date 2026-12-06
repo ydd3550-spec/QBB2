@@ -6,7 +6,6 @@ import QBKit
 /// QBB2-9: pages stay still at their edges; Home refreshes quietly on its own).
 struct HomeView: View {
     @EnvironmentObject private var app: AppState
-    @EnvironmentObject private var library: LibraryStore
     @AppStorage("homeFeed") private var feedRaw = HomeFeed.all.rawValue
     @State private var headerVisible = true
     @Namespace private var pillNS
@@ -16,7 +15,9 @@ struct HomeView: View {
     var body: some View {
         ZStack(alignment: .top) {
             Theme.bg.ignoresSafeArea()
-            FeedPages(selected: feed, tmdb: app.tmdb, saved: library.items, headerVisible: $headerVisible)
+            // QBB2-14: My Box is read here, not watched: each feed uses it once, when its page is first built (a
+            // My Box tap used to redraw all of Home for nothing). A page built later still gets the list of that time.
+            FeedPages(selected: feed, tmdb: app.tmdb, saved: app.library.items, headerVisible: $headerVisible)
             header
                 .opacity(headerVisible ? 1 : 0)
                 .offset(y: headerVisible ? 0 : -24)
