@@ -398,8 +398,7 @@ struct FeaturedCard: View {
     }
 }
 
-/// Genre: a rounded card with its own backdrop (grey, colour while pressed), evened out with one dark layer so
-/// every tile has the same brightness, and a bold title.
+/// Genre: a rounded card with its own backdrop in full color, a dark fade at the bottom only, and a bold white title.
 struct GenreTile: View {
     let name: String
     let index: Int
@@ -418,11 +417,14 @@ struct GenreTile: View {
                     .frame(width: width, height: height)
                     .transition(.opacity)
             }
-            Color.black.opacity(0.38)
-            LinearGradient(colors: [.black.opacity(0), .black.opacity(0.7)], startPoint: .center, endPoint: .bottom)
+            // Only the bottom is darkened, as much as the white title needs; the picture keeps its own colors.
+            LinearGradient(stops: [.init(color: .black.opacity(0), location: 0.3),
+                                   .init(color: .black.opacity(0.72), location: 1)],
+                           startPoint: .top, endPoint: .bottom)
             Text(name)
                 .font(.system(size: 18, weight: .heavy))
                 .foregroundStyle(.white)
+                .shadow(color: .black.opacity(0.5), radius: 3, y: 1)
                 .lineLimit(2)
                 .minimumScaleFactor(0.8)
                 .padding(12)
