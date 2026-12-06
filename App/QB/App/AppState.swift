@@ -47,6 +47,8 @@ final class AppState: ObservableObject {
     @Published var showSettings = false
     /// The sources page (his add-ons), full screen.
     @Published var showSources = false
+    /// The outside players list (item 38).
+    @Published var showPlayers = false
     /// The player (preparing screen first), full screen.
     @Published var playback: PlaybackRequest?
     /// The surprise slot machine over everything.

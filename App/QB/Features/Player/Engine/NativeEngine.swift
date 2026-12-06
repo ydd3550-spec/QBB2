@@ -1,0 +1,296 @@
+import AVFoundation
+import UIKit
+import QBKit
+
+/// A view whose layer is the AVPlayer picture.
+final class PlayerLayerView: UIView {
+    override class var layerClass: AnyClass { AVPlayerLayer.self }
+    var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .black
+        isUserInteractionEnabled = false
+        autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        playerLayer.videoGravity = .resizeAspect
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+}
+
+/// Apple's own player for MP4 / MOV and HLS links (hardware, smooth, exact loaded time, quality cap for the data
+/// saver). Old QB opened these natively first too ("smoothest"); a link it cannot play goes to VLC.
+@MainActor
+final class NativeEngine: NSObject, PlayerEngine {
+    let name = "AVPlayer"
+    private let layerView = PlayerLayerView()
+    var view: UIView { layerView }
+    private let player = AVPlayer()
+    private var item: AVPlayerItem?
+    private var timeObserver: Any?
+    private var observations: [NSKeyValueObservation] = []
+    private var notes: [NSObjectProtocol] = []
+    private var ticker: Timer?
+    var onChange: (() -> Void)?
+
+    private(set) var state: EngineState = .idle {
+        didSet { if state != oldValue { onChange?() } }
+    }
+    private(set) var time: Double = 0
+    private(set) var duration: Double?
+    private(set) var audioTracks: [EngineTrack] = []
+    private(set) var currentAudio: Int32 = -1
+    private(set) var embeddedSubtitles: [EngineTrack] = []
+    private(set) var currentEmbeddedSubtitle: Int32 = -1
+    private(set) var videoHeight: Int?
+    private(set) var loadedAhead: Double?
+
+    private var url: URL?
+    private var headers: [String: String] = [:]
+    private var maxHeight: Int?
+    private var started = false
+    private var shut = false
+    private var wantsPlay = true
+    private var hasPlayed = false
+    private var seekHold = SeekHold()
+    private var loadStarted = Date()
+    private static var uptime: TimeInterval { ProcessInfo.processInfo.systemUptime }
+
+    func load(url: URL, headers: [String: String], start: Double, muted: Bool, maxHeight: Int?) {
+        guard !started else { return }
+        started = true
+        self.url = url
+        self.headers = headers
+        self.maxHeight = maxHeight
+        player.isMuted = muted
+        layerView.playerLayer.player = player
+        AudioSession.shared.activate()
+        open(start: start)
+        startTicker()
+    }
+
+    private func open(start: Double) {
+        guard let url else { return }
+        clearItem()
+        var options: [String: Any] = [:]
+        if !headers.isEmpty { options["AVURLAssetHTTPHeaderFieldsKey"] = headers }
+        let asset = AVURLAsset(url: url, options: options)
+        let item = AVPlayerItem(asset: asset)
+        // Read well ahead (item 28): up to 5 minutes, less on the saver / Low Data Mode.
+        item.preferredForwardBufferDuration = ReadAhead.seconds(profile: PlaybackPrefs.shared.data, lowData: NetPath.shared.lowData)
+        if let h = maxHeight { item.preferredMaximumResolution = CGSize(width: Double(h) * 16 / 9, height: Double(h)) }
+        self.item = item
+        player.replaceCurrentItem(with: item)
+        player.automaticallyWaitsToMinimizeStalling = true
+        state = .loading
+        hasPlayed = false
+        loadStarted = Date()
+        if start > 1 {
+            seekHold.begin(start, now: Self.uptime)
+            time = start
+            item.seek(to: CMTime(seconds: start, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: CMTime(seconds: 0.5, preferredTimescale: 600)) { _ in }
+        }
+        observations.append(item.observe(\.status, options: [.new]) { [weak self] it, _ in
+            let failed = it.status == .failed
+            let reason = it.error?.localizedDescription ?? "failed"
+            Task { @MainActor in if failed { self?.state = .failed(reason) } }
+        })
+        notes.append(NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.state = .ended }
+        })
+        notes.append(NotificationCenter.default.addObserver(forName: .AVPlayerItemFailedToPlayToEndTime, object: item, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.state = .failed("stopped") }
+        })
+        if wantsPlay { player.play() }
+    }
+
+    private func clearItem() {
+        observations.forEach { $0.invalidate() }
+        observations = []
+        notes.forEach { NotificationCenter.default.removeObserver($0) }
+        notes = []
+        player.replaceCurrentItem(with: nil)
+        item = nil
+    }
+
+    private func startTicker() {
+        ticker?.invalidate()
+        let t = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.poll() }
+        }
+        RunLoop.main.add(t, forMode: .common)
+        ticker = t
+    }
+
+    private func poll() {
+        guard started, !shut, let item, !state.isFailed, state != .ended else { return }
+        let t = player.currentTime().seconds
+        if t.isFinite { time = seekHold.resolve(reported: t, now: Self.uptime) }
+        if !hasPlayed, t.isFinite, player.timeControlStatus == .playing, layerView.playerLayer.isReadyForDisplay {
+            hasPlayed = true
+            readTracks()
+        }
+        let d = item.duration.seconds
+        if d.isFinite, d > 0 { duration = d }
+        if let r = item.loadedTimeRanges.map({ $0.timeRangeValue }).first(where: { $0.containsTime(player.currentTime()) }) {
+            loadedAhead = max(0, r.end.seconds - t)
+        }
+        let size = item.presentationSize
+        if size.height > 0 { videoHeight = Int(size.height) }
+        switch player.timeControlStatus {
+        case .playing: state = hasPlayed ? .playing : .loading
+        case .paused: if hasPlayed { state = .paused }
+        case .waitingToPlayAtSpecifiedRate: if !hasPlayed { state = .loading }
+        @unknown default: break
+        }
+        // Nothing at all in 25 s: the link does not answer (same limit as VLC).
+        if !hasPlayed, wantsPlay, Date().timeIntervalSince(loadStarted) > 25 { state = .failed("timeout") }
+    }
+
+    var displayTime: Double { time }
+
+    var hasPicture: Bool { hasPlayed && layerView.playerLayer.isReadyForDisplay }
+
+    var readBytes: Int64? {
+        guard let events = item?.accessLog()?.events, !events.isEmpty else { return nil }
+        return events.reduce(Int64(0)) { $0 + max(0, $1.numberOfBytesTransferred) }
+    }
+
+    private func readTracks() {
+        guard let item else { return }
+        Task { @MainActor [weak self] in
+            guard let asset = item.asset as AVAsset? else { return }
+            let audio = try? await asset.loadMediaSelectionGroup(for: .audible)
+            let legible = try? await asset.loadMediaSelectionGroup(for: .legible)
+            guard let self else { return }
+            self.audioGroup = audio
+            self.legibleGroup = legible
+            self.audioTracks = (audio?.options ?? []).enumerated().map { EngineTrack(id: Int32($0.offset), name: Self.label($0.element)) }
+            self.embeddedSubtitles = (legible?.options ?? []).enumerated()
+                .filter { !$0.element.hasMediaCharacteristic(.containsOnlyForcedSubtitles) }
+                .map { EngineTrack(id: Int32($0.offset), name: Self.label($0.element)) }
+            if let audio, let sel = item.currentMediaSelection.selectedMediaOption(in: audio), let i = audio.options.firstIndex(of: sel) {
+                self.currentAudio = Int32(i)
+            }
+            self.onChange?()
+        }
+    }
+
+    private var audioGroup: AVMediaSelectionGroup?
+    private var legibleGroup: AVMediaSelectionGroup?
+
+    private static func label(_ o: AVMediaSelectionOption) -> String {
+        var s = o.displayName
+        if let tag = o.extendedLanguageTag ?? o.locale?.identifier, !s.contains(tag) { s += " [\(tag)]" }
+        return s
+    }
+
+    func play() {
+        guard started, !shut else { return }
+        wantsPlay = true
+        AudioSession.shared.activate()
+        player.play()
+    }
+
+    func pause() {
+        guard started, !shut else { return }
+        wantsPlay = false
+        player.pause()
+        if hasPlayed { state = .paused }
+    }
+
+    func seek(to seconds: Double) {
+        guard started, !shut else { return }
+        let target = max(0, seconds)
+        seekHold.begin(target, now: Self.uptime)
+        time = target
+        player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: CMTime(seconds: 0.3, preferredTimescale: 600))
+    }
+
+    func setMuted(_ on: Bool) { player.isMuted = on }
+
+    func selectAudio(_ id: Int32) {
+        guard let g = audioGroup, g.options.indices.contains(Int(id)) else { return }
+        item?.select(g.options[Int(id)], in: g)
+        currentAudio = id
+        onChange?()
+    }
+
+    func selectEmbeddedSubtitle(_ id: Int32?) {
+        guard let g = legibleGroup else { return }
+        if let id, g.options.indices.contains(Int(id)) {
+            item?.select(g.options[Int(id)], in: g)
+            currentEmbeddedSubtitle = id
+        } else {
+            item?.select(nil, in: g)
+            currentEmbeddedSubtitle = -1
+        }
+        onChange?()
+    }
+
+    func setEmbeddedSubtitleDelay(_ seconds: Double) {}
+
+    func setMaxHeight(_ height: Int?) {
+        maxHeight = height
+        if let h = height { item?.preferredMaximumResolution = CGSize(width: Double(h) * 16 / 9, height: Double(h)) }
+        else { item?.preferredMaximumResolution = .zero }
+    }
+
+    func reload(at seconds: Double) {
+        guard started, !shut else { return }
+        let keep = currentAudio
+        open(start: seconds)
+        if keep >= 0 {
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                self?.selectAudio(keep)
+            }
+        }
+    }
+
+    func cameBack() {
+        guard started, !shut else { return }
+        AudioSession.shared.activate()
+        // A layer that went to the background can keep a stale frame: re-attached.
+        layerView.playerLayer.player = nil
+        layerView.playerLayer.player = player
+    }
+
+    func shutdown() {
+        guard !shut else { return }
+        shut = true
+        ticker?.invalidate()
+        ticker = nil
+        player.pause()
+        clearItem()
+        layerView.playerLayer.player = nil
+        layerView.removeFromSuperview()
+        state = .idle
+    }
+
+    /// Black bars inside the picture cut away: the picture is enlarged until the real part fills the screen's height
+    /// (or width), centred; the container clips the rest. nil = the full frame.
+    func crop(contentShare: Double?) {
+        guard let k = contentShare, k > 0.3, k < 1 else {
+            layerView.transform = .identity
+            return
+        }
+        let v = layerView.playerLayer.videoRect
+        let b = layerView.bounds
+        guard v.width > 0, v.height > 0, b.width > 0, b.height > 0 else { return }
+        let scale = min(b.height / (v.height * CGFloat(k)), b.width / v.width)
+        layerView.transform = scale > 1 ? CGAffineTransform(scaleX: scale, y: scale) : .identity
+    }
+
+    func captureFrame() async -> UIImage? {
+        guard let asset = item?.asset else { return nil }
+        let gen = AVAssetImageGenerator(asset: asset)
+        gen.appliesPreferredTrackTransform = true
+        gen.maximumSize = CGSize(width: 1280, height: 720)
+        gen.requestedTimeToleranceBefore = CMTime(seconds: 1, preferredTimescale: 600)
+        gen.requestedTimeToleranceAfter = CMTime(seconds: 1, preferredTimescale: 600)
+        guard let cg = try? await gen.image(at: CMTime(seconds: time, preferredTimescale: 600)).image else { return nil }
+        return UIImage(cgImage: cg)
+    }
+}

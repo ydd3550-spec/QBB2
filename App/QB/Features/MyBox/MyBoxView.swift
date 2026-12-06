@@ -2,8 +2,8 @@ import SwiftUI
 import QBKit
 
 /// صندوقي: متابعة المشاهدة (wide cards with how far he got), قائمتك (the watchlist, filtered by الكل / أفلام /
-/// مسلسلات) and شاهدته مؤخرًا. Each title shows once on the page: a title he is in the middle of shows only in
-/// متابعة المشاهدة, and شاهدته مؤخرًا leaves out what is already above it. Kept on the phone for now.
+/// مسلسلات) and شاهدته مؤخرًا.
+/// قائمتك always lists every saved title; شاهدته مؤخرًا leaves out what is already above it. Kept on the phone for now.
 struct MyBoxView: View {
     @EnvironmentObject private var library: LibraryStore
     @EnvironmentObject private var app: AppState
@@ -17,10 +17,8 @@ struct MyBoxView: View {
     private var continuing: [WatchHistory.Entry] { historyStore.history.continueWatching() }
 
     private var items: [MediaItem] {
-        let f = filter.wrappedValue
-        let shown = Set(continuing.map(\.item.id))
-        let list = library.items.filter { !shown.contains($0.id) }
-        return f == .all ? list : list.filter { $0.kind.rawValue == f.rawValue }
+        // Every saved title shows here, also the ones he is in the middle of (they used to vanish from قائمتك).
+        library.shown(kind: MediaKind(rawValue: filter.wrappedValue.rawValue))
     }
 
     private var recent: [WatchHistory.Entry] {

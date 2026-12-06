@@ -1,43 +1,51 @@
 import Foundation
+import UIKit
 import QBKit
 
-/// My Box watchlist, saved as a small JSON file.
+/// My Box watchlist (قائمتك), saved as a small JSON file. Logic lives in QBKit `Watchlist` (unit tested):
+/// lossy read (a broken entry never empties the list), writes in order (quick taps never land backwards).
 @MainActor
 final class LibraryStore: ObservableObject {
     @Published private(set) var items: [MediaItem] = []
+    private var list = Watchlist()
     private let file: URL? = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
         .appendingPathComponent("library.json")
+    private let writer: OrderedFileWriter?
 
     init() {
-        if let file, let data = try? Data(contentsOf: file),
-           let saved = try? JSONDecoder().decode([MediaItem].self, from: data) {
-            items = saved
+        writer = file.map { OrderedFileWriter(url: $0, label: "qb.library") }
+        if let file, let data = try? Data(contentsOf: file) {
+            if let saved = Watchlist.decode(data) {
+                list = saved
+            } else {
+                // Not readable at all: keep a copy so the next tap does not wipe what he saved.
+                let backup = file.deletingLastPathComponent().appendingPathComponent("library.unreadable.json")
+                try? data.write(to: backup, options: .atomic)
+            }
         }
+        items = list.items
+        let w = writer
+        NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil,
+                                               queue: .main) { _ in w?.flush() }
     }
 
     func removeAll() {
-        items = []
-        save()
+        list = Watchlist()
+        commit()
     }
 
-    func contains(_ item: MediaItem) -> Bool { items.contains { $0.id == item.id } }
+    func contains(_ item: MediaItem) -> Bool { list.contains(item) }
 
     func toggle(_ item: MediaItem) {
-        if let i = items.firstIndex(where: { $0.id == item.id }) {
-            items.remove(at: i)
-        } else {
-            items.insert(item, at: 0)
-        }
-        save()
+        list.toggle(item)
+        commit()
     }
 
-    private func save() {
-        guard let file else { return }
-        let snapshot = items
-        Task.detached(priority: .utility) {
-            try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-            if let data = try? JSONEncoder().encode(snapshot) { try? data.write(to: file, options: .atomic) }
-        }
+    func shown(kind: MediaKind?) -> [MediaItem] { list.shown(kind: kind) }
+
+    private func commit() {
+        items = list.items
+        writer?.write(list.encoded())
     }
 }
 

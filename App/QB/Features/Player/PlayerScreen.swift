@@ -2,27 +2,29 @@ import SwiftUI
 import UIKit
 import QBKit
 
-/// The player: the preparing screen first, then the film in landscape with clean controls.
+/// The player: the preparing screen first, then the film in landscape with clean controls. Top: close and the title,
+/// and the network pill (speed and seconds loaded; a tap reloads the same link at the same second). Bottom: the
+/// subtitle, sound and sources buttons beside the time bar (item 2).
 struct PlayerScreen: View {
     let request: PlaybackRequest
     @EnvironmentObject private var app: AppState
     @StateObject private var player: PlayerController
     @ObservedObject private var subtitlePrefs = SubtitlePrefs.shared
+    @ObservedObject private var prefs = PlaybackPrefs.shared
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.layoutDirection) private var direction
     @State private var controls = true
     @State private var hideTask: Task<Void, Never>?
-    /// The list open over the film (one at a time): sound, subtitles, or the sources side panel.
     @State private var panel: PlayerPanel?
     @State private var scrub: Double?
-    /// Double tap on a side: the 10 s button on that side answers with a small bounce of its icon.
     @State private var backBounce = 0
     @State private var fwdBounce = 0
     @State private var lastTap: (side: Int, at: Date)?
     @State private var leaving = false
-    /// Where the الصوت and الترجمة buttons are (the lists grow out of them and fold back into them).
     @State private var audioButton: CGRect = .zero
     @State private var subtitleButton: CGRect = .zero
+    /// The subtitle language folder open in the list (nil = the folders).
+    @State private var subFolder: String?
 
     init(request: PlaybackRequest) {
         self.request = request
@@ -34,73 +36,73 @@ struct PlayerScreen: View {
 
     var body: some View {
         ZStack {
-                Color.black.ignoresSafeArea()
-                VideoSurface(view: player.container)
-                    .ignoresSafeArea()
-                    .accessibilityHidden(true)
-                if player.phase == .playing {
-                    gestureLayer
-                    // The add-on subtitle line: always above the scrubber and the buttons, never under them.
-                    SubtitleOverlay(text: player.subtitleLine, settings: subtitlePrefs.settings, raised: controls)
+            Color.black.ignoresSafeArea()
+            EngineSurface(container: player.container)
+                .ignoresSafeArea()
+                .accessibilityHidden(true)
+            if player.phase == .playing {
+                gestureLayer
+                SubtitleOverlay(text: player.subtitleLine, settings: subtitlePrefs.settings, raised: controls)
+                    .allowsHitTesting(false)
+                if player.buffering && !controls {
+                    RingSpinner(size: 34)
                         .allowsHitTesting(false)
-                    if player.buffering && !controls {
-                        RingSpinner(size: 34)
-                            .allowsHitTesting(false)
-                            .transition(.opacity)
-                            .accessibilityIdentifier("player.bufferRing")
-                    }
-                    if controls {
-                        controlsLayer
-                            .transition(.opacity)
-                    }
-                    if listOpen {
-                        Color.black.opacity(0.35)
-                            .ignoresSafeArea()
-                            .contentShape(Rectangle())
-                            .onTapGesture { closePanel() }
-                            .transition(.opacity)
-                            .accessibilityHidden(true)
-                    }
-                    // The lists are placed in screen points (left to right), on the button they grew out of.
-                    GeometryReader { g in
-                        ZStack(alignment: .topLeading) {
-                            if panel == .audio {
-                                trackList(kind: .audio, anchor: audioButton, screen: g.size)
-                            }
-                            if panel == .subtitles {
-                                trackList(kind: .subtitles, anchor: subtitleButton, screen: g.size)
-                            }
-                        }
-                        .frame(width: g.size.width, height: g.size.height, alignment: .topLeading)
-                    }
-                    .ignoresSafeArea()
-                    .environment(\.layoutDirection, .leftToRight)
-                    .allowsHitTesting(listOpen)
+                        .transition(.opacity)
+                        .accessibilityIdentifier("player.bufferRing")
                 }
-                if player.phase == .stopped {
-                    stoppedCard
+                if controls || player.ended {
+                    controlsLayer
                         .transition(.opacity)
                 }
-                if preparing {
-                    PreparingView(request: request, player: player,
-                                  onClose: close, onSources: openSources,
-                                  onOtherSource: { openPanel(.sources) },
-                                  onRetry: { player.retry(addons: app.addons.enabled, tmdb: app.tmdb) })
-                        .transition(.opacity)
-                        .zIndex(2)
-                }
-                if panel == .sources {
+                if listOpen {
                     Color.black.opacity(0.35)
                         .ignoresSafeArea()
                         .contentShape(Rectangle())
                         .onTapGesture { closePanel() }
                         .transition(.opacity)
-                        .zIndex(3)
                         .accessibilityHidden(true)
-                    SourcesPanel(player: player, onClose: closePanel)
-                        .transition(Motion.reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))
-                        .zIndex(4)
                 }
+                GeometryReader { g in
+                    ZStack(alignment: .topLeading) {
+                        if panel == .audio {
+                            trackList(kind: .audio, anchor: audioButton, screen: g.size)
+                        }
+                        if panel == .subtitles {
+                            trackList(kind: .subtitles, anchor: subtitleButton, screen: g.size)
+                        }
+                    }
+                    .frame(width: g.size.width, height: g.size.height, alignment: .topLeading)
+                }
+                .ignoresSafeArea()
+                .environment(\.layoutDirection, .leftToRight)
+                .allowsHitTesting(listOpen)
+            }
+            if player.phase == .stopped {
+                stoppedCard
+                    .transition(.opacity)
+            }
+            if preparing {
+                PreparingView(request: request, player: player,
+                              onClose: close, onSources: openSources,
+                              onOtherSource: { openPanel(.sources) },
+                              onDownload: { openPanel(.download) },
+                              onRetry: { player.retry(addons: app.addons.enabled, tmdb: app.tmdb) })
+                    .transition(.opacity)
+                    .zIndex(2)
+            }
+            if panel == .sources || panel == .download {
+                Color.black.opacity(0.35)
+                    .ignoresSafeArea()
+                    .contentShape(Rectangle())
+                    .onTapGesture { closePanel() }
+                    .transition(.opacity)
+                    .zIndex(3)
+                    .accessibilityHidden(true)
+                SourcesPanel(player: player, mode: panel == .download ? .download : .play, onClose: closePanel,
+                             onPick: { row in picked(row) })
+                    .transition(Motion.reduceMotion ? .opacity : .move(edge: .trailing))
+                    .zIndex(4)
+            }
         }
         .animation(Motion.reduceMotion ? Motion.fade : Motion.smoothOut(0.5), value: preparing)
         .animation(Motion.fade, value: controls)
@@ -108,20 +110,27 @@ struct PlayerScreen: View {
         .persistentSystemOverlays(.hidden)
         .onAppear {
             if !app.addons.enabled.isEmpty || request.direct != nil { Orientation.set(.landscape) }
+            AudioSession.shared.onInterruption = { [weak p = player] began, resume in p?.interrupted(began: began, shouldResume: resume) }
+            AudioSession.shared.onOutputLost = { [weak p = player] in p?.outputLost() }
             player.start(addons: app.addons.enabled, tmdb: app.tmdb)
         }
         .onDisappear {
             player.close()
+            AudioSession.shared.onInterruption = nil
+            AudioSession.shared.onOutputLost = nil
             Orientation.set(.portrait)
         }
         .onChange(of: scenePhase) { _, p in
-            if p != .active { player.background() }
+            switch p {
+            case .background: player.background()
+            case .active: player.foreground()
+            default: player.savePosition(flush: true)
+            }
         }
         .onChange(of: player.phase) { _, p in
             if p == .playing {
                 controls = true
                 scheduleHide()
-                // A source he picked from the failure screen now plays: the list is done.
                 if panel == .sources { closePanel() }
             }
         }
@@ -129,7 +138,6 @@ struct PlayerScreen: View {
             if playing { scheduleHide() } else { hideTask?.cancel(); controls = true }
         }
         .screenID("player.screen")
-        // Why each link ended (for the UI tests and logs; the container itself is never read out).
         .accessibilityValue(player.tryLog.joined(separator: " | "))
     }
 
@@ -159,19 +167,41 @@ struct PlayerScreen: View {
         }
     }
 
+    /// A row picked in the sources panel. Playing: the panel slides away by itself, then the source loads (on the
+    /// preparing screen, or behind the switching screen mid-film). Download: the download starts and the panel closes.
+    private func picked(_ row: SourceRow) {
+        if panel == .download {
+            DownloadManager.shared.start(item: request.details?.item ?? request.item, season: request.season, episode: request.episode,
+                                         episodeName: request.episodeName, row: row)
+            closePanel()
+            return
+        }
+        closePanel()
+        player.pick(row)
+    }
+
+    /// The next episode from the end card.
+    private func playNext() {
+        guard let n = player.nextEpisode else { return }
+        let next = DownloadManager.shared.playbackRequest(item: request.item, details: request.details, season: n.season,
+                                                          episode: n.episode, episodeName: nil)
+        player.close()
+        app.playback = nil
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { app.playback = next }
+    }
+
     // MARK: panels
 
     private func openPanel(_ p: PlayerPanel) {
         hideTask?.cancel()
         Haptics.press()
-        let anim: Animation = Motion.reduceMotion ? Motion.fade : .spring(response: 0.36, dampingFraction: 0.86)
+        if p == .subtitles { subFolder = nil }
+        let anim: Animation = Motion.reduceMotion ? Motion.fade : .spring(response: 0.36, dampingFraction: 0.9)
         withAnimation(anim) { panel = p }
     }
 
-    /// The sound and subtitle lists fold back into their button like a Mac window going to the Dock (Reduce
-    /// Motion: a fade); the sources panel slides back to its edge.
     private func closePanel() {
-        let anim: Animation = Motion.reduceMotion ? Motion.fade : .timingCurve(0.55, 0, 0.3, 1, duration: 0.42)
+        let anim: Animation = Motion.reduceMotion ? Motion.fade : .timingCurve(0.55, 0, 0.3, 1, duration: 0.38)
         withAnimation(anim) { panel = nil }
         scheduleHide()
     }
@@ -191,10 +221,6 @@ struct PlayerScreen: View {
         controls.toggle()
         if controls { scheduleHide() }
     }
-
-    // MARK: gestures: one tap shows or hides the controls at once (no waiting to see if a second tap comes); a second
-    // tap on the same side within 0.3 s jumps 10 s (physical sides) and keeps the controls up, its button's icon
-    // answering with a small bounce. Each further quick tap jumps another 10 s.
 
     private var gestureLayer: some View {
         HStack(spacing: 0) {
@@ -231,16 +257,17 @@ struct PlayerScreen: View {
     private var controlsLayer: some View {
         ZStack {
             VStack(spacing: 0) {
-                LinearGradient(colors: [.black.opacity(0.7), .clear], startPoint: .top, endPoint: .bottom).frame(height: 130)
+                LinearGradient(colors: [.black.opacity(0.6), .clear], startPoint: .top, endPoint: .bottom).frame(height: 110)
                 Spacer()
-                LinearGradient(colors: [.clear, .black.opacity(0.75)], startPoint: .top, endPoint: .bottom).frame(height: 160)
+                LinearGradient(colors: [.clear, .black.opacity(0.65)], startPoint: .top, endPoint: .bottom).frame(height: 150)
             }
             .ignoresSafeArea()
             .allowsHitTesting(false)
 
-            VStack(spacing: 0) {
+            VStack(spacing: 10) {
                 topBar
                 Spacer()
+                bottomButtons
                 Scrubber(time: player.time, duration: player.duration, scrub: $scrub) { t in
                     player.seek(to: t)
                     scheduleHide()
@@ -251,15 +278,18 @@ struct PlayerScreen: View {
             .padding(.top, 12)
             .padding(.bottom, 8)
 
-            transport
-                .opacity(listOpen ? 0 : 1)
-                .allowsHitTesting(!listOpen)
+            if player.ended {
+                endCard
+            } else {
+                transport
+                    .opacity(listOpen ? 0 : 1)
+                    .allowsHitTesting(!listOpen)
+            }
         }
     }
 
     private var topBar: some View {
         HStack(spacing: 12) {
-            // One close button on screen at a time: while a list is open, its own X is the only one.
             PlayerRoundButton(icon: "xmark", size: 40, label: L("إغلاق")) { close() }
                 .accessibilityIdentifier("player.close")
                 .opacity(listOpen ? 0 : 1)
@@ -279,33 +309,43 @@ struct PlayerScreen: View {
             }
             .opacity(listOpen ? 0 : 1)
             Spacer(minLength: 12)
-            if player.subtitles.count > 1 {
-                chromeButton(icon: "captions.bubble.fill", title: L("الترجمة"), id: "player.subtitles", open: panel == .subtitles) {
-                    openPanel(.subtitles)
-                }
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { subtitleButton = $0 }
+            NetworkPill(speed: player.netSpeed, ahead: player.netAhead, warn: player.stallSoon) { player.refresh() }
+                .opacity(listOpen ? 0 : 1)
+        }
+    }
+
+    /// The subtitle, sound and sources buttons, on the time bar's line (always in the same place: they never move).
+    private var bottomButtons: some View {
+        HStack(spacing: 8) {
+            Spacer(minLength: 0)
+            chromeButton(icon: "captions.bubble.fill", title: L("الترجمة"), id: "player.subtitles", open: panel == .subtitles) {
+                openPanel(.subtitles)
             }
-            // Only when the file has more than one sound track (nothing to choose otherwise).
-            if player.audioTracks.count > 1 {
-                chromeButton(icon: "speaker.wave.2.fill", title: L("الصوت"), id: "player.audio", open: panel == .audio) {
-                    openPanel(.audio)
-                }
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { audioButton = $0 }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { subtitleButton = $0 }
+            .opacity(player.subtitles.count > 1 ? 1 : 0.4)
+            .allowsHitTesting(player.subtitles.count > 1)
+            chromeButton(icon: "speaker.wave.2.fill", title: L("الصوت"), id: "player.audio", open: panel == .audio) {
+                openPanel(.audio)
+            }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { audioButton = $0 }
+            chromeButton(icon: "rectangle.stack.fill", title: L("المصادر"), id: "player.sources", open: false) {
+                openPanel(.sources)
             }
         }
+        .opacity(listOpen ? 0 : 1)
+        .environment(\.layoutDirection, .leftToRight)
     }
 
     private func chromeButton(icon: String, title: String, id: String, open: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 6) {
                 Image(systemName: icon).font(.system(size: 13, weight: .semibold))
-                Text(title).font(.system(size: 14, weight: .semibold))
+                Text(title).font(.system(size: 14, weight: .semibold)).lineLimit(1)
             }
             .foregroundStyle(.white)
             .padding(.horizontal, 14)
             .frame(height: 36)
             .background(PlayerChrome.glass(RoundedRectangle(cornerRadius: 12, style: .continuous)))
-            // The list covers its own button while open (it grew out of it).
             .opacity(open ? 0 : 1)
         }
         .buttonStyle(FlatPressStyle())
@@ -319,8 +359,6 @@ struct PlayerScreen: View {
                 scheduleHide()
             }
             .accessibilityIdentifier("player.back10")
-            // The icon shows what he chose (never the player's flickering state); while it buffers, the site's ring
-            // turns inside the same button.
             PlayerRoundButton(icon: player.isPlaying ? "pause.fill" : "play.fill", size: 72,
                               label: player.isPlaying ? L("إيقاف مؤقت") : L("تشغيل"),
                               busy: player.buffering && player.isPlaying) {
@@ -338,26 +376,53 @@ struct PlayerScreen: View {
         .environment(\.layoutDirection, .leftToRight)
     }
 
-    // MARK: sound and subtitle lists: small, grown out of their button, one close button, no shadow, no scroll bar
+    /// The end of the film: watch again from the start, or the next episode (item 24).
+    private var endCard: some View {
+        HStack(spacing: 12) {
+            SecondaryButton(title: L("إعادة المشاهدة"), icon: "arrow.counterclockwise", height: 46) {
+                player.replay()
+                scheduleHide()
+            }
+            .frame(width: 190)
+            .accessibilityIdentifier("player.replay")
+            if player.nextEpisode != nil {
+                PrimaryButton(title: L("الحلقة التالية"), icon: "forward.end.fill", height: 46) { playNext() }
+                    .frame(width: 190)
+                    .accessibilityIdentifier("player.nextEpisode")
+            }
+        }
+        .screenID("player.endCard")
+    }
+
+    // MARK: sound and subtitle lists: grown out of their button (now at the bottom: they open upward)
 
     private enum ListKind { case audio, subtitles }
 
-    private static let listWidth: CGFloat = 288
+    private static let listWidth: CGFloat = 300
 
     private func trackList(kind: ListKind, anchor: CGRect, screen: CGSize) -> some View {
-        let rows = kind == .audio ? player.audioTracks.count : player.subtitles.count
         let rowH: CGFloat = 44
-        // Physical placement: the list's corner sits on its button's corner, on the side the button is on.
+        let rows: Int
+        if kind == .audio {
+            rows = max(1, player.audioTracks.count)
+        } else if let f = subFolder {
+            rows = (folders.first { $0.code == f }?.items.count ?? 0) + 1
+        } else {
+            rows = folders.count + 1
+        }
         let onLeft = anchor.midX < screen.width / 2
         let x0 = onLeft ? anchor.minX : anchor.maxX - Self.listWidth
         let left = min(max(8, x0), max(8, screen.width - Self.listWidth - 8))
-        let top = max(8, anchor.minY)
-        // Subtitles: the tracks, then size, style and timing under them, in one scrolling list.
-        let content = CGFloat(rows) * (rowH + 4) + (kind == .subtitles ? Self.subtitleControlsHeight : 0)
-        let listH = min(content, max(120, screen.height - top - 8 - (14 + 30 + 10 + 14)))
-        let panelH: CGFloat = rows <= 1 && kind == .audio ? 112 : 14 + 30 + 10 + listH + 14
+        let extra = kind == .subtitles && subFolder == nil ? Self.subtitleControlsHeight : 0
+        let content = CGFloat(rows) * (rowH + 4) + extra
+        let maxH = max(140, screen.height - 16 - (14 + 30 + 10 + 14))
+        let listH = min(content, maxH)
+        let panelH: CGFloat = kind == .audio && player.audioTracks.count <= 1 ? 112 : 14 + 30 + 10 + listH + 14
+        // Below the middle: the list opens upward, its bottom on the button's top.
+        let fromBottom = anchor.midY > screen.height / 2
+        let top = fromBottom ? max(8, anchor.maxY - panelH) : max(8, anchor.minY)
         let unit = UnitPoint(x: (anchor.midX - left) / Self.listWidth, y: (anchor.midY - top) / max(1, panelH))
-        return list(kind: kind, listHeight: listH, rows: rows)
+        return list(kind: kind, listHeight: listH)
             .environment(\.layoutDirection, direction)
             .frame(width: Self.listWidth, height: panelH, alignment: .top)
             .background(PlayerChrome.list(RoundedRectangle(cornerRadius: 20, style: .continuous)))
@@ -368,20 +433,32 @@ struct PlayerScreen: View {
             .zIndex(1)
     }
 
+    private var folders: [SubtitleFolder] {
+        SubtitleFolders.group(languages: Array(player.subtitles.dropFirst()).map(\.lang), preferred: subtitlePrefs.settings.language)
+    }
+
     @ViewBuilder
-    private func list(kind: ListKind, listHeight: CGFloat, rows: Int) -> some View {
+    private func list(kind: ListKind, listHeight: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text(kind == .audio ? L("الصوت") : L("الترجمة"))
+            HStack(spacing: 8) {
+                if kind == .subtitles, subFolder != nil {
+                    PlayerRoundButton(icon: direction == .rightToLeft ? "chevron.right" : "chevron.left", size: 28, label: L("رجوع")) {
+                        withAnimation(Motion.smoothOut(0.25)) { subFolder = nil }
+                    }
+                    .frame(width: 30, height: 30)
+                    .accessibilityIdentifier("subs.folderBack")
+                }
+                Text(kind == .audio ? L("الصوت") : (subFolder.map { folderName($0) } ?? L("الترجمة")))
                     .font(.system(size: 16, weight: .bold))
                     .foregroundStyle(Theme.text)
+                    .lineLimit(1)
                 Spacer()
                 PlayerRoundButton(icon: "xmark", size: 28, label: L("إغلاق")) { closePanel() }
                     .frame(width: 30, height: 30)
                     .accessibilityIdentifier(kind == .audio ? "player.audioClose" : "player.subtitlesClose")
             }
             .frame(height: 30)
-            if kind == .audio && rows <= 1 {
+            if kind == .audio && player.audioTracks.count <= 1 {
                 Text(L("هذا الملف فيه صوت واحد"))
                     .font(Typo.secondary())
                     .foregroundStyle(Theme.text2)
@@ -396,12 +473,27 @@ struct PlayerScreen: View {
                                 }
                                 .accessibilityIdentifier("audio.track.\(i)")
                             }
-                        } else {
-                            ForEach(Array(player.subtitles.enumerated()), id: \.element.id) { i, t in
-                                trackRow(name: t.name, caption: t.from, on: t.id == player.currentSubtitle) {
-                                    player.selectSubtitle(t)
+                        } else if let f = subFolder, let folder = folders.first(where: { $0.code == f }) {
+                            let files = Array(player.subtitles.dropFirst())
+                            ForEach(Array(folder.items.enumerated()), id: \.element) { j, idx in
+                                if files.indices.contains(idx) {
+                                    let t = files[idx]
+                                    trackRow(name: fileTitle(t, number: j + 1),
+                                             caption: player.matchedSubtitles.contains(t.id) ? L("مطابقة للملف") : t.from,
+                                             on: t.id == player.currentSubtitle) {
+                                        player.selectSubtitle(t)
+                                    }
+                                    .accessibilityIdentifier("subs.file.\(j)")
                                 }
-                                .accessibilityIdentifier("subs.track.\(i)")
+                            }
+                        } else {
+                            if let off = player.subtitles.first {
+                                trackRow(name: off.name, caption: nil, on: player.currentSubtitle == "off") { player.selectSubtitle(off) }
+                                    .accessibilityIdentifier("subs.track.0")
+                            }
+                            ForEach(Array(folders.enumerated()), id: \.element.id) { i, f in
+                                folderRow(f)
+                                    .accessibilityIdentifier("subs.folder.\(i)")
                             }
                             subtitleControls
                         }
@@ -416,13 +508,69 @@ struct PlayerScreen: View {
         .screenID(kind == .audio ? "player.audioSheet" : "player.subtitleSheet")
     }
 
-    // MARK: subtitle size, style and timing (inside the subtitles list; each choice shows at once on the film)
+    private func folderName(_ code: String) -> String {
+        if code == "und" { return L("لغة غير معروفة") }
+        return PlayerController.languageName(code) ?? code.uppercased()
+    }
 
-    private static let subtitleControlsHeight: CGFloat = 3 * (8 + 16 + 6 + 36) + 8
+    private func fileTitle(_ t: PlayerController.SubtitleTrack, number: Int) -> String {
+        if case .embedded = t.source { return t.name }
+        return "\(folderName(t.lang ?? "und")) \(number)"
+    }
+
+    /// One language: its name, how many files, the one playing marked, a chevron.
+    private func folderRow(_ f: SubtitleFolder) -> some View {
+        let files = Array(player.subtitles.dropFirst())
+        let playing = f.items.contains { files.indices.contains($0) && files[$0].id == player.currentSubtitle }
+        return Button {
+            Haptics.tick()
+            withAnimation(Motion.smoothOut(0.25)) { subFolder = f.code }
+        } label: {
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(folderName(f.code)).font(.system(size: 14, weight: playing ? .bold : .semibold)).lineLimit(1)
+                    Text(L("%@ ملف", "\(f.items.count)"))
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(Theme.text3)
+                }
+                Spacer(minLength: 4)
+                if playing { Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)) }
+                Image(systemName: direction == .rightToLeft ? "chevron.left" : "chevron.right")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(Theme.text2)
+            }
+            .foregroundStyle(Color.white)
+            .padding(.horizontal, 12)
+            .frame(maxWidth: .infinity)
+            .frame(height: 44)
+            .background(Color.white.opacity(playing ? 0.16 : 0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+        .buttonStyle(FlatPressStyle())
+    }
+
+    // MARK: subtitle sync, size, style and timing
+
+    private static let subtitleControlsHeight: CGFloat = 4 * (8 + 16 + 6 + 36) + 8 + 40
 
     private var subtitleControls: some View {
         VStack(alignment: .leading, spacing: 8) {
             Rectangle().fill(Theme.hairline).frame(height: 0.5).padding(.top, 4)
+            controlGroup(L("مزامنة تلقائية")) {
+                HStack(spacing: 4) {
+                    choice(title: L("تشغيل"), on: prefs.autoSync, id: "subs.autoOn") { player.setAutoSync(true) }
+                    choice(title: L("إيقاف"), on: !prefs.autoSync, id: "subs.autoOff") { player.setAutoSync(false) }
+                    timingButton(icon: "arrow.triangle.2.circlepath", title: L("أعد المزامنة"), id: "subs.resync") { player.resync() }
+                        .disabled(!prefs.autoSync)
+                        .opacity(prefs.autoSync ? 1 : 0.5)
+                }
+            }
+            Text(syncLine)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(Theme.text3)
+                .lineLimit(2)
+                .frame(height: 30, alignment: .topLeading)
+                .accessibilityIdentifier("subs.syncState")
             controlGroup(L("الحجم")) {
                 HStack(spacing: 4) {
                     ForEach(SubtitleSettings.Size.allCases, id: \.self) { size in
@@ -457,6 +605,17 @@ struct PlayerScreen: View {
         }
     }
 
+    /// One plain line: the sync is automatic; the button only syncs again now (item 42b).
+    private var syncLine: String {
+        switch player.syncState {
+        case .off: return L("المزامنة التلقائية موقفة. تقدر تعدّل التوقيت بيدك.")
+        case .listening: return L("جارٍ مطابقة الترجمة مع الكلام...")
+        case .synced: return L("الترجمة مطابقة للكلام تلقائيًا.")
+        case .unsure: return L("ما قدرت أتأكد من التوقيت هنا. عدّله بيدك أو أعد المزامنة.")
+        case .idle: return L("تتطابق الترجمة مع الكلام تلقائيًا.")
+        }
+    }
+
     private func controlGroup<C: View>(_ title: String, @ViewBuilder content: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title)
@@ -483,7 +642,6 @@ struct PlayerScreen: View {
         }
     }
 
-    /// One choice of three: white when picked (the list's own check style), never moving.
     private func choice(title: String, on: Bool, id: String, action: @escaping () -> Void) -> some View {
         Button {
             Haptics.tick()
@@ -491,6 +649,8 @@ struct PlayerScreen: View {
         } label: {
             Text(title)
                 .font(.system(size: 13, weight: .semibold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
                 .foregroundStyle(on ? Color.black : Color.white)
                 .frame(maxWidth: .infinity)
                 .frame(height: 36)
@@ -509,7 +669,7 @@ struct PlayerScreen: View {
         } label: {
             HStack(spacing: 4) {
                 Image(systemName: icon).font(.system(size: 11, weight: .bold))
-                Text(title).font(.system(size: 13, weight: .semibold))
+                Text(title).font(.system(size: 13, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
             }
             .foregroundStyle(.white)
             .frame(maxWidth: .infinity)
@@ -521,7 +681,6 @@ struct PlayerScreen: View {
         .accessibilityIdentifier(id)
     }
 
-    /// One row, flush with the list's edges: name (and where it came from), a check on the one playing.
     private func trackRow(name: String, caption: String?, on: Bool, action: @escaping () -> Void) -> some View {
         Button {
             Haptics.tick()
@@ -552,7 +711,7 @@ struct PlayerScreen: View {
         .buttonStyle(FlatPressStyle())
     }
 
-    // MARK: stopped after the reveal: same calm ending as the failure screen
+    // MARK: stopped after the start
 
     private var stoppedCard: some View {
         ZStack(alignment: .topLeading) {
@@ -572,11 +731,51 @@ struct PlayerScreen: View {
     }
 }
 
-enum PlayerPanel: Equatable { case audio, subtitles, sources }
+enum PlayerPanel: Equatable { case audio, subtitles, sources, download }
+
+/// The network pill: download speed and seconds already loaded ahead (a small warning mark when a stall is coming).
+/// A tap opens the same link again cleanly at the same second (frozen picture, no sound, subtitles off, black
+/// screen); it never changes the source.
+struct NetworkPill: View {
+    let speed: Double?
+    let ahead: Double?
+    let warn: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button {
+            action()
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: warn ? "exclamationmark.triangle.fill" : "arrow.down")
+                    .font(.system(size: 11, weight: .bold))
+                Text(NetworkMeter.speedText(speed))
+                    .font(Typo.mono(12))
+                if let a = ahead {
+                    Text("·").foregroundStyle(Theme.text3)
+                    Text(L("%@ ث", "\(Int(a.rounded()))"))
+                        .font(Typo.mono(12))
+                }
+                Image(systemName: "arrow.clockwise")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(Theme.text2)
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 12)
+            .frame(height: 32)
+            .background(PlayerChrome.glass(Capsule()))
+            .environment(\.layoutDirection, .leftToRight)
+        }
+        .buttonStyle(FlatPressStyle())
+        .accessibilityLabel(L("الشبكة"))
+        .accessibilityValue("\(NetworkMeter.speedText(speed)) \(Int(ahead ?? 0))")
+        .accessibilityIdentifier("player.network")
+    }
+}
 
 /// macOS-style fold: the list shrinks into the point it came from (its button), narrowing slower than it
 /// shortens, and fades only at the very end. No blur. Reduce Motion: a plain fade.
-private struct GenieFold: ViewModifier, Animatable {
+struct GenieFold: ViewModifier, Animatable {
     var progress: Double
     let anchor: UnitPoint
     let reduce: Bool
@@ -596,23 +795,27 @@ private struct GenieFold: ViewModifier, Animatable {
     }
 }
 
-/// "مصدر ثاني": the sources as a side panel over the film (about half the screen), in batches. Each row: the quality
-/// on top and the add-on under it, a check on the one playing. "جرّب مصدر ثاني" adds the next batch, searching inside
-/// the button; when there is nothing more it says so in grey and rests. X or a sideways swipe closes the panel only.
+/// The sources list over the film (half the screen), for playing or for downloading. Clean rows grouped 4K, 1080p,
+/// 720p, lower; the one playing on top under "يعمل الآن"; the best one marked; a row being opened turns a small ring
+/// inside itself; one that did not play is dimmed with a few words why (items 12, 13). "4K فقط" narrows the list
+/// (item 43). Picking a row closes the list by itself with a slide (14d/14e). X or a sideways swipe closes it.
 struct SourcesPanel: View {
-    @ObservedObject var player: PlayerController
-    let onClose: () -> Void
-    @Environment(\.layoutDirection) private var direction
-    @State private var searching = false
-    @State private var noMore = false
-    @State private var drag: CGFloat = 0
+    enum Mode { case play, download }
 
-    /// On the trailing side of his language (left in Arabic), laid out in screen points so the swipe is physical.
+    @ObservedObject var player: PlayerController
+    let mode: Mode
+    let onClose: () -> Void
+    let onPick: (SourceRow) -> Void
+    @ObservedObject private var prefs = PlaybackPrefs.shared
+    @Environment(\.layoutDirection) private var direction
+    @State private var drag: CGFloat = 0
+    @State private var only4K = false
+
     private var onLeft: Bool { direction == .rightToLeft }
 
     var body: some View {
         GeometryReader { geo in
-            let w = min(max(geo.size.width * 0.5, 320), 460)
+            let w = min(max(geo.size.width * 0.5, 340), 480)
             HStack(spacing: 0) {
                 if !onLeft { Spacer(minLength: 0) }
                 content
@@ -636,26 +839,29 @@ struct SourcesPanel: View {
             }
             .environment(\.layoutDirection, .leftToRight)
         }
-        .screenID("player.sourcesPanel")
+        .screenID(mode == .download ? "player.downloadPanel" : "player.sourcesPanel")
     }
 
-    private var current: AddonStream? {
-        player.batches.joined().first { $0.url == player.currentURL }
+    private var playing: SourceRow? {
+        guard mode == .play, player.phase == .playing || player.phase == .switching else { return nil }
+        return player.current
+    }
+
+    private var groups: [SourceGroup] {
+        var rows = player.rows.filter { $0.id != playing?.id }
+        if only4K { rows = rows.filter { $0.tier == .uhd } }
+        return SourceList.groups(rows, profile: prefs.data)
     }
 
     private var content: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(L("المصادر"))
-                        .font(.system(size: 18, weight: .bold))
-                        .foregroundStyle(Theme.text)
-                    Text(current.map { "\(SourceBatches.qualityLabel($0.quality)) · \($0.addonName)" } ?? " ")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(Theme.text2)
-                        .lineLimit(1)
-                }
+            HStack(alignment: .center, spacing: 8) {
+                Text(mode == .download ? L("اختر ملف التنزيل") : L("المصادر"))
+                    .font(.system(size: 18, weight: .bold))
+                    .foregroundStyle(Theme.text)
+                    .lineLimit(1)
                 Spacer()
+                filterChip
                 PlayerRoundButton(icon: "xmark", size: 30, label: L("إغلاق")) { onClose() }
                     .frame(width: 32, height: 32)
                     .accessibilityIdentifier("player.sourcesClose")
@@ -666,98 +872,141 @@ struct SourcesPanel: View {
 
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: 6) {
-                    ForEach(Array(player.shownSources.enumerated()), id: \.offset) { k, batch in
-                        Text(L("المصدر %@", "\(k + 1)"))
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(Theme.text3)
-                            .padding(.top, k == 0 ? 2 : 10)
-                            .padding(.horizontal, 4)
-                        ForEach(Array(batch.enumerated()), id: \.element.id) { j, s in
-                            row(s, id: "source.\(k).\(j)")
+                    if let p = playing {
+                        header(L("يعمل الآن"))
+                        row(p, id: "source.playing", isCurrent: true)
+                    }
+                    ForEach(Array(groups.enumerated()), id: \.element.id) { k, g in
+                        header(g.tier.label ?? L("أقل"))
+                        ForEach(Array(g.rows.enumerated()), id: \.element.id) { j, r in
+                            row(r, id: "source.\(k).\(j)", isCurrent: false)
                         }
                     }
-                    moreButton
-                        .padding(.top, 10)
+                    if player.rows.isEmpty {
+                        Text(player.phase == .noMatch ? L("لا توجد مصادر لهذا العنوان في إضافاتك") : L("جارٍ البحث..."))
+                            .font(Typo.secondary())
+                            .foregroundStyle(Theme.text2)
+                            .padding(.top, 8)
+                            .padding(.horizontal, 4)
+                            .accessibilityIdentifier("sources.none")
+                    } else if groups.isEmpty && only4K {
+                        Text(L("ما فيه مصدر 4K لهذا العنوان"))
+                            .font(Typo.secondary())
+                            .foregroundStyle(Theme.text2)
+                            .padding(.top, 8)
+                            .padding(.horizontal, 4)
+                    }
                 }
                 .padding(.horizontal, 12)
                 .padding(.bottom, 16)
             }
             .scrollIndicators(.never)
+            .scrollBounceBehavior(.basedOnSize)
         }
     }
 
-    private func row(_ s: AddonStream, id: String) -> some View {
-        let on = s.url == player.currentURL && player.phase == .playing
-        let busy = s.url == player.switchingURL
-        let failed = player.failedURLs.contains(s.url) && !on
-        return Button {
+    private var filterChip: some View {
+        Button {
             Haptics.tick()
-            player.pick(s)
+            withAnimation(Motion.fade) { only4K.toggle() }
+        } label: {
+            Text(L("4K فقط"))
+                .font(.system(size: 12, weight: .bold))
+                .foregroundStyle(only4K ? Color.black : Color.white)
+                .padding(.horizontal, 10)
+                .frame(height: 28)
+                .background(only4K ? Color.white : Color.white.opacity(0.1), in: Capsule())
+        }
+        .buttonStyle(FlatPressStyle())
+        .accessibilityIdentifier("sources.only4K")
+        .accessibilityAddTraits(only4K ? .isSelected : [])
+    }
+
+    private func header(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(Theme.text3)
+            .padding(.top, 8)
+            .padding(.horizontal, 4)
+    }
+
+    private func audioText(_ r: SourceRow) -> String? {
+        switch SourceAudio.of(r, original: player.request.item.originalLanguage) {
+        case .original: return L("الصوت الأصلي")
+        case .dub(let code): return L("مدبلج %@", PlayerController.languageName(code) ?? code.uppercased())
+        case .multi: return L("عدة أصوات")
+        case .unknown: return nil
+        }
+    }
+
+    private func reason(_ f: SourceFailure) -> String {
+        switch f {
+        case .expired: return L("الرابط منتهي")
+        case .notVideo: return L("صفحة وليست فيلم")
+        case .refused: return L("الخادم رفض")
+        case .slow: return L("بطيء جدًا")
+        case .broken: return L("ما اشتغل")
+        }
+    }
+
+    private func row(_ r: SourceRow, id: String, isCurrent: Bool) -> some View {
+        let busy = r.url == player.switchingURL
+        let failure = isCurrent ? nil : player.failures[r.url]
+        let parts = [r.size.map { ByteSize.text($0) }, audioText(r), r.addonName].compactMap { $0 }
+        return Button {
+            guard !isCurrent || mode == .download else { return }
+            Haptics.tick()
+            onPick(r)
         } label: {
             HStack(spacing: 10) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(SourceBatches.qualityLabel(s.quality))
-                        .font(.system(size: 15, weight: .bold))
-                    Text(s.addonName)
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
+                        Text(r.qualityLabel ?? L("جودة غير معروفة"))
+                            .font(.system(size: 15, weight: .bold))
+                        if r.best && !isCurrent {
+                            Text(L("الأفضل"))
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundStyle(isCurrent ? Color.white : Color.black)
+                                .padding(.horizontal, 6)
+                                .frame(height: 18)
+                                .background(isCurrent ? Color.black : Color.white, in: Capsule())
+                        }
+                        if HDRTag.of(r.stream) != nil {
+                            Text(HDRTag.of(r.stream)!)
+                                .font(.system(size: 10, weight: .bold))
+                                .padding(.horizontal, 6)
+                                .frame(height: 18)
+                                .overlay(Capsule().strokeBorder(isCurrent ? Color.black.opacity(0.4) : Color.white.opacity(0.4), lineWidth: 1))
+                        }
+                    }
+                    Text(failure.map { reason($0) } ?? parts.joined(separator: " · "))
                         .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(on ? Color.black.opacity(0.6) : Theme.text3)
+                        .foregroundStyle(isCurrent ? Color.black.opacity(0.6) : Theme.text3)
                         .lineLimit(1)
                 }
                 Spacer(minLength: 6)
                 if busy {
-                    RingSpinner(dark: on)
-                } else if on {
-                    Image(systemName: "checkmark").font(.system(size: 13, weight: .bold))
+                    RingSpinner(dark: isCurrent, size: 18)
+                } else if isCurrent {
+                    Text(L("يعمل الآن")).font(.system(size: 11, weight: .bold))
+                } else if mode == .download {
+                    Image(systemName: "arrow.down.circle").font(.system(size: 16, weight: .semibold))
                 }
             }
-            .foregroundStyle(on ? Color.black : Color.white)
+            .foregroundStyle(isCurrent ? Color.black : Color.white)
             .padding(.horizontal, 14)
             .frame(maxWidth: .infinity)
-            .frame(height: 54)
-            .background(on ? Color.white : Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .opacity(failed ? 0.55 : 1)
+            .frame(height: 56)
+            .background(isCurrent ? Color.white : Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .opacity(failure != nil ? 0.45 : 1)
             .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
         .buttonStyle(FlatPressStyle())
-        .disabled(player.switchingURL != nil)
+        .disabled(player.switchingURL != nil && mode == .play)
         .accessibilityIdentifier(id)
+        .accessibilityValue(busy ? "loading" : (failure != nil ? "failed" : (isCurrent ? "playing" : "ready")))
     }
 
-    /// Searches inside itself; at the end it turns into grey words and rests (no toast, no popup).
-    private var moreButton: some View {
-        Button {
-            guard !searching, !noMore else { return }
-            Haptics.press()
-            searching = true
-            Task {
-                let more = await player.moreSources()
-                searching = false
-                if !more { withAnimation(Motion.fade) { noMore = true } }
-            }
-        } label: {
-            HStack(spacing: 8) {
-                if searching {
-                    RingSpinner(dark: true)
-                    Text(L("جارٍ البحث..."))
-                } else {
-                    Text(L("جرّب مصدر ثاني"))
-                }
-            }
-            .font(.system(size: 15, weight: .semibold))
-            .foregroundStyle(noMore ? Theme.text3 : Color.black)
-            .frame(maxWidth: .infinity)
-            .frame(height: 46)
-            .background(noMore ? Color.white.opacity(0.1) : Color.white, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
-            .opacity(noMore ? 0.7 : 1)
-            .animation(Motion.fade, value: searching)
-        }
-        .buttonStyle(FlatPressStyle())
-        .disabled(noMore || searching)
-        .accessibilityIdentifier("player.moreSources")
-        .accessibilityValue(noMore ? "end" : (searching ? "searching" : "ready"))
-    }
-
-    /// A sideways swipe toward the edge it came from closes it (screen points: the panel sits in a left-to-right layer).
     private var swipe: some Gesture {
         DragGesture(minimumDistance: 16)
             .onChanged { v in
@@ -770,9 +1019,26 @@ struct SourcesPanel: View {
                 if toEdge > 90 || flick > 260 {
                     onClose()
                 } else {
-                    withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { drag = 0 }
+                    withAnimation(.spring(response: 0.3, dampingFraction: 1)) { drag = 0 }
                 }
             }
+    }
+}
+
+/// HDR / Dolby Vision words in a source's name (item 38b): shown as a small outlined badge.
+enum HDRTag {
+    static func of(_ s: AddonStream) -> String? {
+        let t = " " + LanguageTagsWords.tokens(s.label).joined(separator: " ") + " "
+        if t.contains(" dv ") || t.contains(" dovi ") || t.contains(" dolby vision ") || t.contains(" dolbyvision ") { return "DV" }
+        if t.contains(" hdr10plus ") || t.contains(" hdr10 ") || t.contains(" hdr ") { return "HDR" }
+        return nil
+    }
+}
+
+/// Lowercased words of a label (letters and digits).
+enum LanguageTagsWords {
+    static func tokens(_ text: String) -> [String] {
+        text.lowercased().split { !($0.isLetter || $0.isNumber) }.map(String.init)
     }
 }
 
@@ -814,12 +1080,16 @@ struct PlayerRoundButton: View {
             action()
         } label: {
             ZStack {
+                // The icon swaps at once (no cross-fade, no symbol morph: item 16), whatever animation is running.
                 Image(systemName: icon)
                     .font(.system(size: (size * 0.4).rounded(), weight: .semibold))
                     .foregroundStyle(.white)
                     .contentTransition(.identity)
+                    .id(icon)
+                    .transition(.identity)
                     .modifier(BounceOnChange(trigger: bounce))
                     .opacity(busy ? 0 : 1)
+                    .transaction { $0.animation = nil }
                 if busy {
                     RingSpinner(size: (size * 0.36).rounded())
                 }
@@ -912,13 +1182,6 @@ struct Scrubber: View {
         .accessibilityValue(PlaybackServices.clock(shown))
         .accessibilityIdentifier("player.scrubber")
     }
-}
-
-/// VLC draws into this view.
-struct VideoSurface: UIViewRepresentable {
-    let view: UIView
-    func makeUIView(context: Context) -> UIView { view }
-    func updateUIView(_ uiView: UIView, context: Context) {}
 }
 
 /// The add-on subtitle line, drawn by the app: white text only (black and white rule) with his size and style,

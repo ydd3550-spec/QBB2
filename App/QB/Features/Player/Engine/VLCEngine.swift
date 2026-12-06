@@ -1,0 +1,537 @@
+import Foundation
+import UIKit
+import ObjectiveC
+import MobileVLCKit
+import QBKit
+
+/// MobileVLCKit 3 draws from its own thread and asks UIKit for layer actions off the main thread, which iOS 26 objects
+/// to. Its video view answers "no action" off the main thread (the main thread keeps UIKit's answer). From old QB.
+enum VLCLayerGuard {
+    private static let done: Bool = {
+        guard let viewClass = NSClassFromString("VLCOpenGLES2VideoView"),
+              let parent = class_getSuperclass(viewClass) else { return false }
+        let selector = NSSelectorFromString("actionForLayer:forKey:")
+        guard let inherited = class_getInstanceMethod(parent, selector) else { return false }
+        typealias Action = @convention(c) (AnyObject, Selector, CALayer, NSString) -> AnyObject?
+        let original = unsafeBitCast(method_getImplementation(inherited), to: Action.self)
+        let answer: @convention(block) (AnyObject, CALayer, NSString) -> AnyObject? = { view, layer, key in
+            if Thread.isMainThread { return original(view, selector, layer, key) }
+            return NSNull()
+        }
+        return class_addMethod(viewClass, selector, imp_implementationWithBlock(answer), method_getTypeEncoding(inherited))
+    }()
+
+    static func install() { _ = done }
+}
+
+/// VLC's drawing view: when its size changes or the app comes back, VLC is told again (VLC on iOS ignores a size
+/// change that happens while the app is not active, and then draws stretched).
+final class VLCDrawView: UIView {
+    private var lastSize: CGSize = .zero
+    private var pending: [DispatchWorkItem] = []
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .black
+        isUserInteractionEnabled = false
+        autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        for sub in subviews where sub.frame != bounds { sub.frame = bounds }
+        if bounds.size != lastSize {
+            lastSize = bounds.size
+            relayoutSoon()
+        }
+    }
+
+    func relayoutSoon() {
+        pending.forEach { $0.cancel() }
+        pending = [0.15, 0.6].map { delay in
+            let w = DispatchWorkItem { [weak self] in
+                guard let self, self.window != nil, UIApplication.shared.applicationState == .active else { return }
+                func touch(_ v: UIView) { v.setNeedsLayout(); v.layoutIfNeeded(); v.subviews.forEach(touch) }
+                for s in self.subviews { s.frame = self.bounds; touch(s) }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: w)
+            return w
+        }
+    }
+}
+
+/// VLC engine (MKV, AVI, TS, WebM and anything AVPlayer cannot open). Written fresh for QBB2-10 with old QB build
+/// 30 as the reference for what worked: commands on one queue off the main thread (libVLC can block its caller,
+/// most of all stop() on a dead connection, which froze the app after the lock screen: item 34), the 1.5 s start
+/// buffer, hardware decoding first, seek holding, the background parking of the picture. Its fault is fixed: a
+/// frozen picture is cured by restarting the output AND seeking to the same second (FreezeWatch), so the decoder
+/// starts from a key frame instead of waiting for the next one.
+@MainActor
+final class VLCEngine: PlayerEngine {
+    let name = "VLC"
+    private let draw = VLCDrawView()
+    var view: UIView { draw }
+
+    private let player = VLCMediaPlayer()
+    private let commands = DispatchQueue(label: "qb.vlc", qos: .userInitiated)
+    private var ticker: Timer?
+    var onChange: (() -> Void)?
+
+    private(set) var state: EngineState = .idle {
+        didSet { if state != oldValue { onChange?() } }
+    }
+    private(set) var time: Double = 0
+    private(set) var duration: Double?
+    private(set) var audioTracks: [EngineTrack] = []
+    private(set) var currentAudio: Int32 = -1
+    private(set) var embeddedSubtitles: [EngineTrack] = []
+    private(set) var currentEmbeddedSubtitle: Int32 = -1
+    private(set) var videoHeight: Int?
+    var loadedAhead: Double? { nil }
+
+    private var url: URL?
+    private var headers: [String: String] = [:]
+    private var maxHeight: Int?
+    private var started = false
+    private var shut = false
+    private var opened = false
+    private var hasPlayed = false
+    private var wantsPlay = true
+    private var muted = false
+    private var loadStarted = Date()
+    private var lastTime: Double = -1
+    private var lastMove = Date()
+    private var seekHold = SeekHold()
+    private var trackSignature = ""
+    private var lastTrackRead = Date.distantPast
+    private var freeze = FreezeWatch()
+    private var resumeAt: Double = 0
+    private var resumeChecked = false
+    private var parkedVideo: Int32?
+    private var observers: [NSObjectProtocol] = []
+    /// For the subtitle clock: VLC's last time and when it changed, and the time of the last frame drawn.
+    private var clockTime: Double = 0
+    private var clockAt = Date.distantPast
+    private var frames = 0
+    private var framesAt = Date()
+    private var frameTime: Double = 0
+    private var subDelay: Double = 0
+    private static var uptime: TimeInterval { ProcessInfo.processInfo.systemUptime }
+
+    /// Network buffer before the first frame (StartBuffer): 1.5 s, 5 s once this app session stalled.
+    nonisolated(unsafe) static var cachingMs = StartBuffer.fastMs
+
+    func load(url: URL, headers: [String: String], start: Double, muted: Bool, maxHeight: Int?) {
+        guard !started else { return }
+        started = true
+        VLCLayerGuard.install()
+        self.url = url
+        self.headers = headers
+        self.maxHeight = maxHeight
+        self.muted = muted
+        resumeAt = start
+        if start > 1 {
+            seekHold.begin(start, now: Self.uptime)
+            time = start
+        }
+        observeApp()
+        player.drawable = draw
+        player.media = makeMedia(start: start)
+        state = .loading
+        loadStarted = Date()
+        AudioSession.shared.activate()
+        let box = Unchecked(player)
+        commands.async {
+            box.value.play()
+            if muted { box.value.audio?.isMuted = true }
+        }
+        startTicker()
+    }
+
+    private func makeMedia(start: Double) -> VLCMedia {
+        let media = VLCMedia(url: url!)
+        for (k, v) in headers.sorted(by: { $0.key < $1.key }) {
+            let clean = v.replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: "\r", with: " ")
+            switch k.lowercased() {
+            case "user-agent": media.addOption(":http-user-agent=\(clean)")
+            case "referer", "referrer": media.addOption(":http-referrer=\(clean)")
+            default: break
+            }
+        }
+        if start >= 1 { media.addOption(":start-time=\(String(format: "%.2f", start))") }
+        media.addOption(":network-caching=\(Self.cachingMs)")
+        media.addOption(":http-reconnect")
+        // Hardware decoding (VideoToolbox) first, software only for what the hardware cannot do. QBB2-9 never asked
+        // for it; 4K HEVC 10-bit then fell back to software on some files, the picture ran behind the sound and the
+        // subtitles looked late (item 26).
+        media.addOption(":codec=videotoolbox,any")
+        media.addOption(":no-osd")
+        media.addOption(":no-video-title-show")
+        // Frame and byte counters (the frozen-picture watch, the network pill).
+        media.addOption(":stats")
+        if let h = maxHeight { media.addOption(":adaptive-maxheight=\(h)") }
+        return media
+    }
+
+    private func startTicker() {
+        ticker?.invalidate()
+        let t = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.poll() }
+        }
+        RunLoop.main.add(t, forMode: .common)
+        ticker = t
+    }
+
+    // MARK: reading the player
+
+    private func poll() {
+        guard started, !shut else { return }
+        let s = player.state
+        switch s {
+        case .opening, .buffering, .esAdded:
+            opened = true
+        case .error:
+            fail("error")
+            return
+        case .ended:
+            if hasPlayed { state = .ended; return }
+            fail("ended")
+            return
+        case .stopped:
+            // "Stopped" before VLC was even seen opening is VLC not reporting yet (old QB's rule).
+            if opened || hasPlayed {
+                if hasPlayed, let d = duration, FilmEnd.reached(time: time, duration: d) { state = .ended; return }
+                if hasPlayed || opened { fail("stopped"); return }
+            }
+        default:
+            break
+        }
+        let now = Self.uptime
+        let t = Double(player.time.intValue) / 1000
+        if t.isFinite, t >= 0 {
+            time = seekHold.resolve(reported: t, now: now)
+            if !seekHold.isPending, t != clockTime {
+                clockTime = t
+                clockAt = Date()
+            }
+        }
+        if t > 0.05, abs(t - lastTime) > 0.05 {
+            lastTime = t
+            lastMove = Date()
+            if !hasPlayed {
+                hasPlayed = true
+                if subDelay != 0 { player.currentVideoSubTitleDelay = Int(subDelay * 1_000_000) }
+            }
+        }
+        // VLC sometimes ignores start-time on network links: once it plays, it is taken there.
+        if hasPlayed, !resumeChecked, resumeAt > 1 {
+            resumeChecked = true
+            if t < resumeAt - 2 { seek(to: resumeAt) }
+        }
+        let len = Double(player.media?.length.intValue ?? 0) / 1000
+        if len > 1 { duration = len }
+        let size = player.videoSize
+        if size.height > 0 { videoHeight = Int(size.height) }
+        // Frames drawn: the subtitle clock stops at the last frame when the picture falls behind.
+        if let stats = player.media?.statistics {
+            let shown = Int(stats.displayedPictures)
+            if shown != frames {
+                frames = shown
+                framesAt = Date()
+                frameTime = time
+            }
+            let moving = player.isPlaying && wantsPlay && !seekHold.isPending && parkedVideo == nil
+                && UIApplication.shared.applicationState == .active
+            switch freeze.feed(frames: shown, time: time, moving: moving, now: now) {
+            case .restartAndSeek: restartPicture(seek: true)
+            case .reopen: reload(at: max(0, min(time, frameTime)))
+            case .giveUp, .none: break
+            }
+        }
+        if player.isPlaying {
+            state = hasPlayed ? .playing : .loading
+        } else if s == .paused {
+            state = hasPlayed ? .paused : .loading
+        } else if hasPlayed, wantsPlay, Date().timeIntervalSince(lastMove) < 0.6 {
+            // Back from the background VLC can play while still saying "opening": the time moving means playing.
+            state = .playing
+        }
+        if Date().timeIntervalSince(lastTrackRead) >= 1 || s == .esAdded {
+            lastTrackRead = Date()
+            readTracks()
+        }
+    }
+
+    var displayTime: Double {
+        guard state == .playing, !seekHold.isPending, clockAt != .distantPast else { return time }
+        // The picture has not moved for a while (frames come in steps of about a second in VLC's counter): hold at
+        // the last frame so the line never runs ahead of a stuck picture.
+        if Date().timeIntervalSince(framesAt) > 1.6, frames > 0 { return min(time, max(frameTime, clockTime)) }
+        let ahead = min(Date().timeIntervalSince(clockAt), 0.6)
+        return max(time, clockTime + ahead)
+    }
+
+    var hasPicture: Bool {
+        if frames > 0 { return true }
+        guard let media = player.media else { return false }
+        if media.statistics.displayedPictures > 0 { return true }
+        // A sound-only file: playing for 3 s with no video track.
+        return hasPlayed && player.numberOfVideoTracks <= 0 && time > 3
+    }
+
+    var readBytes: Int64? {
+        guard let media = player.media else { return nil }
+        return Int64(media.statistics.readBytes)
+    }
+
+    /// Re-read until the track lists stop changing (QBB2-9 read them only while the list was empty, so tracks that
+    /// appeared a moment later were never listed and the الصوت button stayed hidden: item 6).
+    private func readTracks() {
+        let sig = "\(player.numberOfAudioTracks)|\(player.numberOfSubtitlesTracks)|\(player.currentAudioTrackIndex)|\(player.currentVideoSubTitleIndex)"
+        guard sig != trackSignature else { return }
+        trackSignature = sig
+        audioTracks = Self.list(player.audioTrackNames, player.audioTrackIndexes)
+        embeddedSubtitles = Self.list(player.videoSubTitlesNames, player.videoSubTitlesIndexes)
+        currentAudio = player.currentAudioTrackIndex
+        currentEmbeddedSubtitle = player.currentVideoSubTitleIndex
+        onChange?()
+    }
+
+    private static func list(_ names: [Any], _ ids: [Any]) -> [EngineTrack] {
+        zip(names, ids).compactMap { name, id in
+            guard let n = (id as? NSNumber)?.int32Value, n >= 0 else { return nil }
+            return EngineTrack(id: n, name: (name as? String) ?? "\(n)")
+        }
+    }
+
+    private func fail(_ reason: String) {
+        guard !state.isFailed else { return }
+        state = .failed(reason)
+    }
+
+    // MARK: commands
+
+    func play() {
+        guard started, !shut else { return }
+        wantsPlay = true
+        // The session is turned on before VLC starts its sound, so sound and picture start together (item 15).
+        AudioSession.shared.activate()
+        lastMove = Date()
+        let box = Unchecked(player)
+        commands.async { box.value.play() }
+        if hasPlayed { state = .playing }
+    }
+
+    func pause() {
+        guard started, !shut else { return }
+        wantsPlay = false
+        let box = Unchecked(player)
+        // A plain pause: no seek (the paused frame must not jump).
+        commands.async { box.value.pause() }
+        if hasPlayed { state = .paused }
+        AudioSession.shared.keepActiveWhilePaused()
+    }
+
+    func seek(to seconds: Double) {
+        guard started, !shut else { return }
+        let target = max(0, seconds)
+        seekHold.begin(target, now: Self.uptime)
+        time = target
+        clockTime = target
+        clockAt = .distantPast
+        frameTime = target
+        lastMove = Date()
+        let box = Unchecked(player)
+        let ms = Int32(clamping: Int(target * 1000))
+        commands.async {
+            guard box.value.isSeekable else { return }
+            box.value.time = VLCTime(int: ms)
+        }
+    }
+
+    func setMuted(_ on: Bool) {
+        muted = on
+        let box = Unchecked(player)
+        commands.async { box.value.audio?.isMuted = on }
+    }
+
+    func selectAudio(_ id: Int32) {
+        player.currentAudioTrackIndex = id
+        trackSignature = ""
+        readTracks()
+    }
+
+    func selectEmbeddedSubtitle(_ id: Int32?) {
+        player.currentVideoSubTitleIndex = id ?? -1
+        trackSignature = ""
+        readTracks()
+    }
+
+    func setEmbeddedSubtitleDelay(_ seconds: Double) {
+        subDelay = seconds
+        player.currentVideoSubTitleDelay = Int(seconds * 1_000_000)
+    }
+
+    func setMaxHeight(_ height: Int?) { maxHeight = height }
+
+    /// The same link again at this second, on the same view; the sound track he chose is kept.
+    func reload(at seconds: Double) {
+        guard started, !shut, url != nil else { return }
+        let keepAudio = currentAudio
+        let keepSub = currentEmbeddedSubtitle
+        let media = makeMedia(start: seconds)
+        let box = Unchecked(player)
+        let wasPlaying = wantsPlay
+        let muted = self.muted
+        resumeAt = seconds
+        resumeChecked = false
+        hasPlayed = false
+        opened = false
+        frames = 0
+        freeze.reset()
+        trackSignature = ""
+        if seconds > 1 { seekHold.begin(seconds, now: Self.uptime) }
+        time = seconds
+        state = .loading
+        loadStarted = Date()
+        AudioSession.shared.activate()
+        commands.async {
+            let p = box.value
+            p.stop()
+            p.media = media
+            p.play()
+            if muted { p.audio?.isMuted = true }
+            // The tracks he chose come back once the new connection lists them.
+            Thread.sleep(forTimeInterval: 1.2)
+            if keepAudio >= 0 { p.currentAudioTrackIndex = keepAudio }
+            if keepSub >= 0 { p.currentVideoSubTitleIndex = keepSub }
+            if !wasPlaying { p.pause() }
+        }
+        DispatchQueue.main.async { [weak self] in self?.draw.relayoutSoon() }
+    }
+
+    /// Restarts the video output on the same connection; with `seek`, also jumps to the same second so the decoder
+    /// starts from the key frame before it (the picture comes back at once).
+    private func restartPicture(seek: Bool) {
+        guard started, !shut else { return }
+        player.drawable = draw
+        let box = Unchecked(player)
+        let at = Int32(clamping: Int(max(0, time) * 1000))
+        commands.async {
+            let p = box.value
+            var track = p.currentVideoTrackIndex
+            if track < 0 { track = (p.videoTrackIndexes as? [NSNumber])?.map(\.int32Value).first { $0 >= 0 } ?? -1 }
+            guard track >= 0 else { return }
+            p.currentVideoTrackIndex = -1
+            p.currentVideoTrackIndex = track
+            if seek, p.isSeekable { p.time = VLCTime(int: at) }
+        }
+        draw.relayoutSoon()
+    }
+
+    /// Black bars inside the picture cut away (`contentShare` = share of the height that is real picture), nil puts
+    /// the full frame back. The picture keeps its shape (VLC crops to the picture's own proportions).
+    func crop(contentShare: Double?) {
+        let box = Unchecked(player)
+        let size = player.videoSize
+        var ratio: String?
+        if let k = contentShare, size.width > 0, size.height > 0 {
+            ratio = "\(Int(size.width.rounded())):\(Int((size.height * k).rounded()))"
+        }
+        commands.async {
+            if let ratio {
+                ratio.withCString { box.value.videoCropGeometry = UnsafeMutablePointer(mutating: $0) }
+            } else {
+                box.value.videoCropGeometry = nil
+            }
+            box.value.scaleFactor = 0
+        }
+        draw.relayoutSoon()
+    }
+
+    // MARK: background
+
+    private func observeApp() {
+        let c = NotificationCenter.default
+        observers.append(c.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.park() }
+        })
+    }
+
+    /// In the background VLC's picture output does not survive: the video track is turned off (as the VLC app does)
+    /// and rebuilt on return.
+    private func park() {
+        guard started, !shut, parkedVideo == nil else { return }
+        let current = player.currentVideoTrackIndex
+        guard current >= 0 else { return }
+        parkedVideo = current
+        let box = Unchecked(player)
+        commands.async { box.value.currentVideoTrackIndex = -1 }
+    }
+
+    func cameBack() {
+        guard started, !shut else { return }
+        AudioSession.shared.activate()
+        player.drawable = draw
+        if let track = parkedVideo {
+            parkedVideo = nil
+            let box = Unchecked(player)
+            let at = Int32(clamping: Int(max(0, time) * 1000))
+            let paused = !wantsPlay
+            commands.async {
+                let p = box.value
+                p.currentVideoTrackIndex = track
+                // A seek to the same second brings a real frame back at once (paused or not).
+                if p.isSeekable { p.time = VLCTime(int: at) }
+                if paused {
+                    Thread.sleep(forTimeInterval: 0.3)
+                    if !p.isPlaying { p.gotoNextFrame() }
+                }
+            }
+        }
+        freeze.reset()
+        draw.relayoutSoon()
+    }
+
+    func shutdown() {
+        guard !shut else { return }
+        shut = true
+        ticker?.invalidate()
+        ticker = nil
+        observers.forEach { NotificationCenter.default.removeObserver($0) }
+        observers = []
+        state = .idle
+        guard started else { return }
+        let box = Unchecked(player)
+        let v = Unchecked(draw)
+        Self.stopping += 1
+        // stop() can block for seconds on a dead connection: never on the main thread.
+        commands.async {
+            box.value.stop()
+            DispatchQueue.main.async {
+                box.value.drawable = nil
+                v.value.removeFromSuperview()
+                VLCEngine.stopping = max(0, VLCEngine.stopping - 1)
+            }
+        }
+    }
+
+    /// VLC copies still closing their connection.
+    nonisolated(unsafe) static var stopping = 0
+
+    func captureFrame() async -> UIImage? {
+        guard started, !shut, player.hasVideoOut, parkedVideo == nil else { return nil }
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent("qb-frame-\(UUID().uuidString).png").path
+        defer { try? FileManager.default.removeItem(atPath: path) }
+        player.saveVideoSnapshot(at: path, withWidth: 1280, andHeight: 0)
+        for _ in 0..<24 {
+            try? await Task.sleep(nanoseconds: 30_000_000)
+            if shut { return nil }
+            if let img = UIImage(contentsOfFile: path), img.size.width > 0 { return img }
+        }
+        return nil
+    }
+}

@@ -48,38 +48,11 @@ struct DownloadButton: View {
             Haptics.press()
             action()
         } label: {
-            ZStack {
-                switch state {
-                case .some(.done):
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 16, weight: .bold))
-                        .transition(.opacity)
-                case .some(.finding), .some(.downloading):
-                    ZStack {
-                        Circle().stroke(Color.white.opacity(0.2), lineWidth: 2.5)
-                        if state == .finding {
-                            RingSpinner(size: 22)
-                        } else {
-                            Circle()
-                                .trim(from: 0, to: max(0.02, record?.fraction ?? 0))
-                                .stroke(Color.white, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
-                                .rotationEffect(.degrees(-90))
-                                .animation(.linear(duration: 0.5), value: record?.fraction ?? 0)
-                        }
-                    }
-                    .frame(width: 22, height: 22)
-                    .transition(.opacity)
-                default:
-                    Image(systemName: "arrow.down")
-                        .font(.system(size: 16, weight: .bold))
-                        .transition(.opacity)
-                }
-            }
-            .foregroundStyle(.white)
-            .frame(width: 48, height: 48)
-            .siteGlass(12)
-            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .animation(Motion.fade, value: state)
+            DownloadRing(state: state, fraction: record?.fraction ?? 0, size: 24)
+                .foregroundStyle(.white)
+                .frame(width: 48, height: 48)
+                .siteGlass(12)
+                .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .buttonStyle(PressStyle(haptic: false))
         .shake(shakes)
@@ -93,7 +66,47 @@ struct DownloadButton: View {
         case .some(.downloading): return "downloading"
         case .some(.finding): return "finding"
         case .some(.stopped): return "stopped"
+        case .some(.paused): return "paused"
         case .none: return "none"
         }
+    }
+}
+
+/// The App Store's download look (item 10b): a thin ring that fills with the progress and a small square in the
+/// middle while it downloads (tap = pause); paused shows the ring where it stopped and a down arrow (tap = go on);
+/// done shows a check. Black, white and grey only.
+struct DownloadRing: View {
+    let state: DownloadList.State?
+    let fraction: Double
+    var size: CGFloat = 24
+
+    var body: some View {
+        ZStack {
+            switch state {
+            case .some(.done):
+                Image(systemName: "checkmark").font(.system(size: size * 0.66, weight: .bold))
+            case .some(.finding):
+                RingSpinner(size: size)
+            case .some(.downloading), .some(.paused), .some(.stopped):
+                Circle().stroke(Color.white.opacity(0.22), lineWidth: 2.5)
+                Circle()
+                    .trim(from: 0, to: max(0.02, fraction))
+                    .stroke(Color.white, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                    .animation(.linear(duration: 0.5), value: fraction)
+                if state == .downloading {
+                    RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                        .fill(Color.white)
+                        .frame(width: size * 0.32, height: size * 0.32)
+                } else {
+                    Image(systemName: "arrow.down").font(.system(size: size * 0.42, weight: .heavy))
+                }
+            case .none:
+                Image(systemName: "arrow.down").font(.system(size: size * 0.66, weight: .bold))
+            }
+        }
+        .frame(width: size, height: size)
+        .environment(\.layoutDirection, .leftToRight)
+        .transaction { $0.animation = nil }
     }
 }

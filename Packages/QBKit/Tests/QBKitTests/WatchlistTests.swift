@@ -1,0 +1,63 @@
+import XCTest
+@testable import QBKit
+
+// QBB2-10 item 33: قائمتك (favorites) stays reliable.
+final class WatchlistTests: XCTestCase {
+    private let film = MediaItem(tmdbID: 1, kind: .movie, title: "A")
+    private let show = MediaItem(tmdbID: 2, kind: .tv, title: "B")
+
+    func testToggleAddsOnTopAndRemoves() {
+        var w = Watchlist()
+        XCTAssertTrue(w.toggle(film))
+        XCTAssertTrue(w.toggle(show))
+        XCTAssertEqual(w.items.map(\.id), ["tv-2", "movie-1"])
+        XCTAssertFalse(w.toggle(film))
+        XCTAssertEqual(w.items.map(\.id), ["tv-2"])
+        XCTAssertFalse(w.contains(film))
+    }
+
+    func testSameIdOnceEvenWithAnotherTitle() {
+        var w = Watchlist(items: [film, film.renamed("Other")])
+        XCTAssertEqual(w.items.count, 1)
+        w.add(film.renamed("Again"))
+        XCTAssertEqual(w.items.count, 1)
+        XCTAssertTrue(w.contains(film.renamed("x")))
+    }
+
+    func testShownKeepsEverySavedTitleAndFiltersByKind() {
+        let w = Watchlist(items: [film, show])
+        XCTAssertEqual(w.shown(kind: nil).count, 2, "titles he is watching still show in قائمتك")
+        XCTAssertEqual(w.shown(kind: .movie).map(\.id), ["movie-1"])
+        XCTAssertEqual(w.shown(kind: .tv).map(\.id), ["tv-2"])
+    }
+
+    func testRoundTrip() {
+        let w = Watchlist(items: [film, show])
+        XCTAssertEqual(Watchlist.decode(w.encoded()), w)
+    }
+
+    func testBrokenEntryDoesNotEmptyTheList() throws {
+        let good = String(data: Watchlist(items: [film, show]).encoded(), encoding: .utf8)!
+        let mixed = good.replacingOccurrences(of: "[{", with: "[{\"broken\":true},{")
+        let w = try XCTUnwrap(Watchlist.decode(Data(mixed.utf8)))
+        XCTAssertEqual(w.items.map(\.id), ["movie-1", "tv-2"])
+    }
+
+    func testNotAListIsNil() {
+        XCTAssertNil(Watchlist.decode(Data("{oops".utf8)))
+    }
+
+    func testQuickWritesLandInOrder() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("wl-\(UUID().uuidString).json")
+        let writer = OrderedFileWriter(url: url)
+        var w = Watchlist()
+        for i in 0..<50 {
+            w.toggle(MediaItem(tmdbID: i % 3, kind: .movie, title: "\(i)"))
+            writer.write(w.encoded())
+        }
+        writer.flush()
+        let saved = try XCTUnwrap(Watchlist.decode(Data(contentsOf: url)))
+        XCTAssertEqual(saved.items.map(\.id), w.items.map(\.id))
+        try? FileManager.default.removeItem(at: url)
+    }
+}

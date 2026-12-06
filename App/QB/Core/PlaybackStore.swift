@@ -23,6 +23,8 @@ enum PlaybackServices {
 final class AddonsStore: ObservableObject {
     @Published private(set) var list: AddonList
     private static let key = "addons.v1"
+    /// The app's one store (for work that runs outside a view, like saving a download's subtitle).
+    static weak var current: AddonsStore?
 
     init() {
         if let data = UserDefaults.standard.data(forKey: Self.key), let saved = try? JSONDecoder().decode(AddonList.self, from: data) {
@@ -30,6 +32,7 @@ final class AddonsStore: ObservableObject {
         } else {
             list = AddonList()
         }
+        AddonsStore.current = self
     }
 
     var items: [InstalledAddon] { list.items }

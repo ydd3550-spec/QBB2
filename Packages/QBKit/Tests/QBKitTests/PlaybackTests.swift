@@ -78,8 +78,8 @@ final class AddonManifestTests: XCTestCase {
     }
 
     func testConfigureLinkAndResourceURLs() {
-        XCTAssertEqual(AddonLink.manifestURL("https://torrentio.strem.fun/configure")?.absoluteString,
-                       "https://torrentio.strem.fun/manifest.json")
+        XCTAssertEqual(AddonLink.manifestURL("https://addon.example.com/configure")?.absoluteString,
+                       "https://addon.example.com/manifest.json")
         XCTAssertEqual(AddonLink.manifestURL("https://a.com/opt=1/configure")?.absoluteString,
                        "https://a.com/opt=1/manifest.json")
         let base = URL(string: "https://a.com/cfg/manifest.json")!

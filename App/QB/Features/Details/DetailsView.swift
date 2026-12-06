@@ -30,6 +30,8 @@ private struct DetailsContent: View {
     @State private var showRest = false
     @State private var trailerShakes = 0
     @State private var downloadShakes = 0
+    /// The film or episode whose download file he is picking (the list of files, item 11).
+    @State private var pickDownload: (season: Int?, episode: Int?, name: String?)?
     @ObservedObject private var history = HistoryStore.shared
     @ObservedObject private var downloads = DownloadManager.shared
     /// False when the page opened with its full data in hand (prefetched): everything is drawn in the first frame
@@ -53,9 +55,11 @@ private struct DetailsContent: View {
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: 0) {
                     header(w: w)
-                    // Lazy: the sections further down (episodes, photos, cast, similar) are built only as they come
-                    // near the screen, so the card opens with just what is visible.
-                    LazyVStack(alignment: .leading, spacing: 24) {
+                    // QBB2-10 (item 36): a plain stack. The lazy stack re-measured its tall, variable rows (chips that
+                    // wrap, the episodes strip, a lazy grid inside it) again and again while scrolling, which froze
+                    // the page on the way down. The sections below the fold still come a moment after the page is
+                    // on screen (showRest), and every picture still loads only when it is near the screen.
+                    VStack(alignment: .leading, spacing: 24) {
                         titleBlock
                         actions
                         if loading {
@@ -108,6 +112,16 @@ private struct DetailsContent: View {
             Task { @MainActor in openMs = ms }
         }
         .task { await model.load() }
+        .sheet(isPresented: Binding(get: { pickDownload != nil }, set: { if !$0 { pickDownload = nil } })) {
+            if let t = pickDownload {
+                DownloadPicker(item: item, season: t.season, episode: t.episode, episodeName: t.name) { pickDownload = nil }
+                    .environmentObject(app)
+                    .presentationDetents([.medium, .large])
+                    .presentationBackground(Theme.layer1)
+                    .presentationCornerRadius(24)
+                    .environment(\.layoutDirection, app.language.direction)
+            }
+        }
         .screenID("details")
     }
 
@@ -238,6 +252,13 @@ private struct DetailsContent: View {
                     DownloadButton(record: downloads.record(for: downloadKey(target)), shakes: downloadShakes) {
                         download(target)
                     }
+                    .contextMenu {
+                        if let r = downloads.record(for: downloadKey(target)), r.state != .done {
+                            Button(role: .destructive) { downloads.cancel(r.id) } label: {
+                                Label(L("إلغاء التنزيل"), systemImage: "xmark")
+                            }
+                        }
+                    }
                     .accessibilityIdentifier("details.download")
                 }
             }
@@ -351,31 +372,27 @@ private struct DetailsContent: View {
         PlaybackKey(tmdbID: item.tmdbID, kind: item.kind, season: t.season, episode: t.episode)
     }
 
+    /// Tap: none → pick the file (item 11); downloading → pause; paused or cut off → go on from the same point;
+    /// done → التنزيلات. Hold: cancel (item 10).
     private func download(_ t: (season: Int?, episode: Int?, name: String?)) {
         let key = downloadKey(t)
         if let r = downloads.record(for: key) {
             switch r.state {
             case .done:
-                // Saved: its place in التنزيلات.
                 app.tab = .downloads
                 CardStack.shared.removeAll()
-            case .stopped:
-                downloads.retry(r, addons: app.addons.enabled, tmdb: app.tmdb) { downloadShakes += 1 }
-            case .finding, .downloading:
-                Haptics.tick()
+            case .downloading, .finding:
+                downloads.pause(r.id)
+            case .paused, .stopped:
+                if r.source != nil { downloads.resume(r.id) } else { pickDownload = t }
             }
             return
         }
         guard !app.addons.enabled.isEmpty else {
-            // No add-on yet: the sources page, where he adds one.
             app.showSources = true
             return
         }
-        downloads.start(item: item, season: t.season, episode: t.episode, episodeName: t.name,
-                        addons: app.addons.enabled, tmdb: app.tmdb) {
-            Haptics.error()
-            downloadShakes += 1
-        }
+        pickDownload = t
     }
 
     // MARK: story
@@ -642,10 +659,16 @@ private struct DetailsContent: View {
             let col = floor((w - Theme.pad * 2 - 16) / 3)
             VStack(alignment: .leading, spacing: Theme.headerGap) {
                 SectionHeader(title: L("أعمال مشابهة"))
-                LazyVGrid(columns: Array(repeating: GridItem(.fixed(col), spacing: 8), count: 3), spacing: 12) {
-                    ForEach(Array(similar.filter { $0.id != item.id }.enumerated()), id: \.element.id) { i, s in
-                        CardLink(item: s, source: "similar|\(s.id)", identifier: "similar.\(i)") {
-                            PosterCard(item: s, width: col)
+                // Rows of three in a plain grid (no lazy grid inside the page: item 36).
+                let list = Array(similar.filter { $0.id != item.id }.prefix(18).enumerated())
+                Grid(alignment: .topLeading, horizontalSpacing: 8, verticalSpacing: 12) {
+                    ForEach(0..<((list.count + 2) / 3), id: \.self) { r in
+                        GridRow {
+                            ForEach(list[(r * 3)..<min(list.count, r * 3 + 3)], id: \.element.id) { pair in
+                                CardLink(item: pair.element, source: "similar|\(pair.element.id)", identifier: "similar.\(pair.offset)") {
+                                    PosterCard(item: pair.element, width: col)
+                                }
+                            }
                         }
                     }
                 }

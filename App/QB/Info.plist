@@ -53,6 +53,17 @@
 	</dict>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>QBB2 يحفظ الصور اللي تختارها في الصور.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>QBB2 يسمع كلام الفيلم على جهازك فقط عشان يطابق الترجمة مع الكلام.</string>
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>lenna</string>
+		<string>infuse</string>
+		<string>vlc-x-callback</string>
+		<string>outplayer</string>
+		<string>vidhub</string>
+		<string>senplayer</string>
+	</array>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>QBB2 يتصل بالإضافات والخوادم على شبكتك المحلية لتشغيل الفيديو.</string>
 	<key>UIBackgroundModes</key>

@@ -25,7 +25,8 @@ struct DownloadsView: View {
                     VStack(spacing: 10) {
                         ForEach(Array(downloads.list.items.enumerated()), id: \.element.id) { i, r in
                             DownloadRow(record: r, index: i, shakes: shakes[r.id] ?? 0,
-                                        onPlay: { play(r) }, onAction: { act(r) })
+                                        onPlay: { play(r) }, onAction: { act(r) },
+                                        onCancel: { withAnimation(Motion.open) { downloads.cancel(r.id) } })
                                 .transition(.opacity)
                         }
                     }
@@ -78,11 +79,14 @@ struct DownloadsView: View {
                                                  episodeName: r.episodeName)
     }
 
+    /// Done: delete. Downloading: pause. Paused or cut off: go on from the same point (item 10).
     private func act(_ r: DownloadList.Record) {
         switch r.state {
-        case .done, .finding, .downloading:
+        case .done:
             withAnimation(Motion.open) { downloads.remove(r.id) }
-        case .stopped:
+        case .finding, .downloading:
+            downloads.pause(r.id)
+        case .paused, .stopped:
             downloads.retry(r, addons: app.addons.enabled, tmdb: app.tmdb) {
                 Haptics.error()
                 shakes[r.id, default: 0] += 1
@@ -98,6 +102,7 @@ struct DownloadRow: View {
     let shakes: Int
     let onPlay: () -> Void
     let onAction: () -> Void
+    var onCancel: () -> Void = {}
 
     private var detail: String {
         if let s = record.season, let e = record.episode {
@@ -116,22 +121,17 @@ struct DownloadRow: View {
             let pct = Int((record.fraction * 100).rounded())
             return record.total > 0 ? "\(pct)% · " + ByteSize.text(record.total) : L("جارٍ التنزيل...")
         case .stopped: return L("متوقف")
-        }
-    }
-
-    private var actionIcon: String {
-        switch record.state {
-        case .done: return "trash"
-        case .finding, .downloading: return "xmark"
-        case .stopped: return "arrow.clockwise"
+        case .paused:
+            let pct = Int((record.fraction * 100).rounded())
+            return L("موقوف مؤقتًا") + (record.total > 0 ? " · \(pct)%" : "")
         }
     }
 
     private var actionLabel: String {
         switch record.state {
         case .done: return L("حذف")
-        case .finding, .downloading: return L("إيقاف")
-        case .stopped: return L("أعد التنزيل")
+        case .finding, .downloading: return L("إيقاف مؤقت")
+        case .stopped, .paused: return L("متابعة التنزيل")
         }
     }
 
@@ -170,7 +170,7 @@ struct DownloadRow: View {
                             }
                         }
                         .frame(height: 3)
-                        .opacity(record.state == .downloading ? 1 : 0)
+                        .opacity(record.state == .downloading || record.state == .paused ? 1 : 0)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -184,10 +184,14 @@ struct DownloadRow: View {
                 Haptics.press()
                 onAction()
             } label: {
-                Image(systemName: actionIcon)
-                    .font(.system(size: 14, weight: .bold))
+                Group {
+                    if record.state == .done {
+                        Image(systemName: "trash").font(.system(size: 14, weight: .bold))
+                    } else {
+                        DownloadRing(state: record.state, fraction: record.fraction, size: 22)
+                    }
+                }
                     .foregroundStyle(.white)
-                    .contentTransition(.symbolEffect(.replace))
                     .frame(width: 40, height: 40)
                     .siteGlass(20)
                     .frame(width: 44, height: 44)
@@ -198,6 +202,23 @@ struct DownloadRow: View {
             .accessibilityLabel(actionLabel)
             .accessibilityIdentifier("downloads.action.\(index)")
             .accessibilityValue(record.state.rawValue)
+            if record.state != .done {
+                // Cancel: the download and its part of the file go away.
+                Button {
+                    Haptics.press()
+                    onCancel()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(Theme.text2)
+                        .frame(width: 32, height: 32)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(FlatPressStyle())
+                .accessibilityLabel(L("إلغاء التنزيل"))
+                .accessibilityIdentifier("downloads.cancel.\(index)")
+            }
         }
         .padding(10)
         .background(Theme.layer2, in: RoundedRectangle(cornerRadius: 16, style: .continuous))

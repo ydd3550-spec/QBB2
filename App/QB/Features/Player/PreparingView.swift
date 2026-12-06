@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import QBKit
 
 /// Shown from the Play tap until the film is ready: the title's art cycling slowly behind (Ken Burns cross-fades),
@@ -11,6 +12,8 @@ struct PreparingView: View {
     let onSources: () -> Void
     /// "مصدر ثاني": the sources side panel over this screen.
     let onOtherSource: () -> Void
+    /// "تنزيل": pick a file of this title to download (item 11, shown clearly on this screen).
+    let onDownload: () -> Void
     let onRetry: () -> Void
     @State private var slide = 0
     @State private var logoIn = false
@@ -19,6 +22,8 @@ struct PreparingView: View {
     @State private var changeShown = false
 
     private var details: MediaDetails? { request.details }
+    /// Mid-film switch (item 14b): the film's own picture, a clear bar, and the source being opened.
+    private var switching: Bool { player.phase == .switching }
     private var item: MediaItem { request.item }
     private var ended: Bool {
         switch player.phase {
@@ -93,7 +98,26 @@ struct PreparingView: View {
                     HStack {
                         PlayerRoundButton(icon: "xmark", size: 40, label: L("إغلاق")) { onClose() }
                             .accessibilityIdentifier("prepare.close")
+                            .opacity(switching ? 0 : 1)
+                            .allowsHitTesting(!switching)
                         Spacer()
+                        if !switching && player.phase != .noAddons {
+                            Button {
+                                Haptics.press()
+                                onDownload()
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "arrow.down.circle.fill").font(.system(size: 15, weight: .bold))
+                                    Text(L("تنزيل")).font(.system(size: 14, weight: .semibold)).lineLimit(1)
+                                }
+                                .foregroundStyle(.black)
+                                .padding(.horizontal, 16)
+                                .frame(height: 40)
+                                .background(Color.white, in: Capsule())
+                            }
+                            .buttonStyle(FlatPressStyle())
+                            .accessibilityIdentifier("prepare.download")
+                        }
                     }
                     Spacer()
                 }
@@ -122,13 +146,17 @@ struct PreparingView: View {
         ZStack {
             Color.black
             let list = art
-            if !list.isEmpty {
+            if switching, let frame = player.filmFrame {
+                // The film's own picture, slowly moving (Ken Burns), so he sees the film he was watching.
+                KenBurnsFrame(image: frame, size: size)
+                    .transition(.opacity)
+            } else if !list.isEmpty {
                 let a = list[slide % list.count]
                 KenBurnsImage(path: a.path, kind: a.kind, size: size)
                     .id("\(slide)-\(a.path)")
                     .transition(.opacity)
             }
-            Color.black.opacity(0.52)
+            Color.black.opacity(switching ? 0.38 : 0.52)
             RadialGradient(colors: [.clear, .black.opacity(0.9)], center: .center,
                            startRadius: min(size.width, size.height) * 0.25, endRadius: max(size.width, size.height) * 0.72)
             LinearGradient(colors: [.clear, .black.opacity(0.7)], startPoint: .center, endPoint: .bottom)
@@ -181,10 +209,37 @@ struct PreparingView: View {
 
     // MARK: progress: the loading line, and under it one quiet glass pill saying which source is loading
 
+    private var targetLine: String? {
+        guard let t = player.switchTarget else { return nil }
+        let q = t.qualityLabel ?? L("جودة غير معروفة")
+        return L("جارٍ تحميل %@", "\(q) · \(t.addonName)")
+    }
+
     private var progressBlock: some View {
         VStack(spacing: 12) {
-            LoadingLine(width: 176)
-            SourcePill(number: player.sourceNumber)
+            if switching || player.switchTarget != nil {
+                // A clear bar that fills as the new source opens, and which source it is.
+                ZStack(alignment: .leading) {
+                    Capsule().fill(LoadingLine.track).frame(width: 220, height: 4)
+                    Capsule().fill(Color.white).frame(width: max(8, 220 * player.progress), height: 4)
+                        .animation(Motion.smoothOut(0.5), value: player.progress)
+                }
+                .environment(\.layoutDirection, .leftToRight)
+                .accessibilityIdentifier("prepare.bar")
+                if let line = targetLine {
+                    Text(line)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Theme.text)
+                        .lineLimit(1)
+                        .padding(.horizontal, 14)
+                        .frame(height: 30)
+                        .background(SiteGlass(shape: Capsule()))
+                        .accessibilityIdentifier("prepare.target")
+                }
+            } else {
+                LoadingLine(width: 176)
+                SourcePill(number: player.sourceNumber)
+            }
             // Always laid out (opacity only), so nothing above it shifts when it appears.
             Button {
                 Haptics.press()
@@ -204,8 +259,8 @@ struct PreparingView: View {
                 .contentShape(Capsule())
             }
             .buttonStyle(FlatPressStyle())
-            .opacity(changeShown ? 1 : 0)
-            .allowsHitTesting(changeShown)
+            .opacity(changeShown && !switching ? 1 : 0)
+            .allowsHitTesting(changeShown && !switching)
             .accessibilityHidden(!changeShown)
             .accessibilityIdentifier("prepare.changeSource")
             .task {
@@ -220,15 +275,25 @@ struct PreparingView: View {
     /// Every source was already tried quietly before this shows. No can't-play words, ever (as on the website): only
     /// the way on. The X at the top goes back to the title's page.
     private var message: some View {
-        HStack(spacing: 12) {
+        messageBody
+    }
+
+    private var messageBody: some View {
+        let layout = player.phase == .noMatch ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
+        return layout {
             switch player.phase {
             case .noAddons:
                 PrimaryButton(title: L("أضف مصدر"), icon: "plus", height: 44) { onSources() }
                     .frame(width: 170)
                     .accessibilityIdentifier("prepare.addSource")
             case .noMatch:
-                // No source has this title: only the way on, no words (رجوع white, تبديل المصدر glass, equal widths,
-                // each label on one line).
+                // No add-on of his has this title (item 39): one plain line, then the way on.
+                Text(L("لا توجد مصادر لهذا العنوان في إضافاتك"))
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Theme.text)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .accessibilityIdentifier("prepare.noSources")
                 SecondaryButton(title: L("تبديل المصدر"), height: 44) { onSources() }
                     .frame(width: 170)
                     .lineLimit(1)
@@ -245,6 +310,27 @@ struct PreparingView: View {
         }
         .padding(.top, 8)
         .screenID("prepare.message")
+    }
+}
+
+/// The film's own frame with a slow zoom (the switching screen).
+private struct KenBurnsFrame: View {
+    let image: UIImage
+    let size: CGSize
+    @State private var zoom = false
+
+    var body: some View {
+        Image(uiImage: image)
+            .resizable()
+            .interpolation(.high)
+            .aspectRatio(contentMode: .fill)
+            .frame(width: size.width, height: size.height)
+            .scaleEffect(zoom ? 1.08 : 1, anchor: .center)
+            .clipped()
+            .onAppear {
+                guard !Motion.reduceMotion else { return }
+                withAnimation(.linear(duration: 8)) { zoom = true }
+            }
     }
 }
 

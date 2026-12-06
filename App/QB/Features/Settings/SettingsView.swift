@@ -1,57 +1,48 @@
 import SwiftUI
 
-/// Settings: one small panel (language and version, no advanced options). Drawn by the app over everything, full
-/// width from the bottom edge, so nothing of the screen behind peeks out at its sides (the system's floating sheet
-/// left slivers of Home showing at the edges). Tap outside, the close button, or a swipe down closes it.
+/// Settings: its own page (QBB2-10 item 30), opened from the gear on Home. It slides in from the side like any page
+/// and has a back chevron; a swipe from the edge also goes back. Same groups as old QB's settings page, in the new
+/// look: language, playback (data use, sound language, the player), subtitles (language, always sync), sources (his
+/// add-ons and the suggested ones), history, version.
 struct SettingsPanel: View {
     @EnvironmentObject private var app: AppState
     @State private var shown = false
     @State private var drag: CGFloat = 0
+    @Environment(\.layoutDirection) private var direction
 
     var body: some View {
-        ZStack(alignment: .bottom) {
-            // Dark enough that nothing of the page behind shows beside the panel's rounded top corners.
-            Color.black.opacity(shown ? 0.78 : 0)
-                .ignoresSafeArea()
-                .contentShape(Rectangle())
-                .onTapGesture { close() }
-                .accessibilityHidden(true)
+        GeometryReader { geo in
             SettingsView { close() }
-                .background {
-                    UnevenRoundedRectangle(topLeadingRadius: Theme.Radius.sheet, bottomLeadingRadius: 0,
-                                           bottomTrailingRadius: 0, topTrailingRadius: Theme.Radius.sheet, style: .continuous)
-                        .fill(Theme.layer1)
-                        .overlay(alignment: .top) {
-                            UnevenRoundedRectangle(topLeadingRadius: Theme.Radius.sheet, bottomLeadingRadius: 0,
-                                                   bottomTrailingRadius: 0, topTrailingRadius: Theme.Radius.sheet, style: .continuous)
-                                .stroke(Theme.hairline, lineWidth: 0.5)
-                        }
-                        .ignoresSafeArea(edges: .bottom)
-                }
-                .offset(y: Motion.reduceMotion ? 0 : (shown ? drag : 420))
+                .frame(width: geo.size.width, height: geo.size.height)
+                .background(Theme.bg.ignoresSafeArea())
+                .offset(x: Motion.reduceMotion ? 0 : (shown ? drag : geo.size.width) * (direction == .rightToLeft ? -1 : 1))
                 .opacity(Motion.reduceMotion && !shown ? 0 : 1)
                 .gesture(
-                    DragGesture(minimumDistance: 8)
-                        .onChanged { v in drag = max(0, v.translation.height) }
+                    DragGesture(minimumDistance: 12)
+                        .onChanged { v in
+                            let x = direction == .rightToLeft ? -v.translation.width : v.translation.width
+                            if v.startLocation.x < 40 || v.startLocation.x > geo.size.width - 40 || drag > 0 { drag = max(0, x) }
+                        }
                         .onEnded { v in
-                            if v.translation.height > 80 || v.predictedEndTranslation.height > 200 {
+                            let x = direction == .rightToLeft ? -v.predictedEndTranslation.width : v.predictedEndTranslation.width
+                            if drag > 90 || (drag > 0 && x > 240) {
                                 close()
                             } else {
-                                withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { drag = 0 }
+                                withAnimation(.spring(response: 0.3, dampingFraction: 1)) { drag = 0 }
                             }
                         }
                 )
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        .ignoresSafeArea(.keyboard)
         .onAppear {
-            withAnimation(Motion.reduceMotion ? Motion.fade : Motion.smoothOut(0.3)) { shown = true }
+            withAnimation(Motion.reduceMotion ? Motion.fade : Motion.smoothOut(0.32)) { shown = true }
         }
         .accessibilityAddTraits(.isModal)
         .accessibilityAction(.escape) { close() }
     }
 
     private func close() {
-        withAnimation(Motion.reduceMotion ? Motion.fade : Motion.smoothOut(0.24), completionCriteria: .logicallyComplete) {
+        withAnimation(Motion.reduceMotion ? Motion.fade : Motion.smoothOut(0.26), completionCriteria: .logicallyComplete) {
             shown = false
             drag = 0
         } completion: {
@@ -78,72 +69,161 @@ struct SettingsView: View {
         Binding(get: { subtitles.settings.language }, set: { subtitles.settings.language = $0 })
     }
 
+    @ObservedObject private var prefs = PlaybackPrefs.shared
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            Capsule()
-                .fill(Color.white.opacity(0.3))
-                .frame(width: 36, height: 5)
-                .frame(maxWidth: .infinity)
-                .padding(.top, 8)
-                .accessibilityHidden(true)
-            HStack {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                CircleButton(icon: "chevron.backward", size: 36) { onClose() }
+                    .accessibilityLabel(L("رجوع"))
+                    .accessibilityIdentifier("settings.close")
                 Text(L("الإعدادات")).font(.system(size: 20, weight: .bold)).foregroundStyle(Theme.text)
                 Spacer()
-                CircleButton(icon: "xmark", size: 32) { onClose() }
-                    .accessibilityLabel(L("إغلاق"))
-                    .accessibilityIdentifier("settings.close")
             }
-
-            VStack(spacing: 0) {
-                row(icon: "globe", title: L("اللغة")) {
-                    Segmented(options: AppLanguage.allCases, title: { $0.nativeName }, selection: $app.language, idPrefix: "settings.lang")
-                        .frame(width: 190)
-                }
-                Rectangle().fill(Theme.hairline).frame(height: 0.5).padding(.horizontal, 14)
-                row(icon: "captions.bubble", title: L("الترجمة")) {
-                    Segmented(options: Self.subtitleLanguages, title: { Self.languageTitle($0) }, selection: subtitleLanguage,
-                              idPrefix: "settings.subLang")
-                        .frame(width: 200)
-                }
-                Rectangle().fill(Theme.hairline).frame(height: 0.5).padding(.horizontal, 14)
-                Button { app.showSources = true } label: {
-                    row(icon: "puzzlepiece.extension", title: L("المصادر")) {
-                        HStack(spacing: 8) {
-                            Text(sourcesCount)
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(Theme.text2)
-                            Image(systemName: "chevron.forward")
-                                .font(.system(size: 13, weight: .bold))
-                                .foregroundStyle(Color.white)
+            .padding(.horizontal, 8)
+            .frame(height: 56)
+            ScrollView(.vertical) {
+                VStack(alignment: .leading, spacing: 22) {
+                    group(L("عام")) {
+                        row(icon: "globe", title: L("اللغة")) {
+                            Segmented(options: AppLanguage.allCases, title: { $0.nativeName }, selection: $app.language, idPrefix: "settings.lang")
+                                .frame(width: 190)
                         }
                     }
-                    .contentShape(Rectangle())
+                    group(L("التشغيل")) {
+                        stackedRow(icon: "antenna.radiowaves.left.and.right", title: L("استهلاك البيانات"), detail: dataDetail) {
+                            Segmented(options: DataProfile.allCases, title: { Self.dataTitle($0) }, selection: $prefs.data, idPrefix: "settings.data")
+                        }
+                        divider
+                        stackedRow(icon: "speaker.wave.2", title: L("لغة الصوت"), detail: L("الأصلي هو لغة العمل نفسه. المدبلج يظهر إذا كان عند إضافاتك.")) {
+                            Segmented(options: AudioPreference.allCases, title: { Self.audioTitle($0) }, selection: $prefs.audio, idPrefix: "settings.audio")
+                        }
+                        divider
+                        Button { app.showPlayers = true } label: {
+                            row(icon: "play.rectangle", title: L("المشغّل")) {
+                                HStack(spacing: 8) {
+                                    Text(ExternalPlayers.name(prefs.externalPlayer))
+                                        .font(.system(size: 14, weight: .semibold))
+                                        .foregroundStyle(Theme.text2)
+                                        .lineLimit(1)
+                                    Image(systemName: "chevron.forward")
+                                        .font(.system(size: 13, weight: .bold))
+                                        .foregroundStyle(Color.white)
+                                }
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(FlatPressStyle())
+                        .accessibilityIdentifier("settings.player")
+                    }
+                    group(L("الترجمة")) {
+                        row(icon: "captions.bubble", title: L("لغة الترجمة")) {
+                            Segmented(options: Self.subtitleLanguages, title: { Self.languageTitle($0) }, selection: subtitleLanguage,
+                                      idPrefix: "settings.subLang")
+                                .frame(width: 200)
+                        }
+                        divider
+                        row(icon: "waveform", title: L("مزامنة الترجمة تلقائيًا دائمًا")) {
+                            QSwitch(on: prefs.autoSync) { prefs.autoSync.toggle() }
+                                .accessibilityIdentifier("settings.autoSync")
+                        }
+                    }
+                    group(L("المصادر")) {
+                        Button { app.showSources = true } label: {
+                            row(icon: "puzzlepiece.extension", title: L("إضافاتي")) {
+                                HStack(spacing: 8) {
+                                    Text(sourcesCount)
+                                        .font(.system(size: 14, weight: .semibold))
+                                        .foregroundStyle(Theme.text2)
+                                    Image(systemName: "chevron.forward")
+                                        .font(.system(size: 13, weight: .bold))
+                                        .foregroundStyle(Color.white)
+                                }
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(FlatPressStyle())
+                        .accessibilityIdentifier("settings.sources")
+                    }
+                    group(L("السجل")) {
+                        clearHistoryRow
+                        divider
+                        row(icon: "info.circle", title: L("الإصدار")) {
+                            Text(Services.version)
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(Theme.text)
+                                .environment(\.layoutDirection, .leftToRight)
+                        }
+                    }
+                    HStack(spacing: 6) {
+                        Image("Logo").resizable().interpolation(.high).scaledToFit().frame(width: 16, height: 16)
+                        Text(L("بيانات الأعمال من TMDB")).font(Typo.caption()).foregroundStyle(Theme.text3)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.bottom, 24)
                 }
-                .buttonStyle(FlatPressStyle())
-                .accessibilityIdentifier("settings.sources")
-                Rectangle().fill(Theme.hairline).frame(height: 0.5).padding(.horizontal, 14)
-                clearHistoryRow
-                Rectangle().fill(Theme.hairline).frame(height: 0.5).padding(.horizontal, 14)
-                row(icon: "info.circle", title: L("الإصدار")) {
-                    Text(Services.version)
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(Theme.text)
-                        .environment(\.layoutDirection, .leftToRight)
-                }
+                .padding(.horizontal, Theme.pad)
+                .padding(.top, 8)
+                .noBounce()
             }
-            .background(Theme.layer2, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
-
-            HStack(spacing: 6) {
-                Image("Logo").resizable().interpolation(.high).scaledToFit().frame(width: 16, height: 16)
-                Text(L("بيانات الأعمال من TMDB")).font(Typo.caption()).foregroundStyle(Theme.text3)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.bottom, 12)
+            .scrollIndicators(.hidden)
         }
-        .padding(.horizontal, Theme.pad)
         .frame(maxWidth: .infinity)
         .screenID("settings.sheet")
+    }
+
+    private var divider: some View {
+        Rectangle().fill(Theme.hairline).frame(height: 0.5).padding(.horizontal, 14)
+    }
+
+    private func group<C: View>(_ title: String, @ViewBuilder content: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Theme.text3)
+                .padding(.horizontal, 4)
+            VStack(spacing: 0) { content() }
+                .background(Theme.layer2, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
+        }
+    }
+
+    private var dataDetail: String {
+        L("تقريبًا %@ لكل ساعة.", prefs.data.perHour)
+    }
+
+    static func dataTitle(_ d: DataProfile) -> String {
+        switch d {
+        case .best: return L("أعلى جودة")
+        case .balanced: return L("متوازن")
+        case .saver: return L("توفير")
+        }
+    }
+
+    static func audioTitle(_ a: AudioPreference) -> String {
+        switch a {
+        case .original: return L("الأصلي")
+        case .arabic: return L("عربي")
+        case .turkish: return L("تركي")
+        }
+    }
+
+    /// A title over a full-width control, with a short line under it.
+    private func stackedRow<C: View>(icon: String, title: String, detail: String, @ViewBuilder control: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 12) {
+                Image(systemName: icon)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Color.white)
+                    .frame(width: 36, height: 36)
+                    .background(Color.white.opacity(0.12), in: Circle())
+                Text(title).font(Typo.rowTitle()).foregroundStyle(Theme.text).lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            control()
+            Text(detail).font(Typo.caption()).foregroundStyle(Theme.text3).fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(14)
     }
 
     private static func languageTitle(_ code: String) -> String {
