@@ -31,3 +31,22 @@ public enum ImageRetry {
 public enum TrailerRetry {
     public static func tryNext(errorCode: Int?, hasNext: Bool) -> Bool { hasNext && errorCode != nil }
 }
+
+/// QBB2-15: where each horizontal Home row was scrolled (the first card he could see), so a row that scrolled far
+/// off screen (and was rebuilt by the lazy page) comes back where he left it.
+public struct RowScrollMemory: Sendable {
+    private var spots: [String: String] = [:]
+
+    public init() {}
+
+    /// Called as the row scrolls (nil = back at its start).
+    public mutating func set(_ itemID: String?, row: String) {
+        spots[row] = itemID
+    }
+
+    /// The card to open the row on: only one still in the row and not its first card (the start needs no help).
+    public func position(row: String, in ids: [String]) -> String? {
+        guard let id = spots[row], let i = ids.firstIndex(of: id), i > 0 else { return nil }
+        return id
+    }
+}

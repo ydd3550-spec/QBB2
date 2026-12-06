@@ -31,6 +31,8 @@ final class HomeModel: ObservableObject {
     @Published private(set) var cardArt: [String: HeroArt] = [:]
     /// The rows, in his order.
     private(set) var specs: [RowSpec]
+    /// QBB2-15: where each horizontal row was scrolled. Not published: a scroll never redraws Home.
+    var rowScroll = RowScrollMemory()
 
     let feed: HomeFeed
     private var tmdb: TMDBClient

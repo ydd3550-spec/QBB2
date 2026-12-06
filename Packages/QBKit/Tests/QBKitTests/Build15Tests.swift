@@ -175,3 +175,31 @@ final class Build15TrailerRetryTests: XCTestCase {
         XCTAssertFalse(TrailerRetry.tryNext(errorCode: 150, hasNext: false))
     }
 }
+
+/// QBB2-15 item 10: each Home row remembers where it was scrolled.
+final class Build15RowScrollTests: XCTestCase {
+    func testRowComesBackWhereItWasLeft() {
+        var m = RowScrollMemory()
+        m.set("movie-7", row: "m-trending")
+        XCTAssertEqual(m.position(row: "m-trending", in: ["movie-1", "movie-4", "movie-7"]), "movie-7")
+    }
+
+    func testRowsAreKeptApart() {
+        var m = RowScrollMemory()
+        m.set("movie-7", row: "a")
+        m.set("tv-3", row: "b")
+        XCTAssertEqual(m.position(row: "a", in: ["movie-1", "movie-7"]), "movie-7")
+        XCTAssertEqual(m.position(row: "b", in: ["tv-1", "tv-3"]), "tv-3")
+        XCTAssertNil(m.position(row: "c", in: ["tv-1", "tv-3"]))
+    }
+
+    func testStartOrAGoneCardOpensAtTheStart() {
+        var m = RowScrollMemory()
+        m.set("movie-1", row: "a")
+        XCTAssertNil(m.position(row: "a", in: ["movie-1", "movie-2"]), "first card = the start, nothing to restore")
+        m.set("movie-9", row: "a")
+        XCTAssertNil(m.position(row: "a", in: ["movie-1", "movie-2"]), "a card no longer in the row is ignored")
+        m.set(nil, row: "a")
+        XCTAssertNil(m.position(row: "a", in: ["movie-1", "movie-2"]))
+    }
+}

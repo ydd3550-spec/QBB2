@@ -59,6 +59,14 @@ struct HomeRow: View {
 
     private func source(_ item: MediaItem) -> String { "\(spec.id)|\(item.id)" }
 
+    /// QBB2-15: the row's scroll spot, kept in the model (a row rebuilt after scrolling far off screen opens where he
+    /// left it). Read once when the row is built; written as it scrolls, without redrawing anything.
+    private func remembered(_ key: String, ids: [String]) -> Binding<String?> {
+        let m = model
+        return Binding(get: { m.rowScroll.position(row: key, in: ids) },
+                       set: { m.rowScroll.set($0, row: key) })
+    }
+
     // MARK: content per style
 
     @ViewBuilder
@@ -66,9 +74,10 @@ struct HomeRow: View {
         if spec.style == .featured {
             featured(items)
         } else {
+            let shown = Array(items.prefix(spec.style == .top10 ? 10 : 20))
             ScrollView(.horizontal) {
                 LazyHStack(alignment: .top, spacing: spec.style == .top10 ? 10 : 12) {
-                    ForEach(Array(items.prefix(spec.style == .top10 ? 10 : 20).enumerated()), id: \.element.id) { i, item in
+                    ForEach(Array(shown.enumerated()), id: \.element.id) { i, item in
                         CardLink(item: item, source: source(item), identifier: "card.\(spec.id).\(i)") {
                             card(item, rank: i + 1)
                         }
@@ -79,6 +88,7 @@ struct HomeRow: View {
             }
             .scrollIndicators(.hidden)
             .scrollTargetBehavior(.viewAligned)
+            .scrollPosition(id: remembered(spec.id, ids: shown.map(\.id)), anchor: .leading)
         }
     }
 
@@ -106,9 +116,10 @@ struct HomeRow: View {
                 }
                 .padding(.horizontal, Theme.pad)
             }
+            let small = Array(items.dropFirst().prefix(15))
             ScrollView(.horizontal) {
                 LazyHStack(alignment: .top, spacing: 8) {
-                    ForEach(Array(items.dropFirst().prefix(15).enumerated()), id: \.element.id) { i, item in
+                    ForEach(Array(small.enumerated()), id: \.element.id) { i, item in
                         CardLink(item: item, source: source(item), identifier: "card.\(spec.id).\(i + 1)") {
                             PosterCard(item: item, width: 96)
                         }
@@ -119,6 +130,7 @@ struct HomeRow: View {
             }
             .scrollIndicators(.hidden)
             .scrollTargetBehavior(.viewAligned)
+            .scrollPosition(id: remembered(spec.id + ".small", ids: small.map(\.id)), anchor: .leading)
             .frame(height: 144)
         }
     }
