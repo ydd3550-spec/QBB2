@@ -61,6 +61,9 @@ protocol PlayerEngine: AnyObject {
     func shutdown()
     /// The picture on screen now (for the switching screen), nil when the engine cannot give it.
     func captureFrame() async -> UIImage?
+    /// QBB2-13: fill the screen (edges cut, no black bars) or fit inside it. While filling, the black-bar crop is
+    /// ignored by the engine.
+    func setFill(_ on: Bool)
 }
 
 /// Holds the engine's view; the playing engine's view is on top, a replacement waits under it during a switch.

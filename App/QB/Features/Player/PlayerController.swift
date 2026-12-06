@@ -641,7 +641,8 @@ final class PlayerController: ObservableObject {
         if let old { discard(old) }
         if let oc = oldCache, oc !== cache { StreamCache.shared.close(oc) }
         e.setEmbeddedSubtitleDelay(subtitleTiming.total)
-        if PlaybackPrefs.shared.cropBars { applyCrop() }
+        // QBB2-13: fill the screen wins over the black-bar crop while it is on.
+        if PlaybackPrefs.shared.fillScreen { e.setFill(true) } else if PlaybackPrefs.shared.cropBars { applyCrop() }
     }
 
     private func reveal() {
@@ -1260,7 +1261,23 @@ final class PlayerController: ObservableObject {
     /// Black bars inside the picture cut away (item 41): measured on a frame of the film.
     func setCrop(_ on: Bool) {
         PlaybackPrefs.shared.cropBars = on
+        if PlaybackPrefs.shared.fillScreen { if !on { cropping = false }; return }   // fill is on: it stays as it is
         if on { applyCrop() } else { cropping = false; engineCrop(nil) }
+    }
+
+    /// QBB2-13: fill the screen (edges cut) or fit the whole picture. Kept for the next films too. While filling,
+    /// the black-bar crop rests; back to fit, it comes back when it is on.
+    func setFill(_ on: Bool) {
+        guard PlaybackPrefs.shared.fillScreen != on else { return }
+        PlaybackPrefs.shared.fillScreen = on
+        guard let e = engine else { return }
+        if on {
+            cropping = false
+            e.setFill(true)
+        } else {
+            e.setFill(false)
+            if PlaybackPrefs.shared.cropBars { applyCrop() }
+        }
     }
 
     private func applyCrop() {
@@ -1270,7 +1287,7 @@ final class PlayerController: ObservableObject {
             // QBB2-13: the frame is measured off the main thread (decode + draw of the 1280 px picture hitched it).
             let share = await Task.detached(priority: .userInitiated) { Self.contentShare(img) }.value
             // Turned off meanwhile, or the film moved to another engine/source: this measure is not applied.
-            guard let share, PlaybackPrefs.shared.cropBars, self.engine === e else { return }
+            guard let share, PlaybackPrefs.shared.cropBars, !PlaybackPrefs.shared.fillScreen, self.engine === e else { return }
             self.cropping = true
             self.engineCrop(share)
         }

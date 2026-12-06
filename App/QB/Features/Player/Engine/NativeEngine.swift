@@ -272,6 +272,7 @@ final class NativeEngine: NSObject, PlayerEngine {
     /// Black bars inside the picture cut away: the picture is enlarged until the real part fills the screen's height
     /// (or width), centred; the container clips the rest. nil = the full frame.
     func crop(contentShare: Double?) {
+        guard !filling else { return }
         guard let k = contentShare, k > 0.3, k < 1 else {
             layerView.transform = .identity
             return
@@ -281,6 +282,15 @@ final class NativeEngine: NSObject, PlayerEngine {
         guard v.width > 0, v.height > 0, b.width > 0, b.height > 0 else { return }
         let scale = min(b.height / (v.height * CGFloat(k)), b.width / v.width)
         layerView.transform = scale > 1 ? CGAffineTransform(scaleX: scale, y: scale) : .identity
+    }
+
+    private var filling = false
+
+    /// QBB2-13: Apple's own fill (rotation handled by the layer).
+    func setFill(_ on: Bool) {
+        filling = on
+        if on { layerView.transform = .identity }
+        layerView.playerLayer.videoGravity = on ? .resizeAspectFill : .resizeAspect
     }
 
     func captureFrame() async -> UIImage? {

@@ -130,6 +130,9 @@ final class PlaybackPrefs: ObservableObject {
     @Published var autoSync: Bool { didSet { UserDefaults.standard.set(autoSync, forKey: "playback.autoSync") } }
     /// Black bars that are part of the picture are cut away (item 41).
     @Published var cropBars: Bool { didSet { UserDefaults.standard.set(cropBars, forKey: "playback.cropBars") } }
+    /// QBB2-13: the film fills the whole screen (edges cut) instead of fitting inside it. While on it takes the place
+    /// of the black-bar crop (it already cuts more); turned off, the black-bar crop comes back if that is on.
+    @Published var fillScreen: Bool { didSet { UserDefaults.standard.set(fillScreen, forKey: "playback.fill") } }
     /// The player the Play button opens: "" = the app's own, else an outside player's id (item 38).
     @Published var externalPlayer: String { didSet { UserDefaults.standard.set(externalPlayer, forKey: "playback.external") } }
     /// "شغّل المدبلج العربي أول": Arabic-dub sources and Arabic tracks are picked first before playback (off by default).
@@ -142,6 +145,7 @@ final class PlaybackPrefs: ObservableObject {
         audio = AudioPreference(rawValue: UserDefaults.standard.string(forKey: "playback.audio") ?? "") ?? .original
         autoSync = UserDefaults.standard.object(forKey: "playback.autoSync") as? Bool ?? true
         cropBars = UserDefaults.standard.bool(forKey: "playback.cropBars")
+        fillScreen = UserDefaults.standard.bool(forKey: "playback.fill")
         externalPlayer = UserDefaults.standard.string(forKey: "playback.external") ?? ""
         arabicDubFirst = UserDefaults.standard.bool(forKey: "playback.arabicDubFirst")
         if let d = UserDefaults.standard.data(forKey: "playback.titles"), let t = try? JSONDecoder().decode(TitleChoices.self, from: d) {
@@ -163,6 +167,7 @@ final class PlaybackPrefs: ObservableObject {
         audio = .original
         autoSync = true
         cropBars = false
+        fillScreen = false
         externalPlayer = ""
         arabicDubFirst = false
         titles = TitleChoices()

@@ -231,6 +231,13 @@ struct PlayerScreen: View {
         }
         .environment(\.layoutDirection, .leftToRight)
         .ignoresSafeArea()
+        // QBB2-13: pinch out fills the screen, pinch in fits the whole picture (taps keep working).
+        .simultaneousGesture(
+            MagnifyGesture()
+                .onEnded { v in
+                    if v.magnification > 1.15 { player.setFill(true) } else if v.magnification < 0.87 { player.setFill(false) }
+                }
+        )
     }
 
     private func side(_ dir: Int) -> some View {
@@ -311,6 +318,17 @@ struct PlayerScreen: View {
             }
             .opacity(listOpen ? 0 : 1)
             Spacer(minLength: 12)
+            // QBB2-13: fill the screen (edges cut, no black bars) or fit the whole picture.
+            PlayerRoundButton(icon: prefs.fillScreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+                              size: 40, label: prefs.fillScreen ? L("ملاءمة الشاشة") : L("ملء الشاشة")) {
+                player.setFill(!prefs.fillScreen)
+                scheduleHide()
+            }
+            .contentTransition(.symbolEffect(.replace))
+            .accessibilityIdentifier("player.fill")
+            .accessibilityValue(prefs.fillScreen ? "fill" : "fit")
+            .opacity(listOpen ? 0 : 1)
+            .allowsHitTesting(!listOpen)
             NetworkPill(speed: player.netSpeed, ahead: player.netAhead, warn: player.stallSoon) { player.refresh() }
                 .opacity(listOpen ? 0 : 1)
         }

@@ -29,6 +29,8 @@ enum VLCLayerGuard {
 final class VLCDrawView: UIView {
     private var lastSize: CGSize = .zero
     private var pending: [DispatchWorkItem] = []
+    /// QBB2-13: told when the size changes (rotation), so a fill is cut again to the new shape.
+    var onResize: (() -> Void)?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -45,6 +47,7 @@ final class VLCDrawView: UIView {
         for sub in subviews where sub.frame != bounds { sub.frame = bounds }
         if bounds.size != lastSize {
             lastSize = bounds.size
+            onResize?()
             relayoutSoon()
         }
     }
@@ -510,12 +513,39 @@ final class VLCEngine: PlayerEngine {
     /// Black bars inside the picture cut away (`contentShare` = share of the height that is real picture), nil puts
     /// the full frame back. The picture keeps its shape (VLC crops to the picture's own proportions).
     func crop(contentShare: Double?) {
+        guard !filling else { return }
         let box = Unchecked(player)
         let size = lastVideoSize
         var ratio: String?
         if let k = contentShare, size.width > 0, size.height > 0 {
             ratio = "\(Int(size.width.rounded())):\(Int((size.height * k).rounded()))"
         }
+        commands.async {
+            if let ratio {
+                ratio.withCString { box.value.videoCropGeometry = UnsafeMutablePointer(mutating: $0) }
+            } else {
+                box.value.videoCropGeometry = nil
+            }
+            box.value.scaleFactor = 0
+        }
+        draw.relayoutSoon()
+    }
+
+    private var filling = false
+
+    /// QBB2-13: VLC cuts the picture to the screen's shape, then fits it: the screen is filled with no stretching.
+    /// Off: the full picture again (the controller puts the black-bar crop back when that is on).
+    func setFill(_ on: Bool) {
+        filling = on
+        draw.onResize = on ? { [weak self] in self?.applyFill() } : nil
+        applyFill()
+    }
+
+    private func applyFill() {
+        let box = Unchecked(player)
+        let b = draw.bounds.size
+        let ratio: String? = filling && b.width > 0 && b.height > 0 ? "\(Int(b.width.rounded())):\(Int(b.height.rounded()))" : nil
+        if filling && ratio == nil { return }   // no size yet: done on the first layout
         commands.async {
             if let ratio {
                 ratio.withCString { box.value.videoCropGeometry = UnsafeMutablePointer(mutating: $0) }
