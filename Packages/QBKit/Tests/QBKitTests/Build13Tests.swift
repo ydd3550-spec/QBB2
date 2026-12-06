@@ -32,3 +32,34 @@ final class RejectBackoffTests: XCTestCase {
         XCTAssertTrue(RejectBackoff.parallelAgain(lastReject: 100, now: 130))
     }
 }
+
+/// QBB2-13: the 45 s "preparing" timer of an older link search never ends a newer one for the same download.
+final class AttemptTokensTests: XCTestCase {
+    func testOldTimerIsNotCurrentAfterARestart() {
+        var t = AttemptTokens()
+        let first = t.next("movie-11")
+        XCTAssertTrue(t.isCurrent("movie-11", first))
+        t.end("movie-11")                       // he cancelled
+        let second = t.next("movie-11")         // and started again within 45 s
+        XCTAssertFalse(t.isCurrent("movie-11", first), "the first search's timer does nothing")
+        XCTAssertTrue(t.isCurrent("movie-11", second))
+    }
+
+    func testRestartWithoutEndAlsoRetiresTheOldToken() {
+        var t = AttemptTokens()
+        let a = t.next("x")
+        let b = t.next("x")
+        XCTAssertNotEqual(a, b)
+        XCTAssertFalse(t.isCurrent("x", a))
+        XCTAssertTrue(t.isCurrent("x", b))
+    }
+
+    func testIdsAreIndependentAndEndedHasNoCurrent() {
+        var t = AttemptTokens()
+        let a = t.next("a")
+        let b = t.next("b")
+        t.end("a")
+        XCTAssertFalse(t.isCurrent("a", a))
+        XCTAssertTrue(t.isCurrent("b", b))
+    }
+}

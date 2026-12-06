@@ -197,6 +197,27 @@ public struct DownloadList: Codable, Hashable, Sendable {
     }
 }
 
+/// QBB2-13: one number per try of a download, so a timer left from an older try (download ids are the same for the
+/// same film) can tell it is no longer the current one and does nothing.
+public struct AttemptTokens: Sendable {
+    private var current: [String: Int] = [:]
+    private var counter = 0
+
+    public init() {}
+
+    /// A new try starts: its token (any older token of that id stops being current).
+    public mutating func next(_ id: String) -> Int {
+        counter += 1
+        current[id] = counter
+        return counter
+    }
+
+    /// The try ended (removed, paused): no token of that id is current any more.
+    public mutating func end(_ id: String) { current[id] = nil }
+
+    public func isCurrent(_ id: String, _ token: Int) -> Bool { current[id] == token }
+}
+
 public enum DownloadFile {
     /// File extension for the finished file, from what the host answered: the file name it suggested, the final
     /// link after redirects, the content type, then the link he picked. Matroska when nothing says.

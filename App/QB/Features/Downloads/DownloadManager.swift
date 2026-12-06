@@ -62,6 +62,9 @@ final class DownloadManager: ObservableObject {
     private let session: URLSession
     private var tasks: [String: URLSessionDownloadTask] = [:]
     private var finders: [String: Task<Void, Never>] = [:]
+    /// QBB2-13: the 45 s "preparing" timer of each link search (cancelled when the search ends) and its try's token.
+    private var findWatch: [String: Task<Void, Never>] = [:]
+    private var findTokens = AttemptTokens()
     private var retries: [String: Task<Void, Never>] = [:]
     private var stalls: [String: DownloadStall] = [:]
     /// Paused, waiting for the system's resume point; and the ones he tapped to continue meanwhile.
@@ -207,15 +210,28 @@ final class DownloadManager: ObservableObject {
     }
 
     /// "Preparing" never hangs: a link search that has not answered in 45 s ends like one that found nothing.
+    /// QBB2-13: the timer belongs to this search only: a search cancelled and started again within 45 s is never
+    /// ended by the old search's timer.
     private func watchFinding(_ id: String, failed: @escaping () -> Void) {
-        Task { [weak self] in
+        findWatch[id]?.cancel()
+        let token = findTokens.next(id)
+        findWatch[id] = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 45_000_000_000)
-            guard let self, self.list.record(id)?.state == .finding, self.tasks[id] == nil else { return }
+            guard !Task.isCancelled, let self, self.findTokens.isCurrent(id, token) else { return }
+            self.findWatch[id] = nil
+            self.findTokens.end(id)
+            guard self.list.record(id)?.state == .finding, self.tasks[id] == nil else { return }
             self.finders[id]?.cancel()
             self.finders[id] = nil
             self.drop(id)
             failed()
         }
+    }
+
+    private func stopFindWatch(_ id: String) {
+        findWatch[id]?.cancel()
+        findWatch[id] = nil
+        findTokens.end(id)
     }
 
     /// No link: the row goes away (as before), with any part already saved.
@@ -244,6 +260,7 @@ final class DownloadManager: ObservableObject {
     func pause(_ id: String) {
         finders[id]?.cancel()
         finders[id] = nil
+        stopFindWatch(id)
         cancelRetry(id)
         continueAfterPause.remove(id)
         guard let r = list.record(id) else { return }
@@ -292,6 +309,7 @@ final class DownloadManager: ObservableObject {
     func remove(_ id: String) {
         finders[id]?.cancel()
         finders[id] = nil
+        stopFindWatch(id)
         cancelRetry(id)
         pausing.remove(id)
         continueAfterPause.remove(id)
