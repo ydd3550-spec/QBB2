@@ -467,26 +467,18 @@ final class PlayerController: ObservableObject {
         probes[s.url] = .pending(Date())
         let url = s.url
         let headers = s.headers
+        let session = Self.probeSession
         Task { [weak self] in
-            var req = URLRequest(url: url, timeoutInterval: 4)
-            req.setValue("bytes=0-1", forHTTPHeaderField: "Range")
-            for (k, v) in headers { req.setValue(v, forHTTPHeaderField: k) }
-            var status: Int?
-            var type: String?
-            var size: Int64?
-            do {
-                let (bytes, resp) = try await Self.probeSession.bytes(for: req)
-                let http = resp as? HTTPURLResponse
-                status = http?.statusCode
-                type = http?.value(forHTTPHeaderField: "Content-Type")
-                size = MiniHTTP.totalSize(contentRange: http?.value(forHTTPHeaderField: "Content-Range"))
-                bytes.task.cancel()
-            } catch {
-                status = nil
-            }
+            // QBB2-13: the same single quick request also reads the first 1 KB of the answer (off the main thread),
+            // so a web page sent with a video-looking type (or a tiny error file) is skipped like a dead link.
+            let h = await LinkCheck.readHead(url: url, headers: headers, session: session, timeout: 4)
+            let status = h.status
+            let type = h.contentType
+            let size = h.size
             guard let self else { return }
             self.probeInfo[url] = (size, type)
-            let verdict = LinkCheck.verdict(status: status, contentType: type)
+            let verdict = LinkCheck.verdict(h, url: url)
+            let page = verdict == .dead && LinkCheck.verdict(status: status, contentType: type) == .alive
             switch verdict {
             case .alive: self.probes[url] = .alive
             case .dead:
@@ -498,7 +490,7 @@ final class PlayerController: ObservableObject {
                     self.removed.insert(url)
                     self.refreshRows()
                 } else {
-                    self.failures[url] = Self.failure(status: status, type: type)
+                    self.failures[url] = page ? .notVideo : Self.failure(status: status, type: type)
                 }
             case .unknown: self.probes[url] = .unknown
             }

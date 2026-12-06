@@ -63,3 +63,47 @@ final class AttemptTokensTests: XCTestCase {
         XCTAssertTrue(t.isCurrent("b", b))
     }
 }
+
+/// QBB2-13: a source that is a web page (or an error message) is skipped even when the host says "video".
+final class PageLinkTests: XCTestCase {
+    private let mkv = URL(string: "https://h.example/film.mkv")!
+    private func d(_ s: String) -> Data { Data(s.utf8) }
+
+    func testHTMLBodyIsAPageWhateverTheType() {
+        for body in ["<!DOCTYPE html><html>", "  \n<html lang=\"en\">", "\u{feff}<!doctype HTML>", "<head><title>x",
+                     "<!-- hubcloud -->", "<?xml version=\"1.0\"?><html xmlns=", "{\"error\":\"expired\"}", "[{\"a\":1}]"] {
+            XCTAssertTrue(LinkCheck.isPage(head: d(body), contentType: "video/x-matroska", size: 2_000_000_000, url: mkv), body)
+        }
+    }
+
+    func testRealVideoHeadsAreNotPages() {
+        let ebml = Data([0x1A, 0x45, 0xDF, 0xA3, 0x01, 0x00])
+        XCTAssertFalse(LinkCheck.isPage(head: ebml, contentType: "application/octet-stream", size: 2_000_000_000, url: mkv))
+        let mp4 = Data([0, 0, 0, 0x20]) + d("ftypisom")
+        XCTAssertFalse(LinkCheck.isPage(head: mp4, contentType: "video/mp4", size: 900_000_000, url: mkv))
+        XCTAssertFalse(LinkCheck.isPage(head: ebml, contentType: nil, size: nil, url: mkv), "size unknown: not judged by size")
+    }
+
+    func testTinyFileIsAPageButPlaylistsAreNot() {
+        XCTAssertTrue(LinkCheck.isPage(head: d("File not found"), contentType: "application/octet-stream", size: 14, url: mkv))
+        let hls = URL(string: "https://h.example/master.m3u8")!
+        XCTAssertFalse(LinkCheck.isPage(head: d("#EXTM3U\n#EXT-X-VERSION:3"), contentType: "text/plain", size: 900, url: mkv))
+        XCTAssertFalse(LinkCheck.isPage(head: d("whatever"), contentType: nil, size: 900, url: hls))
+        XCTAssertFalse(LinkCheck.isPage(head: d("x"), contentType: "application/vnd.apple.mpegurl", size: 900, url: mkv))
+    }
+
+    func testVerdictWithHead() {
+        let page = LinkCheck.Head(status: 206, contentType: "video/mp4", size: 5_000_000, head: d("<!DOCTYPE html>"))
+        XCTAssertEqual(LinkCheck.verdict(page, url: mkv), .dead)
+        let film = LinkCheck.Head(status: 206, contentType: "video/mp4", size: 5_000_000, head: Data([0, 0, 0, 0x20]) + d("ftyp"))
+        XCTAssertEqual(LinkCheck.verdict(film, url: mkv), .alive)
+        let html = LinkCheck.Head(status: 200, contentType: "text/html", size: nil, head: Data())
+        XCTAssertEqual(LinkCheck.verdict(html, url: mkv), .dead, "the content-type rule still holds")
+        let none = LinkCheck.Head(status: nil, contentType: nil, size: nil, head: Data())
+        XCTAssertEqual(LinkCheck.verdict(none, url: mkv), .unknown)
+        let refused = LinkCheck.Head(status: 403, contentType: nil, size: nil, head: d("<html>"))
+        XCTAssertEqual(LinkCheck.verdict(refused, url: mkv), .dead)
+        let pastEnd = LinkCheck.Head(status: 416, contentType: nil, size: nil, head: d("<html>"))
+        XCTAssertEqual(LinkCheck.verdict(pastEnd, url: mkv), .alive, "416 keeps its old meaning")
+    }
+}

@@ -228,6 +228,81 @@ public enum LinkCheck {
     }
 }
 
+// MARK: QBB2-13: page links
+
+extension LinkCheck {
+    /// Bytes asked for by the quick check (one request: the answer's head is also read, so a web page sent with a
+    /// video-looking type is caught).
+    public static let headBytes = 1024
+
+    /// What the quick check read: the status, type and full size the host gave, and the first bytes of the body.
+    public struct Head: Sendable, Equatable {
+        public var status: Int?
+        public var contentType: String?
+        public var size: Int64?
+        public var head: Data
+
+        public init(status: Int?, contentType: String?, size: Int64?, head: Data) {
+            self.status = status
+            self.contentType = contentType
+            self.size = size
+            self.head = head
+        }
+    }
+
+    /// True when an answer that looks alive is really a web page or an error message, not a video: the body starts
+    /// like HTML or JSON whatever type the host claimed, or the whole "file" is tiny (under 64 KB) and is not a
+    /// playlist (HLS starts with #EXTM3U; .m3u8 / .mpd links are never judged by size).
+    public static func isPage(head: Data, contentType: String?, size: Int64?, url: URL?) -> Bool {
+        var text = String(decoding: head.prefix(512), as: UTF8.self)
+        if text.hasPrefix("\u{feff}") { text.removeFirst() }
+        text = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if text.hasPrefix("#extm3u") { return false }
+        if text.hasPrefix("<!doctype html") || text.hasPrefix("<html") || text.hasPrefix("<head") || text.hasPrefix("<body")
+            || text.hasPrefix("<!--") || text.hasPrefix("<script") { return true }
+        if text.hasPrefix("<?xml"), text.contains("<html") { return true }
+        if text.hasPrefix("{\"") || text.hasPrefix("[{") || text.hasPrefix("{ \"") { return true }
+        let ext = url?.pathExtension.lowercased() ?? ""
+        let t = (contentType ?? "").lowercased()
+        let playlist = ["m3u8", "m3u", "mpd"].contains(ext) || t.contains("mpegurl") || t.contains("dash+xml")
+        if !playlist, let size, size > 0, size < 64 * 1024 { return true }
+        return false
+    }
+
+    /// The verdict with the body's head looked at too: a 2xx answer that is a page is dead.
+    public static func verdict(_ h: Head, url: URL?) -> Verdict {
+        let v = verdict(status: h.status, contentType: h.contentType)
+        guard v == .alive, let s = h.status, (200..<300).contains(s) else { return v }
+        return isPage(head: h.head, contentType: h.contentType, size: h.size, url: url) ? .dead : .alive
+    }
+
+    /// One small request (bytes 0-1023) with the given headers: status, type, size and the first bytes. nil status
+    /// when the host did not answer in time.
+    public static func readHead(url: URL, headers: [String: String], session: URLSession, timeout: TimeInterval) async -> Head {
+        var req = URLRequest(url: url, timeoutInterval: timeout)
+        req.setValue("bytes=0-\(headBytes - 1)", forHTTPHeaderField: "Range")
+        for (k, v) in headers { req.setValue(v, forHTTPHeaderField: k) }
+        guard let result = try? await session.bytes(for: req) else {
+            return Head(status: nil, contentType: nil, size: nil, head: Data())
+        }
+        let (bytes, resp) = result
+        let http = resp as? HTTPURLResponse
+        let status = http?.statusCode
+        var size = MiniHTTP.totalSize(contentRange: http?.value(forHTTPHeaderField: "Content-Range"))
+        if size == nil, status == 200, resp.expectedContentLength > 0 { size = resp.expectedContentLength }
+        var head = Data()
+        head.reserveCapacity(headBytes)
+        do {
+            for try await b in bytes {
+                head.append(b)
+                if head.count >= headBytes { break }
+            }
+        } catch {}
+        bytes.task.cancel()
+        return Head(status: status, contentType: http?.value(forHTTPHeaderField: "Content-Type"), size: size, head: head)
+    }
+}
+
 /// Smooths a flickering on/off reading (the player's "buffering"): it turns on only after it has been on for
 /// `onAfter` seconds, and off only after it has been off for `offAfter` seconds.
 public struct Debounced: Sendable {

@@ -665,14 +665,10 @@ final class DownloadManager: ObservableObject {
                 let headers = r.stream.headers
                 group.addTask {
                     if LinkCheck.expired(url) { return (url, true) }
-                    var req = URLRequest(url: url, timeoutInterval: 5)
-                    req.setValue("bytes=0-1", forHTTPHeaderField: "Range")
-                    for (k, v) in headers { req.setValue(v, forHTTPHeaderField: k) }
-                    guard let result = try? await Self.probeSession.bytes(for: req) else { return (url, false) }
-                    let resp = result.1 as? HTTPURLResponse
-                    result.0.task.cancel()
-                    let v = LinkCheck.verdict(status: resp?.statusCode, contentType: resp?.value(forHTTPHeaderField: "Content-Type"))
-                    return (url, v == .dead)
+                    // QBB2-13: the first 1 KB is read by the same request: a page with a video-looking type is left out.
+                    let h = await LinkCheck.readHead(url: url, headers: headers, session: Self.probeSession, timeout: 5)
+                    guard h.status != nil else { return (url, false) }
+                    return (url, LinkCheck.verdict(h, url: url) == .dead)
                 }
             }
             for await (u, isDead) in group where isDead { dead.insert(u) }
@@ -750,17 +746,10 @@ final class DownloadManager: ObservableObject {
         for s in StreamRanker.rank(streams, original: item.originalLanguage).prefix(10) {
             if Task.isCancelled { return nil }
             if LinkCheck.expired(s.url) { continue }
-            var req = URLRequest(url: s.url, timeoutInterval: 5)
-            req.setValue("bytes=0-1", forHTTPHeaderField: "Range")
-            var status: Int?
-            var ctype: String?
-            if let result = try? await probeSession.bytes(for: req) {
-                let resp = result.1 as? HTTPURLResponse
-                status = resp?.statusCode
-                ctype = resp?.value(forHTTPHeaderField: "Content-Type")
-                result.0.task.cancel()
-            }
-            if LinkCheck.verdict(status: status, contentType: ctype) == .alive {
+            // QBB2-13: same single request, also reading the first 1 KB (a page with a video-looking type is skipped).
+            let h = await LinkCheck.readHead(url: s.url, headers: [:], session: probeSession, timeout: 5)
+            let ctype = h.contentType
+            if LinkCheck.verdict(h, url: s.url) == .alive {
                 return Found(url: s.url, ext: DownloadFile.ext(url: s.url, contentType: ctype), subtitle: subtitle)
             }
         }
