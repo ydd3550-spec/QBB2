@@ -5,6 +5,8 @@ import QBKit
 /// Full-bleed hero: textless poster art (or the backdrop), the title logo revealed per slide, one dash per slide,
 /// and the trailer playing muted after the art has shown for 1.5 s. The slide never changes by itself: only a swipe,
 /// a tap on a dash changes it. Tapping the picture opens the title.
+/// QBB2-14: the slides are a native paging ScrollView (keyed by title, so a swipe never rebuilds or reloads a
+/// picture, and a page can't stop halfway); UIKit keeps the sideways pager and Home's vertical scroll apart.
 struct HeroCarousel: View {
     @ObservedObject var model: HomeModel
     let active: Bool
@@ -23,14 +25,11 @@ struct HeroCarousel: View {
     @StateObject private var engine = TrailerEngine()
     @State private var width: CGFloat = 0
     @State private var trailerKey: String?
-    /// The finger's horizontal move on the hero (screen points), 0 at rest.
-    @State private var dragX: CGFloat = 0
-    /// nil until the drag shows its direction; true = sideways (the hero moves), false = up/down (Home scrolls).
-    @State private var sideways: Bool?
-    @State private var settling = false
-    /// QBB2-13: true while a drag runs; SwiftUI puts it back to false also when the drag is cancelled (onEnded is
-    /// not called then), so the swipe state is reset in that case too.
-    @GestureState private var dragging = false
+    /// QBB2-14: the title on screen in the pager (kept in step with model.heroIndex both ways).
+    @State private var heroID: String?
+    /// QBB2-14: the pager is moving (finger down, gliding or animating to a page): the trailer pauses and hides, and
+    /// no new one mounts until it rests.
+    @State private var paging = false
 
     static let aspect: CGFloat = 1.42   // height / width
 
@@ -39,7 +38,7 @@ struct HeroCarousel: View {
     private var mayPlay: Bool { active && onScreen && !covered && phase == .active && policy.allowed && app.trailer == nil }
     private var covered: Bool { !cards.isEmpty }
     /// May start (also not while scrolling).
-    private var canPlay: Bool { mayPlay && !scrolling }
+    private var canPlay: Bool { mayPlay && !scrolling && !paging }
 
     var body: some View {
         GeometryReader { geo in
@@ -62,23 +61,31 @@ struct HeroCarousel: View {
                     // left a hard-edged dim copy below the hero).
                     ZStack {
                         ZStack {
-                            // QBB2-11 item 4: the slides sit side by side and follow the finger 1:1 (the one before
-                            // and after are already decoded), then settle with a short firm spring. Laid out in
-                            // screen coordinates (left to right) so the offsets mean the same in both languages.
-                            ZStack {
-                                ForEach(pageOffsets, id: \.self) { d in
-                                    let it = model.hero[(index + d + model.hero.count) % model.hero.count]
-                                    artwork(it, w: w, h: h)
-                                        .id(it.id)
-                                        .offset(x: CGFloat(d) * w * nextSide + dragX)
-                                        .transition(.opacity)
+                            // QBB2-14: a native paging ScrollView. Slides are keyed by title (no rebuild, no reload
+                            // at the end of a swipe); it follows the app's direction, so in Arabic the next slide
+                            // comes from the left.
+                            ScrollView(.horizontal) {
+                                LazyHStack(spacing: 0) {
+                                    ForEach(model.hero, id: \.id) { it in
+                                        artwork(it, w: w, h: h)
+                                            .frame(width: w, height: h)
+                                            .clipped()
+                                    }
                                 }
+                                .scrollTargetLayout()
                             }
-                            .environment(\.layoutDirection, .leftToRight)
+                            .scrollTargetBehavior(.paging)
+                            .scrollPosition(id: $heroID)
+                            .scrollIndicators(.hidden)
+                            .scrollDisabled(model.hero.count < 2)
+                            .frame(width: w, height: h)
+                            .onScrollPhaseChange { _, p in pagerPhase(p) }
                             if let key = trailerKey {
+                                // Paused and hidden (not torn down) while the pager moves; removed once it rests on
+                                // another slide.
                                 TrailerLayer(key: key, engine: engine)
                                     .frame(width: w, height: h)
-                                    .offset(x: dragX)
+                                    .opacity(paging ? 0 : 1)
                                     .id(key)
                             }
                         }
@@ -119,20 +126,25 @@ struct HeroCarousel: View {
             }
             .frame(width: w, height: h)
             .contentShape(Rectangle())
-            // Simultaneous, so a vertical drag that starts on the hero still scrolls Home (a plain .gesture here
-            // swallowed the scroll on iOS 18+, leaving the rows below out of reach).
-            .simultaneousGesture(swipe)
         }
-        .onChange(of: dragging) { _, now in
-            guard !now else { return }
-            // Checked a moment later: a normal release has run onEnded by then (sideways is nil again); only a
-            // cancelled drag still holds its state, which is put back here (no half-moved slide, no stale direction).
-            DispatchQueue.main.async {
-                guard !dragging, !settling, sideways != nil || dragX != 0 else { return }
-                sideways = nil
-                withAnimation(Self.settle) { dragX = 0 }
+        .onAppear { syncPager(animated: false) }
+        // The pager settled on a slide: the model follows (no animation: the pager already moved).
+        .onChange(of: heroID) { _, id in
+            guard let id, let i = model.hero.firstIndex(where: { $0.id == id }), i != model.heroIndex else { return }
+            var t = Transaction()
+            t.disablesAnimations = true
+            withTransaction(t) { model.heroIndex = i }
+            if paging { Haptics.tick() }
+        }
+        // A dash tap or a refresh moved the model: the pager scrolls there.
+        .onChange(of: model.heroIndex) { _, _ in
+            syncPager(animated: true)
+            // A trailer left from the slide before goes once the pager rests (pagerPhase does it if still moving).
+            if !paging, let key = trailerKey, model.hero.isEmpty || model.heroTrailers[model.hero[index].id] != key {
+                trailerKey = nil
             }
         }
+        .onChange(of: model.hero.map(\.id)) { _, _ in syncPager(animated: false) }
         .aspectRatio(1 / Self.aspect, contentMode: .fit)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .task(id: "\(index)-\(active)-\(onScreen)-\(model.hero.count)-\(width)") { prefetchNeighbours() }
@@ -298,62 +310,28 @@ struct HeroCarousel: View {
 
     // MARK: rotation
 
-    /// The side of the screen the next slide waits on: right in English, left in Arabic.
-    private var nextSide: CGFloat { direction == .rightToLeft ? -1 : 1 }
+    /// QBB2-14: puts the pager on the model's slide (dash taps, refresh, a new hero list).
+    private func syncPager(animated: Bool) {
+        guard !model.hero.isEmpty else { heroID = nil; return }
+        let id = model.hero[index].id
+        guard heroID != id else { return }
+        if animated { withAnimation(Self.settle) { heroID = id } } else { heroID = id }
+    }
 
-    /// The slide before, this one and the one after (only this one when there is a single slide).
-    private var pageOffsets: [Int] { model.hero.count > 1 ? [-1, 0, 1] : [0] }
-
-    /// Follows the finger at once (no threshold wait, no animation while dragging); on release it settles on the
-    /// next / previous slide or back, with a short spring that ends without a bounce. Measured in screen
-    /// coordinates, like the slide offsets.
-    private var swipe: some Gesture {
-        // QBB2-13: 24 pt again (8 pt took the touch before Home's scroll view could, so Home did not scroll from the
-        // hero; UI tests 1, 4 and 5 failed since QBB2-11).
-        DragGesture(minimumDistance: 24, coordinateSpace: .global)
-            .updating($dragging) { _, state, _ in state = true }
-            .onChanged { v in
-                guard model.hero.count > 1, !settling else { return }
-                if sideways == nil {
-                    sideways = abs(v.translation.width) > abs(v.translation.height)
-                }
-                guard sideways == true else { return }
-                if trailerKey != nil { trailerKey = nil }
-                var t = Transaction()
-                t.disablesAnimations = true
-                withTransaction(t) { dragX = v.translation.width }
-            }
-            .onEnded { v in
-                let wasSideways = sideways == true
-                sideways = nil
-                guard wasSideways, model.hero.count > 1, !settling else { return }
-                let w = max(1, width)
-                let moved = v.translation.width
-                // A quick flick counts as much as a long drag.
-                let flick = v.predictedEndTranslation.width
-                let goes = abs(moved) > w * 0.22 || (abs(flick) > w * 0.5 && flick.sign == moved.sign)
-                guard goes, moved != 0 else {
-                    withAnimation(Self.settle) { dragX = 0 }
-                    return
-                }
-                // Moving toward the side the next slide waits on brings the previous one.
-                let forward = (moved < 0) == (nextSide > 0)
-                Haptics.tick()
-                settling = true
-                withAnimation(Self.settle, completionCriteria: .logicallyComplete) {
-                    dragX = forward ? -nextSide * w : nextSide * w
-                } completion: {
-                    var t = Transaction()
-                    t.disablesAnimations = true
-                    withTransaction(t) {
-                        // QBB2-13: the hero list may have been replaced (even emptied) while settling: no % 0.
-                        let n = model.hero.count
-                        if n > 0 { model.heroIndex = (index + (forward ? 1 : -1) + n) % n }
-                        dragX = 0
-                    }
-                    settling = false
-                }
-            }
+    /// QBB2-14: while the pager moves the trailer is paused and hidden (a WKWebView is never torn down mid-swipe);
+    /// once it rests, the trailer resumes if the slide is the same, or is removed so the new slide mounts its own.
+    private func pagerPhase(_ p: ScrollPhase) {
+        let moving = p != .idle
+        guard moving != paging else { return }
+        paging = moving
+        guard let key = trailerKey else { return }
+        if moving {
+            engine.setPlaying(false)
+        } else if !model.hero.isEmpty, model.heroTrailers[model.hero[index].id] == key {
+            engine.setPlaying(true)
+        } else {
+            trailerKey = nil
+        }
     }
 
     /// Short and firm: about a quarter second, no overshoot (item 4 / 5).
