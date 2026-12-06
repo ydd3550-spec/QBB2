@@ -36,6 +36,8 @@ public struct DownloadList: Codable, Hashable, Sendable {
         public var sourceLabel: String? = nil
         /// Where the download can continue from (the system's resume data, saved beside the downloads).
         public var resumeFileName: String? = nil
+        /// Automatic tries used since the download (or his last tap) started (QBB2-10 reliability). nil = none.
+        public var attempts: Int? = nil
 
         public var key: PlaybackKey { PlaybackKey(tmdbID: item.tmdbID, kind: item.kind, season: season, episode: episode) }
         public var fraction: Double { total > 0 ? min(1, Double(written) / Double(total)) : 0 }
@@ -67,16 +69,45 @@ public struct DownloadList: Codable, Hashable, Sendable {
         update(id) { $0.state = .downloading; $0.fileName = fileName; $0.written = 0; $0.total = 0 }
     }
 
-    public mutating func progress(_ id: String, written: Int64, total: Int64) {
-        update(id) { $0.written = written; $0.total = max(total, 0) }
+    /// Progress from the running file. It only moves forward (a late or repeated reading never pulls the bar back);
+    /// a size the host did not give (no Content-Length) keeps the one known before, else 0 (bytes only, no percent).
+    /// `restart` is for the one honest step back: the host would not continue, so the file starts at byte 0 again.
+    public mutating func progress(_ id: String, written: Int64, total: Int64, restart: Bool = false) {
+        update(id) {
+            let w = max(written, 0)
+            $0.written = restart ? w : max($0.written, w)
+            if total > 0 { $0.total = total } else if restart { $0.total = 0 }
+            if $0.total > 0, $0.written > $0.total { $0.total = $0.written }
+        }
+    }
+
+    /// One more automatic try used; returns how many now.
+    @discardableResult
+    public mutating func tried(_ id: String) -> Int {
+        var n = 0
+        update(id) { n = ($0.attempts ?? 0) + 1; $0.attempts = n }
+        return n
+    }
+
+    /// He tapped (start, retry, continue): the automatic tries count from zero again.
+    public mutating func resetAttempts(_ id: String) {
+        update(id) { $0.attempts = nil }
+    }
+
+    /// Where the download continues from (or nil: from the first byte), without changing its state.
+    public mutating func setResume(_ id: String, file: String?) {
+        update(id) { $0.resumeFileName = file }
     }
 
     public mutating func subtitle(_ id: String, fileName: String, language: String?) {
         update(id) { $0.subtitleFileName = fileName; $0.subtitleLanguage = language }
     }
 
-    public mutating func finish(_ id: String, bytes: Int64) {
-        update(id) { $0.state = .done; $0.written = bytes; $0.total = bytes }
+    public mutating func finish(_ id: String, bytes: Int64, fileName: String? = nil) {
+        update(id) {
+            $0.state = .done; $0.written = bytes; $0.total = bytes; $0.attempts = nil; $0.resumeFileName = nil
+            if let fileName { $0.fileName = fileName }
+        }
     }
 
     public mutating func stop(_ id: String) {
@@ -119,6 +150,34 @@ public struct DownloadList: Codable, Hashable, Sendable {
         }
     }
 
+    /// After a relaunch (QBB2-10): `live` are the ids the system is still downloading in the background; they stay
+    /// downloading. A download that was running when the app closed and can go on (saved resume point, or the link
+    /// he picked) is returned so the app continues it by itself; it shows as downloading meanwhile. One still
+    /// looking for a link, or with nothing to go on from, shows as stopped (one tap starts it again). Paused ones
+    /// stay paused: he paused them.
+    public mutating func reconcile(live: Set<String>) -> [String] {
+        var again: [String] = []
+        for i in items.indices {
+            let r = items[i]
+            if live.contains(r.id) {
+                if r.state != .paused { items[i].state = .downloading }
+                continue
+            }
+            switch r.state {
+            case .downloading, .finding:
+                if r.resumeFileName != nil || r.source != nil {
+                    items[i].state = .downloading
+                    again.append(r.id)
+                } else {
+                    items[i].state = .stopped
+                }
+            case .done, .paused, .stopped:
+                break
+            }
+        }
+        return again
+    }
+
     /// Downloads running now (the ring turns), paused, or stopped: the ones not finished.
     public var unfinished: [Record] { items.filter { $0.state != .done } }
 
@@ -129,6 +188,33 @@ public struct DownloadList: Codable, Hashable, Sendable {
 }
 
 public enum DownloadFile {
+    /// File extension for the finished file, from what the host answered: the file name it suggested, the final
+    /// link after redirects, the content type, then the link he picked. Matroska when nothing says.
+    public static func ext(suggested: String?, finalURL: URL?, contentType: String?, original: URL?) -> String {
+        let known = ["mkv", "mp4", "m4v", "mov", "avi", "webm", "ts"]
+        if let s = suggested?.split(separator: ".").last.map({ String($0).lowercased() }), known.contains(s),
+           suggested?.contains(".") == true { return s }
+        if let u = finalURL, known.contains(u.pathExtension.lowercased()) { return u.pathExtension.lowercased() }
+        let t = (contentType ?? "").lowercased()
+        if t.contains("mp4") || t.contains("m4v") { return "mp4" }
+        if t.contains("webm") { return "webm" }
+        if t.contains("quicktime") { return "mov" }
+        if t.contains("matroska") { return "mkv" }
+        if t.contains("mp2t") { return "ts" }
+        if let o = original, known.contains(o.pathExtension.lowercased()) { return o.pathExtension.lowercased() }
+        return "mkv"
+    }
+
+    /// True when the first bytes of a saved file are a web page or JSON (an error or "click to download" page the
+    /// host sent with a video-looking answer), not a film.
+    public static func looksLikeWebPage(_ head: Data) -> Bool {
+        let text = String(decoding: head.prefix(512), as: UTF8.self)
+            .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let t = text.hasPrefix("\u{feff}") ? String(text.dropFirst()) : text
+        return t.hasPrefix("<!doctype") || t.hasPrefix("<html") || t.hasPrefix("<?xml") || t.hasPrefix("<head")
+            || (t.hasPrefix("{") && t.contains("\"")) || t.hasPrefix("<!--")
+    }
+
     /// File extension for a saved film: from the link's name, else from the content type; Matroska by default
     /// (VLC reads the real format from the file itself either way).
     public static func ext(url: URL, contentType: String?) -> String {
