@@ -144,7 +144,14 @@ final class StreamCache: @unchecked Sendable {
         } else if s.failed {
             conn.cancel()
         } else {
-            s.wait(for: from) { [weak self] in self?.pump(conn, s, from: from, to: to) }
+            // QBB2-12: the wait ends by itself when this connection is gone (no reads left behind for ever).
+            s.wait(for: from, alive: { [weak conn] in
+                guard let conn else { return false }
+                switch conn.state {
+                case .cancelled, .failed: return false
+                default: return true
+                }
+            }) { [weak self] in self?.pump(conn, s, from: from, to: to) }
         }
     }
 
@@ -178,7 +185,9 @@ final class CachedStream: NSObject, URLSessionDataDelegate, @unchecked Sendable 
     private var taskChunk: [Int: Int] = [:]
     private var handles: [Int: FileHandle] = [:]
     private var retries: [Int: Int] = [:]
-    private var waiters: [(Int64, () -> Void)] = []
+    /// QBB2-12: each waiting read in its own box (the old list of pairs re-wrapped every waiting closure on every
+    /// piece of data; after a long wait freeing it overflowed this queue's stack and closed the app).
+    private let waiters = WaitList()
     private var readers: [ObjectIdentifier: Int64] = [:]
     private var play: Int64 = 0
     private var allowParallel = true
@@ -253,8 +262,9 @@ final class CachedStream: NSObject, URLSessionDataDelegate, @unchecked Sendable 
         return try? h.read(upToCount: n)
     }
 
-    func wait(for offset: Int64, then: @escaping () -> Void) {
-        waiters.append((offset, then))
+    func wait(for offset: Int64, alive: @escaping () -> Bool = { true }, then: @escaping () -> Void) {
+        if closed || failed { then(); return }
+        waiters.add(offset: offset, alive: alive, run: then)
         let c = plan.chunk(at: offset)
         if tasks.values.first(where: { taskChunk[$0.taskIdentifier] == c }) == nil, !have.contains(c) {
             // Needed now (a seek): fetched first, even past the connection limit.
@@ -264,13 +274,11 @@ final class CachedStream: NSObject, URLSessionDataDelegate, @unchecked Sendable 
     }
 
     private func wake() {
-        let list = waiters
-        waiters = []
-        for (offset, f) in list {
-            let c = plan.chunk(at: offset)
-            let r = plan.range(of: c)
-            if have.contains(c) || (partial[c].map { r.lowerBound + $0 > offset } ?? false) || failed || closed { f() }
-            else { waiters.append((offset, f)) }
+        if failed || closed { waiters.runAll(); return }
+        waiters.wake { offset in
+            let c = self.plan.chunk(at: offset)
+            let r = self.plan.range(of: c)
+            return self.have.contains(c) || (self.partial[c].map { r.lowerBound + $0 > offset } ?? false)
         }
     }
 
@@ -417,9 +425,7 @@ final class CachedStream: NSObject, URLSessionDataDelegate, @unchecked Sendable 
         taskChunk = [:]
         handles.keys.forEach { closeHandle($0) }
         session.invalidateAndCancel()
-        let list = waiters
-        waiters = []
-        list.forEach { $0.1() }
+        waiters.runAll()
         let s = sizeWaiters
         sizeWaiters = []
         s.forEach { $0() }

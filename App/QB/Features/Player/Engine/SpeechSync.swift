@@ -59,7 +59,8 @@ enum SpeechListener {
             for i in 0..<pieces {
                 let at = start + Double(i) * (piece - 0.5)
                 group.addTask {
-                    guard let audio = await capture(url: url, headers: headers, start: at, seconds: piece) else { return [] }
+                    guard let audio = await capture(url: url, headers: headers, start: at, seconds: piece),
+                          !Task.isCancelled else { return [] }
                     return await recognize(audio.samples, rate: 16_000, startsAt: audio.start, recognizer: rec)
                 }
             }
@@ -73,35 +74,63 @@ enum SpeechListener {
 
     private struct Captured { let samples: [Float]; let start: Double }
 
+    /// QBB2-12: the listening copies of VLC run on their own threads, never on Swift's shared task threads. The
+    /// crash log showed six of those threads stuck inside old listens (each waits up to 20 s for VLC), which leaves
+    /// the rest of the app's background work with nowhere to run. A listen that is no longer wanted (a seek, a new
+    /// subtitle, the player closed) now tells VLC to stop at once instead of running to its end.
+    private static let captureQueue = DispatchQueue(label: "qb.speech.capture", qos: .utility, attributes: .concurrent)
+
+    /// The C side's shared state (progress, stop flag, estimates), freed only when both the listen and its stop
+    /// request are done with it.
+    private final class CaptureState: @unchecked Sendable {
+        let ptr: UnsafeMutablePointer<Int64>
+        init() {
+            ptr = UnsafeMutablePointer<Int64>.allocate(capacity: 3)
+            ptr.initialize(repeating: 0, count: 3)
+        }
+        deinit { ptr.deallocate() }
+    }
+
     private static func capture(url: URL, headers: [String: String], start: Double, seconds: Double) async -> Captured? {
-        await Task.detached(priority: .utility) { () -> Captured? in
-            let rate = 16_000
-            let capacity = Int(seconds * Double(rate)) + rate
-            let out = UnsafeMutablePointer<Float>.allocate(capacity: capacity)
-            let starts = UnsafeMutablePointer<Double>.allocate(capacity: 4096)
-            let state = UnsafeMutablePointer<Int64>.allocate(capacity: 3)
-            state.initialize(repeating: 0, count: 3)
-            defer { out.deallocate(); starts.deallocate(); state.deallocate() }
-            var opts: [String] = []
-            for (k, v) in headers {
-                switch k.lowercased() {
-                case "user-agent": opts.append(":http-user-agent=\(v)")
-                case "referer", "referrer": opts.append(":http-referrer=\(v)")
-                default: break
+        if Task.isCancelled { return nil }
+        let state = CaptureState()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { (c: CheckedContinuation<Captured?, Never>) in
+                captureQueue.async {
+                    c.resume(returning: runCapture(url: url, headers: headers, start: start, seconds: seconds, state: state))
                 }
             }
-            let target = url.isFileURL ? url.path : url.absoluteString
-            let n = target.withCString { u in
-                opts.joined(separator: "\n").withCString { o in
-                    qb_speech_capture(u, o, url.isFileURL ? 1 : 0, Int32(rate), out, Int32(capacity), starts, state, start, seconds, 20)
-                }
+        } onCancel: {
+            qb_speech_capture_cancel(state.ptr)
+        }
+    }
+
+    private static func runCapture(url: URL, headers: [String: String], start: Double, seconds: Double,
+                                   state: CaptureState) -> Captured? {
+        let rate = 16_000
+        let capacity = Int(seconds * Double(rate)) + rate
+        let out = UnsafeMutablePointer<Float>.allocate(capacity: capacity)
+        let starts = UnsafeMutablePointer<Double>.allocate(capacity: 4096)
+        defer { out.deallocate(); starts.deallocate() }
+        var opts: [String] = []
+        for (k, v) in headers {
+            switch k.lowercased() {
+            case "user-agent": opts.append(":http-user-agent=\(v)")
+            case "referer", "referrer": opts.append(":http-referrer=\(v)")
+            default: break
             }
-            guard n > rate / 2 else { return nil }
-            let count = min(Int(qb_speech_capture_estimates_count(state)), 4096)
-            let est = Array(UnsafeBufferPointer(start: starts, count: max(0, count))).filter { $0.isFinite && abs($0 - start) < 5 }
-            let begin = est.isEmpty ? start : est.sorted()[est.count / 2]
-            return Captured(samples: Array(UnsafeBufferPointer(start: out, count: Int(n))), start: begin)
-        }.value
+        }
+        let target = url.isFileURL ? url.path : url.absoluteString
+        let n = target.withCString { u in
+            opts.joined(separator: "\n").withCString { o in
+                qb_speech_capture(u, o, url.isFileURL ? 1 : 0, Int32(rate), out, Int32(capacity), starts, state.ptr, start, seconds, 20)
+            }
+        }
+        guard n > rate / 2 else { return nil }
+        let count = min(Int(qb_speech_capture_estimates_count(state.ptr)), 4096)
+        let est = Array(UnsafeBufferPointer(start: starts, count: max(0, count))).filter { $0.isFinite && abs($0 - start) < 5 }
+        let begin = est.isEmpty ? start : est.sorted()[est.count / 2]
+        return Captured(samples: Array(UnsafeBufferPointer(start: out, count: Int(n))), start: begin)
     }
 
     private static func recognize(_ samples: [Float], rate: Double, startsAt: Double, recognizer: SFSpeechRecognizer) async -> [HeardWord] {

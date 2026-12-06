@@ -124,6 +124,9 @@ final class VLCEngine: PlayerEngine {
     private var framesAt = Date()
     private var frameTime: Double = 0
     private var subDelay: Double = 0
+    /// QBB2-12: set by pause(); the next play() checks that the sound really came back.
+    private var pausedAt: Date?
+    private var resumeCheck = 0
     private static var uptime: TimeInterval { ProcessInfo.processInfo.systemUptime }
 
     /// Network buffer before the first frame (StartBuffer): 1.5 s, 5 s once this app session stalled.
@@ -353,8 +356,44 @@ final class VLCEngine: PlayerEngine {
         AudioSession.shared.activate()
         lastMove = Date()
         let box = Unchecked(player)
+        let resuming = hasPlayed && pausedAt != nil
+        pausedAt = nil
         commands.async { box.value.play() }
         if hasPlayed { state = .playing }
+        if resuming { checkSoundAfterResume() }
+    }
+
+    /// QBB2-12: after pause then play, VLC's iPhone sound output sometimes stays silent for a few seconds: it stopped
+    /// its sound unit on pause, and on play its clock finds the sound late and throws it away until it catches up.
+    /// The fix only acts when that really happens: VLC's count of sound buffers played is read just after the resume
+    /// and again a moment later. No new sound played (or sound thrown away) while the film runs means the sound is
+    /// stuck, so the film jumps to the very same second: VLC then restarts sound and picture together, in step.
+    private func checkSoundAfterResume() {
+        resumeCheck += 1
+        let token = resumeCheck
+        guard !muted else { return }
+        let box = Unchecked(player)
+        let q = commands
+        q.asyncAfter(deadline: .now() + 0.2) {
+            let p = box.value
+            guard let m = p.media else { return }
+            let first = Unchecked((media: m, played: m.numberOfPlayedAudioBuffers, lost: m.numberOfLostAudioBuffers,
+                                   at: p.time.intValue))
+            q.asyncAfter(deadline: .now() + 0.9) {
+                let p = box.value
+                let f = first.value
+                guard let m = p.media, m === f.media, p.isPlaying, p.currentAudioTrackIndex >= 0 else { return }
+                let played = m.numberOfPlayedAudioBuffers - f.played
+                let lost = m.numberOfLostAudioBuffers - f.lost
+                let moved = p.time.intValue - f.at
+                // The picture moved but no sound played, or sound was thrown away: the sound is stuck.
+                guard moved > 300, played <= 0 || lost > 2 else { return }
+                Task { @MainActor [weak self] in
+                    guard let self, token == self.resumeCheck, self.wantsPlay, !self.shut, self.state == .playing else { return }
+                    self.seek(to: self.time)
+                }
+            }
+        }
     }
 
     func pause() {
@@ -363,7 +402,8 @@ final class VLCEngine: PlayerEngine {
         let box = Unchecked(player)
         // A plain pause: no seek (the paused frame must not jump).
         commands.async { box.value.pause() }
-        if hasPlayed { state = .paused }
+        if hasPlayed { state = .paused; pausedAt = Date() }
+        resumeCheck += 1
         AudioSession.shared.keepActiveWhilePaused()
     }
 
