@@ -286,11 +286,11 @@ extension View {
     func sheenOnce() -> some View { modifier(SheenOnce()) }
 }
 
-/// Genre tiles: grey at rest, the artwork's color comes in while pressed.
+/// Genre tiles: the artwork in its own full colors at all times (it used to be grey until pressed); a press only
+/// shrinks the tile a little, with a tap feel.
 struct ColorOnPressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .saturation(configuration.isPressed ? 1 : 0)
             .scaleEffect(configuration.isPressed && !Motion.reduceMotion ? Motion.Scale.card : 1)
             .animation(configuration.isPressed ? Motion.smoothOut(Motion.Duration.quick) : Motion.snappy, value: configuration.isPressed)
             .onChange(of: configuration.isPressed) { _, pressed in
