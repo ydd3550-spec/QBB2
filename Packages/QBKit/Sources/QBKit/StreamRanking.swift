@@ -223,6 +223,9 @@ public enum LinkCheck {
             return .alive
         }
         if status == 416 { return .alive }
+        // QBB2-14: busy or rate-limited (timeout, too early, too many requests, unavailable) says nothing about the
+        // file: probing many links on one host at once draws these, and they must not remove good links.
+        if busyStatuses.contains(status) { return .unknown }
         if status >= 400 { return .dead }
         return .unknown
     }
@@ -241,12 +244,15 @@ extension LinkCheck {
         public var contentType: String?
         public var size: Int64?
         public var head: Data
+        /// QBB2-14: the link the answer finally came from, after redirects (nil when there was no answer).
+        public var finalURL: URL?
 
-        public init(status: Int?, contentType: String?, size: Int64?, head: Data) {
+        public init(status: Int?, contentType: String?, size: Int64?, head: Data, finalURL: URL? = nil) {
             self.status = status
             self.contentType = contentType
             self.size = size
             self.head = head
+            self.finalURL = finalURL
         }
     }
 
@@ -299,7 +305,40 @@ extension LinkCheck {
             }
         } catch {}
         bytes.task.cancel()
-        return Head(status: status, contentType: http?.value(forHTTPHeaderField: "Content-Type"), size: size, head: head)
+        return Head(status: status, contentType: http?.value(forHTTPHeaderField: "Content-Type"), size: size, head: head,
+                    finalURL: resp.url)
+    }
+}
+
+// MARK: QBB2-14: busy hosts, debrid links
+
+extension LinkCheck {
+    /// Answers that mean "busy / slow down", not "gone": treated as unknown, never dead.
+    public static let busyStatuses: Set<Int> = [408, 425, 429, 503]
+
+    /// Debrid services an add-on (Torrentio and the like) names in its resolve links.
+    public static let debridNames = ["realdebrid", "alldebrid", "premiumize", "debridlink", "torbox", "easydebrid", "offcloud", "putio"]
+
+    /// A link that asks an add-on to fetch a torrent through a debrid service (".../resolve/realdebrid/<key>/<hash>/...").
+    /// Each request to it makes the service add the torrent, so it is never probed, and it is followed only once.
+    public static func isDebridResolve(_ url: URL) -> Bool {
+        let p = url.path.lowercased()
+        guard let r = p.range(of: "/resolve/") else { return false }
+        let rest = p[r.upperBound...]
+        return debridNames.contains { rest.hasPrefix($0 + "/") }
+    }
+
+    /// A torrent link of the app's own (magnet), played through his debrid service.
+    public static func isMagnet(_ url: URL) -> Bool { url.scheme?.lowercased() == "magnet" }
+
+    /// A torrent source of either kind (a debrid resolve link or a magnet).
+    public static func isTorrent(_ url: URL) -> Bool { isMagnet(url) || isDebridResolve(url) }
+
+    /// Torrentio's stand-in videos ("downloading", "failed download", "limits exceeded"...): the torrent is not ready
+    /// on the debrid service, so the link is skipped instead of "playing" a notice.
+    public static func isDebridPlaceholder(_ url: URL) -> Bool {
+        guard let host = url.host?.lowercased(), host.hasSuffix("strem.fun") else { return false }
+        return url.path.lowercased().hasPrefix("/videos/")
     }
 }
 

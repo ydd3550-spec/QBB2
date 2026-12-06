@@ -176,6 +176,37 @@ public enum SourceList {
         guard let b = best(rows, profile: profile) else { return rows }
         return [b] + byTier(rows, profile: profile).filter { $0.id != b.id }
     }
+
+    /// QBB2-14: the rows of the given groups go to the end (their own order kept), the others keep theirs. Used after
+    /// one 4K link timed out: the other 4K links are the likeliest to time out too. Nothing is left out.
+    public static func demote(_ rows: [SourceRow], tiers: Set<SourceTier>) -> [SourceRow] {
+        guard !tiers.isEmpty else { return rows }
+        return rows.filter { !tiers.contains($0.tier) } + rows.filter { tiers.contains($0.tier) }
+    }
+
+    /// The same for links not tried yet: `keep` (already tried) stays in front, in its order.
+    public static func demote(_ streams: [AddonStream], tiers: Set<SourceTier>, keep: Set<URL>) -> [AddonStream] {
+        guard !tiers.isEmpty else { return streams }
+        let front = streams.filter { keep.contains($0.url) }
+        let rest = streams.filter { !keep.contains($0.url) }
+        let down: (AddonStream) -> Bool = { tiers.contains(SourceTier.of($0.quality)) }
+        return front + rest.filter { !down($0) } + rest.filter(down)
+    }
+}
+
+/// QBB2-14: how long the player keeps trying links before it shows the list of sources.
+public enum TryBudget {
+    /// All tries together (the add-ons' answers included).
+    public static let total: TimeInterval = 75
+    /// The first link, then each one after it.
+    public static let first: TimeInterval = 20
+    public static let next: TimeInterval = 12
+
+    /// The time one try gets: its own cap, never past what is left. nil when nothing is left.
+    public static func timeout(attempt: Int, left: TimeInterval) -> TimeInterval? {
+        guard left > 0.5 else { return nil }
+        return min(left, attempt <= 1 ? first : next)
+    }
 }
 
 /// Why a source did not play, in a few words (shown dimmed in its row).

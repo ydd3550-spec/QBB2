@@ -113,6 +113,11 @@ final class PlayerController: ObservableObject {
     private var answeredCount = 0
     private var probes: [URL: Probe] = [:]
     private var probeInfo: [URL: (size: Int64?, type: String?)] = [:]
+    /// QBB2-14: where a link finally leads after its redirects (read once: by the quick check, or for a debrid link
+    /// when it is opened), so the cache and the player ask the file's host directly instead of the redirect each time.
+    private var resolvedURLs: [URL: URL] = [:]
+    /// QBB2-14: picture groups pushed to the end of the try order after one of their links timed out (4K).
+    private var demotedTiers: Set<SourceTier> = []
     private var tried: Set<URL> = []
     private var removed: Set<URL> = []
     private var nativeFailed: Set<URL> = []
@@ -238,6 +243,7 @@ final class PlayerController: ObservableObject {
         probes = [:]
         tried = []
         tryLog = []
+        demotedTiers = []
         sourceNumber = 1
         installed = false
         userTookOver = false
@@ -270,18 +276,29 @@ final class PlayerController: ObservableObject {
         var fallback: (PlayerEngine, Int)?
         var chosen: (PlayerEngine, Int)?
         var afterFallback = 0
+        // QBB2-14: one budget for all the tries (75 s), then the failure screen with its list of sources; the first
+        // link gets 20 s, each one after it 12 s (was 25/25/15 each, with no total: 5-6 min on dead links).
+        let budget = Date().addingTimeInterval(TryBudget.total)
         while !Task.isCancelled, !closed, !userTookOver {
+            if budget.timeIntervalSinceNow <= 0 { break }
             guard let next = nextCandidate() else {
                 if addonsDone && !probesPending { break }
                 try? await Task.sleep(nanoseconds: 60_000_000)
                 continue
             }
             let s = candidates[next]
+            guard let limit = TryBudget.timeout(attempt: tried.count + 1, left: budget.timeIntervalSinceNow) else { break }
             tried.insert(s.url)
             sourceNumber = tried.count
             guard lock.beginSwitch(token, tried.count == 1 ? .preparing : .languageMismatch) else { break }
-            let outcome = await open(s, at: start, timeout: tried.count <= 2 ? 25 : 15)
+            let outcome = await open(s, at: start, timeout: limit)
             lock.endSwitch(token)
+            // A 4K link that timed out: the other 4K links go to the end (the likeliest to time out too).
+            if outcome == nil, failures[s.url] == .slow, SourceTier.of(s.quality) == .uhd, !demotedTiers.contains(.uhd) {
+                demotedTiers.insert(.uhd)
+                candidates = SourceList.demote(candidates, tiers: demotedTiers, keep: tried)
+                note(s.url, "4K slow: other 4K links moved last")
+            }
             withAnimation(Motion.smoothOut(0.3)) {
                 progress = min(0.95, max(progress, 0.45 + 0.5 * Double(tried.count) / Double(max(tried.count + 1, candidates.count))))
             }
@@ -371,11 +388,12 @@ final class PlayerController: ObservableObject {
     /// A file on the phone or a link the player cannot take stays in the app's own player.
     private func handOff(_ url: URL) -> Bool {
         guard let p = ExternalPlayers.preferred else { return false }
+        let link = resolvedURLs[url] ?? url
         let sub: URL? = {
             if case .addon(let u) = subtitles.first(where: { $0.id == currentSubtitle })?.source { return u }
             return nil
         }()
-        guard ExternalPlayers.open(p, stream: url, subtitle: sub) else { return false }
+        guard ExternalPlayers.open(p, stream: link, subtitle: sub) else { return false }
         handedOff = true
         return true
     }
@@ -395,8 +413,9 @@ final class PlayerController: ObservableObject {
         collected += streams
         if let id = streams.first?.addonID, !addonOrder.contains(id) { addonOrder.append(id) }
         // Arabic dub first only changes the try order before the film starts (never switches a playing film).
-        let ranked = ArabicDubFirst.order(SourceList.tryOrder(SourceList.rows(collected, original: audioTarget, removed: removed),
-                                                              profile: PlaybackPrefs.shared.data),
+        let ranked = ArabicDubFirst.order(SourceList.demote(SourceList.tryOrder(SourceList.rows(collected, original: audioTarget, removed: removed),
+                                                                                profile: PlaybackPrefs.shared.data),
+                                                            tiers: demotedTiers),
                                           on: arabicDubFirst && !installed).map(\.stream)
         if installed {
             // After the start the order never changes (the one playing keeps its place); new links go last.
@@ -464,6 +483,12 @@ final class PlayerController: ObservableObject {
             probes[s.url] = .unknown
             return
         }
+        // QBB2-14: a debrid resolve link is not checked: each request makes the service add that torrent, and dozens
+        // at once on one host draw rate limits. It is followed once, when it is opened.
+        if LinkCheck.isDebridResolve(s.url) {
+            probes[s.url] = .unknown
+            return
+        }
         probes[s.url] = .pending(Date())
         let url = s.url
         let headers = s.headers
@@ -478,6 +503,9 @@ final class PlayerController: ObservableObject {
             guard let self else { return }
             self.probeInfo[url] = (size, type)
             let verdict = LinkCheck.verdict(h, url: url)
+            if verdict == .alive, let final = h.finalURL, final != url, final.scheme?.lowercased().hasPrefix("http") == true {
+                self.resolvedURLs[url] = final
+            }
             let page = verdict == .dead && LinkCheck.verdict(status: status, contentType: type) == .alive
             switch verdict {
             case .alive: self.probes[url] = .alive
@@ -510,13 +538,23 @@ final class PlayerController: ObservableObject {
         // Wait (briefly) for an older VLC copy closing the same link, so it is never opened twice at once.
         var waited = 0
         while VLCEngine.stopping > 0, waited < 30, !closed, !Task.isCancelled { try? await Task.sleep(nanoseconds: 100_000_000); waited += 1 }
+        // QBB2-14: the link the file is really read from (a debrid link followed once; a redirect the check saw).
+        let tryEnd = Date().addingTimeInterval(timeout)
+        guard let origin = await resolveOrigin(stream, timeout: timeout) else {
+            if !closed, !Task.isCancelled, NetPath.shared.online, failures[stream.url] == nil { failures[stream.url] = .broken }
+            return nil
+        }
+        let openTimeout = max(3, tryEnd.timeIntervalSinceNow)
+        // The engine is picked by the add-on's own link (its file name), as before.
         let choice = EngineChoice.pick(url: stream.url, nativeFailed: nativeFailed.contains(stream.url))
         let e: PlayerEngine = choice == .native ? NativeEngine() : VLCEngine()
-        var playURL = stream.url
+        // AVPlayer keeps following the add-on's link itself (as before); the cache (VLC) reads the file's host.
+        var playURL = choice == .native && !LinkCheck.isTorrent(stream.url) ? stream.url : origin
         var cached: CachedStream?
-        let scheme = stream.url.scheme?.lowercased() ?? ""
+        let scheme = origin.scheme?.lowercased() ?? ""
         if choice == .vlc, scheme == "http" || scheme == "https", !stream.url.path.lowercased().contains(".m3u8"),
-           let c = StreamCache.shared.open(origin: stream.url, headers: stream.headers, contentType: probeInfo[stream.url]?.type,
+           !origin.path.lowercased().contains(".m3u8"),
+           let c = StreamCache.shared.open(origin: origin, headers: stream.headers, contentType: probeInfo[stream.url]?.type,
                                            aheadSeconds: ReadAhead.seconds(profile: PlaybackPrefs.shared.data, lowData: NetPath.shared.lowData)) {
             playURL = c.url
             cached = c.stream
@@ -528,7 +566,7 @@ final class PlayerController: ObservableObject {
         e.load(url: playURL, headers: cached == nil ? stream.headers : [:], start: start, muted: true,
                maxHeight: PlaybackPrefs.shared.data.maxHeight)
         let began = Date()
-        let deadline = began.addingTimeInterval(timeout)
+        let deadline = began.addingTimeInterval(openTimeout)
         var end = "timeout"
         while Date() < deadline {
             if closed || Task.isCancelled || (userTookOver && !byUser) { end = "cancelled"; break }
@@ -541,7 +579,7 @@ final class PlayerController: ObservableObject {
                     StreamCache.shared.close(c)
                     discard(e)
                     note(stream.url, "cache refused, direct")
-                    return await openDirect(stream, at: start, timeout: max(5, deadline.timeIntervalSinceNow), byUser: byUser)
+                    return await openDirect(stream, origin: origin, at: start, timeout: max(5, deadline.timeIntervalSinceNow), byUser: byUser)
                 }
                 // AVPlayer could not play the file: the same link in VLC.
                 if choice == .native, !nativeFailed.contains(stream.url) {
@@ -581,16 +619,55 @@ final class PlayerController: ObservableObject {
         return nil
     }
 
+    /// QBB2-14: one session for following a debrid link (the service may take a few seconds to answer).
+    private static let resolveSession: URLSession = {
+        let c = URLSessionConfiguration.ephemeral
+        c.timeoutIntervalForRequest = 12
+        c.timeoutIntervalForResource = 15
+        c.requestCachePolicy = .reloadIgnoringLocalCacheData
+        return URLSession(configuration: c)
+    }()
+
+    /// QBB2-14: the link to read the file from. A debrid resolve link is followed once (one small request), and the
+    /// file host it leads to is used from then on; Torrentio's "not ready" stand-in video is a failed try, not a film.
+    /// Other links: the redirect the quick check saw, else the link itself. nil = this link can't be played now.
+    private func resolveOrigin(_ stream: AddonStream, timeout: TimeInterval) async -> URL? {
+        if let r = resolvedURLs[stream.url] { return r }
+        guard LinkCheck.isDebridResolve(stream.url) else { return stream.url }
+        let h = await LinkCheck.readHead(url: stream.url, headers: stream.headers, session: Self.resolveSession,
+                                         timeout: min(12, max(3, timeout)))
+        guard !closed, !Task.isCancelled else { return nil }
+        guard let status = h.status else {
+            note(stream.url, "debrid: no answer")
+            failures[stream.url] = .slow
+            return nil
+        }
+        let final = h.finalURL ?? stream.url
+        if LinkCheck.isDebridPlaceholder(final) {
+            note(stream.url, "debrid: not ready (\(final.lastPathComponent))")
+            failures[stream.url] = .notVideo
+            return nil
+        }
+        if LinkCheck.verdict(h, url: final) == .dead {
+            note(stream.url, "debrid: \(status)")
+            failures[stream.url] = .refused
+            return nil
+        }
+        if final != stream.url { resolvedURLs[stream.url] = final }
+        probeInfo[stream.url] = (h.size, h.contentType)
+        return final
+    }
+
     /// The cache's stream (and its local link) of each engine opened but not installed yet, handed to `install`
     /// with that engine, or closed when the engine is thrown away (QBB2-13).
     private var engineCaches: [ObjectIdentifier: (stream: CachedStream, url: URL)] = [:]
 
-    private func openDirect(_ stream: AddonStream, at start: Double, timeout: TimeInterval, byUser: Bool) async -> (engine: PlayerEngine, missing: Bool)? {
+    private func openDirect(_ stream: AddonStream, origin: URL, at start: Double, timeout: TimeInterval, byUser: Bool) async -> (engine: PlayerEngine, missing: Bool)? {
         let e = VLCEngine()
         let v = e.view
         v.frame = container.bounds
         container.insertSubview(v, at: 0)
-        e.load(url: stream.url, headers: stream.headers, start: start, muted: true, maxHeight: PlaybackPrefs.shared.data.maxHeight)
+        e.load(url: origin, headers: stream.headers, start: start, muted: true, maxHeight: PlaybackPrefs.shared.data.maxHeight)
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
             if closed || Task.isCancelled || (userTookOver && !byUser) { break }
@@ -789,8 +866,9 @@ final class PlayerController: ObservableObject {
         hashedFor = url
         let headers = candidates.first { $0.url == url }?.headers ?? [:]
         let name = candidates.first { $0.url == url }?.fileName ?? url.lastPathComponent
+        let fetchURL = resolvedURLs[url] ?? url
         Task { [weak self] in
-            guard let hash = await Self.hash(url: url, headers: headers), let self, !self.closed else { return }
+            guard let hash = await Self.hash(url: fetchURL, headers: headers), let self, !self.closed else { return }
             var extra = ["videoHash": hash.hash, "videoSize": "\(hash.size)"]
             if name.count > 4 { extra["filename"] = name }
             self.loadSubtitles(addons: self.subtitleAddons, type: self.subtitleType, ids: self.subtitleIDs, extra: extra)
@@ -985,7 +1063,7 @@ final class PlayerController: ObservableObject {
               case .addon(let chosenURL) = subtitles.first(where: { $0.id == currentSubtitle })?.source else { return }
         guard await SpeechListener.authorized() else { syncState = .unsure; return }
         syncState = .listening
-        let listenURL: URL = (cache != nil && engineOrigin != nil) ? (playbackURLForListening ?? origin) : origin
+        let listenURL: URL = (cache != nil && engineOrigin != nil) ? (playbackURLForListening ?? origin) : (resolvedURLs[origin] ?? origin)
         let headers = cache == nil ? (candidates.first { $0.url == origin }?.headers ?? [:]) : [:]
         let speechLang = audioTracks.first { $0.id == currentAudio }?.lang ?? audioTarget ?? request.item.originalLanguage
         let at = e.time + 0.5
