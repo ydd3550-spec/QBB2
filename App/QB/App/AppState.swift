@@ -191,4 +191,6 @@ enum Route: Hashable {
     case list(title: String, path: String, query: [String: String], kind: MediaKind?, ranked: Bool = false)
     /// The genre grid (التصنيفات), opened as a card from the Home pill.
     case genres
+    /// A "by country" section (تركي / كوري / آسيوي), opened on films or series.
+    case region(RegionCatalog, kind: MediaKind)
 }

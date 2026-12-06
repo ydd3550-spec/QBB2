@@ -156,6 +156,7 @@ struct GenrePanel: View {
                 ScrollView(.vertical) {
                     let cols = [GridItem(.fixed(tileW), spacing: 8), GridItem(.fixed(tileW), spacing: 8)]
                     LazyVGrid(columns: cols, spacing: 8) {
+                        RegionTiles(kind: nil, width: tileW, height: 96, idPrefix: "region.panel")
                         if genres.isEmpty {
                             ForEach(0..<10, id: \.self) { _ in SkeletonBox(width: tileW, height: 96, radius: 16) }
                         }
