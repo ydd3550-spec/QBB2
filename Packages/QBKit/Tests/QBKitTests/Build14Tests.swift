@@ -183,3 +183,40 @@ final class OrderedProbeTests: XCTestCase {
         XCTAssertLessThan(Date().timeIntervalSince(start), 1.0)
     }
 }
+
+/// QBB2-14: catalog add-on rows are kept on the phone (instant on launch, and offline).
+final class AddonCatalogDiskTests: XCTestCase {
+    func testRoundTripKeepsEveryField() {
+        let list = [
+            AddonMeta(id: "tt0111161", type: "movie", name: "The Shawshank Redemption",
+                      poster: URL(string: "https://images.metahub.space/poster/medium/tt0111161/img"), year: "1994", imdbID: "tt0111161"),
+            AddonMeta(id: "kitsu:1", type: "series", name: "كاوبوي بيبوب", poster: nil, year: nil, imdbID: nil),
+        ]
+        let data = AddonCatalogDisk.encode(list)
+        XCTAssertNotNil(data)
+        XCTAssertEqual(AddonCatalogDisk.decode(data!), list)
+    }
+
+    func testBrokenBytesAreIgnored() {
+        XCTAssertNil(AddonCatalogDisk.decode(Data("<html>".utf8)))
+        XCTAssertNil(AddonCatalogDisk.decode(Data()))
+    }
+
+    func testFreshForHalfAnHour() {
+        let now = Date()
+        XCTAssertTrue(AddonCatalogDisk.isFresh(savedAt: now.addingTimeInterval(-60), now: now))
+        XCTAssertFalse(AddonCatalogDisk.isFresh(savedAt: now.addingTimeInterval(-31 * 60), now: now))
+        XCTAssertFalse(AddonCatalogDisk.isFresh(savedAt: now.addingTimeInterval(3600), now: now), "a clock moved back: asked again")
+    }
+
+    func testSavedThroughTheResponseCache() {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("qb-catalog-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let key = AddonCatalogDisk.cacheKey("https://v3-cinemeta.strem.io/manifest.json|movie|top")
+        let list = [AddonMeta(id: "tt1", type: "movie", name: "One", poster: nil, year: "2020", imdbID: "tt1")]
+        ResponseCache(directory: dir).store(AddonCatalogDisk.encode(list)!, for: key)
+        // A new launch: a fresh cache object reads it back from disk.
+        let entry = ResponseCache(directory: dir).entry(for: key)
+        XCTAssertEqual(entry.flatMap { AddonCatalogDisk.decode($0.data) }, list)
+    }
+}
