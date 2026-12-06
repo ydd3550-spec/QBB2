@@ -515,3 +515,30 @@ public struct AddonSubtitle: Hashable, Sendable, Identifiable {
     /// ISO 639-1 code when the add-on's language can be read ("ar" for "ara").
     public var languageCode: String? { TrackName.languageCode(lang) }
 }
+
+/// The suggested add-ons (item 32): official lists and subtitles only, never a playback source. Cinemeta and
+/// OpenSubtitles v3 are added once by themselves on first launch; he can remove them like any other.
+public enum SuggestedAddons {
+    public struct Entry: Hashable, Sendable {
+        public let name: String
+        public let manifest: URL
+        /// "lists" or "subtitles" (the screen words it in his language).
+        public let gives: String
+        public let builtIn: Bool
+    }
+
+    public static let all: [Entry] = [
+        Entry(name: "Cinemeta", manifest: URL(string: "https://v3-cinemeta.strem.io/manifest.json")!, gives: "lists", builtIn: true),
+        Entry(name: "OpenSubtitles v3", manifest: URL(string: "https://opensubtitles-v3.strem.io/manifest.json")!, gives: "subtitles", builtIn: true),
+    ]
+
+    public static var builtIns: [Entry] { all.filter(\.builtIn) }
+
+    /// Whether this suggestion is already among his add-ons (same host and path, any query or config).
+    public static func isInstalled(_ e: Entry, in list: [InstalledAddon]) -> Bool {
+        list.contains { $0.manifestURL.host == e.manifest.host && $0.manifestURL.path.hasSuffix("manifest.json") }
+    }
+
+    /// The suggestions not added yet.
+    public static func missing(in list: [InstalledAddon]) -> [Entry] { all.filter { !isInstalled($0, in: list) } }
+}

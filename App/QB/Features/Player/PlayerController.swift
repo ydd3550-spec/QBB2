@@ -45,6 +45,8 @@ final class PlayerController: ObservableObject {
     }
 
     @Published private(set) var phase: Phase = .searching
+    /// The link went to his outside player (Settings > المشغّل); the screen closes itself (item 38).
+    @Published private(set) var handedOff = false
     @Published private(set) var answered: [String] = []
     @Published private(set) var found = 0
     @Published private(set) var sourceNumber = 1
@@ -304,6 +306,10 @@ final class PlayerController: ObservableObject {
             phase = candidates.isEmpty ? .noMatch : .failed
             return
         }
+        if candidates.indices.contains(pick.1), handOff(candidates[pick.1].url) {
+            discard(pick.0)
+            return
+        }
         install(pick.0, url: candidates.indices.contains(pick.1) ? candidates[pick.1].url : nil)
         installed = true
         withAnimation(Motion.smoothOut(0.3)) { progress = 1 }
@@ -345,10 +351,27 @@ final class PlayerController: ObservableObject {
             phase = .failed
             return
         }
+        if handOff(s.url) {
+            discard(o.engine)
+            return
+        }
         install(o.engine, url: s.url)
         installed = true
         withAnimation(Motion.smoothOut(0.3)) { progress = 1 }
         reveal()
+    }
+
+    /// The working link opens in his default outside player when he chose one and it is still installed.
+    /// A file on the phone or a link the player cannot take stays in the app's own player.
+    private func handOff(_ url: URL) -> Bool {
+        guard let p = ExternalPlayers.preferred else { return false }
+        let sub: URL? = {
+            if case .addon(let u) = subtitles.first(where: { $0.id == currentSubtitle })?.source { return u }
+            return nil
+        }()
+        guard ExternalPlayers.open(p, stream: url, subtitle: sub) else { return false }
+        handedOff = true
+        return true
     }
 
     private func answer(_ name: String, _ streams: [AddonStream], of total: Int, round r: Int) {

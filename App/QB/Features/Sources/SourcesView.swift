@@ -33,6 +33,7 @@ struct SourcesScreen: View {
                     } else {
                         listSection
                     }
+                    suggestedSection
                     Color.clear.frame(height: 24)
                 }
                 .padding(.top, 64)
@@ -232,6 +233,32 @@ struct SourcesScreen: View {
         .screenID("sources.empty")
     }
 
+    // MARK: suggested (official lists and subtitles only)
+
+    @ViewBuilder
+    private var suggestedSection: some View {
+        let missing = SuggestedAddons.missing(in: store.items)
+        if !missing.isEmpty {
+            VStack(alignment: .leading, spacing: Theme.headerGap) {
+                Text(L("إضافات مقترحة"))
+                    .font(Typo.section())
+                    .foregroundStyle(Theme.text)
+                    .padding(.horizontal, Theme.pad)
+                VStack(spacing: 0) {
+                    ForEach(Array(missing.enumerated()), id: \.element) { i, e in
+                        VStack(spacing: 0) {
+                            if i > 0 { Rectangle().fill(Theme.hairline).frame(height: 0.5).padding(.leading, 66) }
+                            SuggestedRow(entry: e, index: i) { await store.install(e) }
+                        }
+                    }
+                }
+                .background(Theme.Site.panel, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .padding(.horizontal, Theme.pad)
+            }
+        }
+    }
+
     // MARK: list
 
     private var listSection: some View {
@@ -259,6 +286,59 @@ struct SourcesScreen: View {
                 .foregroundStyle(Theme.text3)
                 .padding(.horizontal, Theme.pad)
         }
+    }
+}
+
+/// A suggested add-on: name, what it gives, and أضف (spinner inside the button while it reads the link).
+private struct SuggestedRow: View {
+    let entry: SuggestedAddons.Entry
+    let index: Int
+    let add: () async -> Bool
+    @State private var busy = false
+    @State private var failed = false
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(String(entry.name.prefix(1)).uppercased())
+                .font(.system(size: 17, weight: .bold))
+                .foregroundStyle(Theme.text2)
+                .frame(width: 40, height: 40)
+                .background(Color.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(entry.name).font(Typo.rowTitle()).foregroundStyle(Theme.text).lineLimit(1)
+                Text(entry.gives == "subtitles" ? L("ترجمة") : L("قوائم"))
+                    .font(Typo.caption()).foregroundStyle(Theme.text3)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Button {
+                guard !busy else { return }
+                busy = true
+                Haptics.tick()
+                Task {
+                    let ok = await add()
+                    busy = false
+                    if !ok {
+                        failed = true
+                        try? await Task.sleep(nanoseconds: 2_000_000_000)
+                        failed = false
+                    }
+                }
+            } label: {
+                ZStack {
+                    if busy { RingSpinner(dark: true) } else {
+                        Text(failed ? L("ما اشتغل") : L("أضف")).font(.system(size: 13, weight: .bold))
+                    }
+                }
+                .foregroundStyle(.black)
+                .frame(width: 76, height: 32)
+                .background(Color.white.opacity(failed ? 0.5 : 1), in: Capsule())
+            }
+            .buttonStyle(FlatPressStyle())
+            .accessibilityIdentifier("sources.suggested.\(index)")
+        }
+        .padding(.leading, 14)
+        .padding(.trailing, 12)
+        .padding(.vertical, 10)
     }
 }
 

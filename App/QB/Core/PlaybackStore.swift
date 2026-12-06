@@ -55,6 +55,26 @@ final class AddonsStore: ObservableObject {
         save()
     }
 
+    /// Cinemeta and OpenSubtitles v3 (lists and subtitles only, never a playback source) are added once on the
+    /// first launch, in the background; if he removes them they stay removed (item 32).
+    func installBuiltInsOnce() async {
+        let flag = "addons.builtIns.v1"
+        guard !UserDefaults.standard.bool(forKey: flag), !Services.uiTest else { return }
+        for e in SuggestedAddons.builtIns where !SuggestedAddons.isInstalled(e, in: list.items) {
+            guard let addon = try? await PlaybackServices.addonClient.install(e.manifest.absoluteString) else { return }
+            var copy = list
+            copy.add(addon)
+            list = copy
+            save()
+        }
+        UserDefaults.standard.set(true, forKey: flag)
+    }
+
+    /// One suggested add-on, from the suggestions on the sources page.
+    func install(_ e: SuggestedAddons.Entry) async -> Bool {
+        await install(e.manifest.absoluteString)
+    }
+
     func setEnabled(_ id: String, _ on: Bool) {
         list.setEnabled(id, on)
         save()

@@ -157,6 +157,7 @@ struct WatchedBadge: View {
 struct ContinueCard: View {
     let entry: WatchHistory.Entry
     let index: Int
+    var idPrefix = "mybox.continue"
     let onPlay: () -> Void
     let onRemove: () -> Void
 
@@ -210,7 +211,7 @@ struct ContinueCard: View {
             .buttonStyle(CardPressStyle())
             .accessibilityLabel(entry.item.title)
             .accessibilityValue(subtitle)
-            .accessibilityIdentifier("mybox.continue.\(index)")
+            .accessibilityIdentifier("\(idPrefix).\(index)")
             .overlay(alignment: .topTrailing) {
                 Button {
                     Haptics.tick()
@@ -227,7 +228,7 @@ struct ContinueCard: View {
                 }
                 .buttonStyle(FlatPressStyle())
                 .accessibilityLabel(L("إزالة"))
-                .accessibilityIdentifier("mybox.continueRemove.\(index)")
+                .accessibilityIdentifier("\(idPrefix)Remove.\(index)")
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(entry.item.title).font(Typo.rowTitle()).foregroundStyle(Theme.text).lineLimit(1)

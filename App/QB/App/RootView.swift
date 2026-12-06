@@ -93,6 +93,12 @@ struct RootView: View {
                 SettingsPanel()
                     .zIndex(4.5)
             }
+            if app.showPlayers {
+                // The outside players list, opened from Settings, slides over it.
+                ExternalPlayersPage()
+                    .transition(.move(edge: .trailing))
+                    .zIndex(4.6)
+            }
             if let t = app.trailer {
                 // The trailer window, as on the website: dark glass over whatever is on screen.
                 TrailerModal(request: t) { app.trailer = nil }
@@ -114,6 +120,7 @@ struct RootView: View {
             }
         }
         .animation(Motion.fade, value: app.surprise?.id)
+        .animation(Motion.reduceMotion ? Motion.fade : Motion.smoothOut(0.3), value: app.showPlayers)
         .fullScreenCover(item: $app.gallery) { g in
             GalleryViewer(request: g)
         }
@@ -150,6 +157,7 @@ struct RootView: View {
             Haptics.prepare()
         }
         .task { await app.loadGenreNames() }
+        .task { await app.addons.installBuiltInsOnce() }
         .onChange(of: app.tab) { _, t in
             loaded.insert(t)
             // Switching tabs puts the keyboard away (it stayed up over the next tab).

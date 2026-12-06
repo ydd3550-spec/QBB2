@@ -262,6 +262,9 @@ private struct FeedPage: View {
                 HeroCarousel(model: model, active: active && app.tab == .home, onScreen: atTop, scrolling: scrolling)
                 picksRow
                     .padding(.top, -16)
+                if feed == .all {
+                    HomeContinueRow()
+                }
                 if let mood, feed.allowsMoods {
                     HomeRow(spec: HomeFeed.moodRow(mood, kind: feed.moodKind), model: model, width: width)
                         .id("mood-\(mood.rawValue)")

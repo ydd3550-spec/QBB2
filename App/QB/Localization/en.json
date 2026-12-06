@@ -270,5 +270,8 @@
   "مشغّل التطبيق": "App player",
   "مطابقة للملف": "Matches the file",
   "موقوف مؤقتًا": "Paused",
-  "يعمل الآن": "Playing now"
+  "يعمل الآن": "Playing now",
+  "نسخ الرابط": "Copy link",
+  "فتح في %@": "Open in %@",
+  "إضافات مقترحة": "Suggested add-ons"
 }

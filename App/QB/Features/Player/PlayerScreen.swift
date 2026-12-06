@@ -134,6 +134,9 @@ struct PlayerScreen: View {
                 if panel == .sources { closePanel() }
             }
         }
+        .onChange(of: player.handedOff) { _, gone in
+            if gone { close() }
+        }
         .onChange(of: player.isPlaying) { _, playing in
             if playing { scheduleHide() } else { hideTask?.cancel(); controls = true }
         }
@@ -1005,6 +1008,28 @@ struct SourcesPanel: View {
         .disabled(player.switchingURL != nil && mode == .play)
         .accessibilityIdentifier(id)
         .accessibilityValue(busy ? "loading" : (failure != nil ? "failed" : (isCurrent ? "playing" : "ready")))
+        .contextMenu { linkMenu(r.url) }
+    }
+
+    /// Hold a source: copy or share its link, or open it in an installed outside player (item 38).
+    @ViewBuilder
+    private func linkMenu(_ url: URL) -> some View {
+        Button {
+            UIPasteboard.general.url = url
+            Haptics.confirm()
+        } label: {
+            Label(L("نسخ الرابط"), systemImage: "doc.on.doc")
+        }
+        ShareLink(item: url) {
+            Label(L("مشاركة"), systemImage: "square.and.arrow.up")
+        }
+        ForEach(ExternalPlayer.allCases.filter(\.installed)) { p in
+            Button {
+                ExternalPlayers.open(p, stream: url)
+            } label: {
+                Label(L("فتح في %@", p.name), systemImage: "play.rectangle")
+            }
+        }
     }
 
     private var swipe: some Gesture {

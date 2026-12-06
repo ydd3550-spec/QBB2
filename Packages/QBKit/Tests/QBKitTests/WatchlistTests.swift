@@ -61,3 +61,17 @@ final class WatchlistTests: XCTestCase {
         try? FileManager.default.removeItem(at: url)
     }
 }
+
+final class SuggestedAddonsTests: XCTestCase {
+    func testOnlyListsAndSubtitlesAndBothBuiltIn() {
+        XCTAssertEqual(SuggestedAddons.builtIns.map(\.name), ["Cinemeta", "OpenSubtitles v3"])
+        XCTAssertTrue(SuggestedAddons.all.allSatisfy { $0.gives == "lists" || $0.gives == "subtitles" })
+    }
+
+    func testInstalledIsHiddenFromMissing() throws {
+        let m = try JSONDecoder().decode(AddonManifest.self, from: Data(#"{"id":"com.linvo.cinemeta","name":"Cinemeta","description":"x","version":"3","resources":["catalog"],"types":["movie"]}"#.utf8))
+        let a = InstalledAddon(manifestURL: URL(string: "https://v3-cinemeta.strem.io/manifest.json")!, manifest: m)
+        XCTAssertEqual(SuggestedAddons.missing(in: [a]).map(\.name), ["OpenSubtitles v3"])
+        XCTAssertEqual(SuggestedAddons.missing(in: []).count, 2)
+    }
+}
