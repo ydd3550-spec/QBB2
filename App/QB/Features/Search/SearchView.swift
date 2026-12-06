@@ -241,42 +241,77 @@ struct SearchView: View {
             guard !Task.isCancelled else { return }
         }
         let primary = app.tmdb
-        let other = Services.searchClients[app.language == .arabic ? .english : .arabic] ?? primary
-        let e = Endpoint("search/multi", ["query": q, "include_adult": "false", "page": "1"])
-        async let a = try? primary.data(e, maxAge: Services.Age.search)
-        async let b = try? other.data(e, maxAge: Services.Age.search)
-        let (da, db) = await (a, b)
-        guard !Task.isCancelled else { return }
-        let first = (da.flatMap { try? TMDBClient.items(from: $0, kind: nil) }) ?? []
-        let second = (db.flatMap { try? TMDBClient.items(from: $0, kind: nil) }) ?? []
-        // Titles with no Arabic name show their English one (from the English search), never French or Korean.
-        var merged = app.language == .arabic ? TMDBClient.withEnglishTitles(first, english: second) : first
-        for item in second where !merged.contains(where: { $0.id == item.id }) {
-            merged.append(item)
+        let arabicApp = app.language == .arabic
+        let arabic = Services.searchClients[.arabic] ?? primary
+        let english = Services.searchClients[.english] ?? primary
+        // Item 21: TMDB matches Arabic letter for letter, so the typed query is also sent cleaned (no harakat,
+        // أ إ آ → ا, ى → ي, then ة → ه), each in Arabic (language=ar), next to the English search. Latin text is
+        // one spelling, so a Latin query still makes just the two requests it made before.
+        let variants = ArabicSearch.queryVariants(q)
+        let maxAge = Services.Age.search
+        func endpoint(_ text: String) -> Endpoint {
+            Endpoint("search/multi", ["query": text, "include_adult": "false", "page": "1"])
         }
+        async let a = Self.fetchAll(arabic, variants.map(endpoint), maxAge: maxAge)
+        async let b = try? english.data(endpoint(variants.first ?? q), maxAge: maxAge)
+        let (arData, enData) = await (a, b)
+        guard !Task.isCancelled else { return }
+        let arItems = ArabicSearch.merge(arData.compactMap { $0 }.map { (try? TMDBClient.items(from: $0, kind: nil)) ?? [] })
+        let enItems = (enData.flatMap { try? TMDBClient.items(from: $0, kind: nil) }) ?? []
+        // Each title once: the app language's copy first (titles with no Arabic name show their English one, never
+        // French or Korean), then what only the other language found.
+        var merged = arabicApp
+            ? ArabicSearch.merge([TMDBClient.withEnglishTitles(arItems, english: enItems), enItems])
+            : ArabicSearch.merge([enItems, arItems])
+        // The other language's names count when ranking (an Arabic query matches the Arabic name of a title
+        // listed in English, and the other way round).
+        let alt = ArabicSearch.altTitles(arabicApp ? enItems : arItems)
         // Arabic letters for a Latin title: one more try with the Latin spelling.
         if merged.count < 3, SmartSearch.hasArabic(q) {
             let le = Endpoint("search/multi", ["query": SmartSearch.latin(q), "include_adult": "false", "page": "1"])
             if let d = try? await primary.data(le, maxAge: Services.Age.search),
                let more = try? TMDBClient.items(from: d, kind: nil) {
-                for item in more where SmartSearch.score(q, item: item) > 0.5 && !merged.contains(where: { $0.id == item.id }) {
-                    merged.append(item)
-                }
+                merged = ArabicSearch.merge([merged, more.filter { SmartSearch.score(q, item: $0) > 0.5 }])
             }
         }
         guard !Task.isCancelled else { return }
-        if da == nil && db == nil && merged.isEmpty {
+        let allData = arData.compactMap { $0 } + [enData].compactMap { $0 }
+        if allData.isEmpty && merged.isEmpty {
             if results.isEmpty { error = Services.message(TMDBError.offline) }
         } else {
             error = nil
         }
         let withArt = merged.filter { $0.posterPath != nil || $0.backdropPath != nil }
         withAnimation(Motion.quickFade) {
-            results = SmartSearch.rank(withArt.isEmpty ? merged : withArt, query: q)
-            people = da.map { TMDBClient.people(from: $0) } ?? []
+            results = SmartSearch.rank(withArt.isEmpty ? merged : withArt, query: q, alt: alt)
+            people = Self.uniquePeople((arabicApp ? arData.compactMap { $0 } + [enData].compactMap { $0 }
+                                                  : [enData].compactMap { $0 } + arData.compactMap { $0 })
+                .map { TMDBClient.people(from: $0) })
         }
         memory.index(merged)
         searching = false
+    }
+
+    /// Every endpoint asked at once, answers kept in the endpoints' order (nil for one that failed).
+    private static func fetchAll(_ client: TMDBClient, _ endpoints: [Endpoint], maxAge: TimeInterval) async -> [Data?] {
+        await withTaskGroup(of: (Int, Data?).self) { group in
+            for (i, e) in endpoints.enumerated() {
+                group.addTask { (i, try? await client.data(e, maxAge: maxAge)) }
+            }
+            var out = [Data?](repeating: nil, count: endpoints.count)
+            for await (i, d) in group { out[i] = d }
+            return out
+        }
+    }
+
+    /// Actors from every answer, each once, in the order the answers come.
+    private static func uniquePeople(_ lists: [[PersonHit]]) -> [PersonHit] {
+        var seen = Set<Int>()
+        var out: [PersonHit] = []
+        for list in lists {
+            for p in list where seen.insert(p.id).inserted { out.append(p) }
+        }
+        return out
     }
 
     private func loadSuggested() async {
