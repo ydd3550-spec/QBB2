@@ -314,11 +314,16 @@ public struct AddonStream: Hashable, Sendable, Identifiable {
     public var videoSize: Int64?
     /// File name when the add-on says it (behaviorHints.filename).
     public var fileName: String?
+    /// QBB2-14: a torrent result (url is then the app's own magnet link): its hash and the file's place in it.
+    public var infoHash: String?
+    public var fileIndex: Int?
 
     public init(url: URL, name: String, title: String, addonID: String, addonName: String,
-                headers: [String: String] = [:], videoSize: Int64? = nil, fileName: String? = nil) {
+                headers: [String: String] = [:], videoSize: Int64? = nil, fileName: String? = nil,
+                infoHash: String? = nil, fileIndex: Int? = nil) {
         self.url = url; self.name = name; self.title = title; self.addonID = addonID; self.addonName = addonName
         self.headers = headers; self.videoSize = videoSize; self.fileName = fileName
+        self.infoHash = infoHash; self.fileIndex = fileIndex
     }
 
     /// Everything the add-on said about it, for tag reading.
@@ -379,8 +384,11 @@ public final class AddonClient: @unchecked Sendable {
             let title: String?
             let description: String?
             let behaviorHints: Hints?
+            let infoHash: String?
+            let fileIdx: Int?
+            let sources: [String]?
 
-            private enum K: String, CodingKey { case url, name, title, description, behaviorHints }
+            private enum K: String, CodingKey { case url, name, title, description, behaviorHints, infoHash, fileIdx, sources }
 
             init(from decoder: Decoder) throws {
                 let c = try decoder.container(keyedBy: K.self)
@@ -390,14 +398,20 @@ public final class AddonClient: @unchecked Sendable {
                 description = try? c.decodeIfPresent(String.self, forKey: .description)
                 // Hints an add-on writes in its own way never cost the link itself.
                 behaviorHints = (try? c.decodeIfPresent(Hints.self, forKey: .behaviorHints)) ?? nil
+                infoHash = try? c.decodeIfPresent(String.self, forKey: .infoHash)
+                fileIdx = try? c.decodeIfPresent(Int.self, forKey: .fileIdx)
+                sources = try? c.decodeIfPresent([String].self, forKey: .sources)
             }
         }
         let streams: Lossy<S>?
     }
 
     /// Direct http(s) links only: torrents (infoHash), YouTube and outside pages are skipped. A broken entry never
-    /// throws the whole answer away.
-    public func streams(_ addon: InstalledAddon, type: String, id: String, timeout: TimeInterval = 15) async throws -> [AddonStream] {
+    /// throws the whole answer away. QBB2-14: with `torrents` (the player, when he connected a debrid service) a
+    /// torrent result comes too, as a magnet link of the app's own (played through his service); downloads and the
+    /// title page never ask for them.
+    public func streams(_ addon: InstalledAddon, type: String, id: String, timeout: TimeInterval = 15,
+                        torrents: Bool = false) async throws -> [AddonStream] {
         guard let url = AddonLink.streamURL(manifest: addon.manifestURL, type: type, id: id) else { throw AddonError.badLink }
         var request = URLRequest(url: url, timeoutInterval: timeout)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
@@ -406,6 +420,14 @@ public final class AddonClient: @unchecked Sendable {
         guard (200..<300).contains(status) else { throw AddonError.unreachable }
         guard let raw = try? JSONDecoder().decode(RawStreams.self, from: data) else { throw AddonError.notManifest }
         return (raw.streams?.items ?? []).compactMap { s in
+            if torrents, s.url == nil, let hash = s.infoHash,
+               let magnet = Magnet.make(infoHash: hash, trackers: Magnet.trackers(fromSources: s.sources ?? [])) {
+                let size = s.behaviorHints?.videoSize.flatMap { $0 > 0 ? Int64($0) : nil }
+                return AddonStream(url: magnet, name: s.name ?? "", title: s.title ?? s.description ?? "",
+                                   addonID: addon.manifest.id, addonName: addon.manifest.name,
+                                   videoSize: size, fileName: s.behaviorHints?.filename,
+                                   infoHash: hash.lowercased(), fileIndex: s.fileIdx)
+            }
             guard let text = s.url?.trimmingCharacters(in: .whitespacesAndNewlines), let u = URL(string: text), let scheme = u.scheme?.lowercased(),
                   scheme == "http" || scheme == "https" else { return nil }
             var headers: [String: String] = [:]
