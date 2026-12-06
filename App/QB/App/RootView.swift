@@ -45,6 +45,8 @@ struct RouteView: View {
             BrowseView(source: .list(title: title, path: path, query: query, kind: kind, ranked: ranked))
         case .genres:
             GenrePanel()
+        case .region(let r, let kind):
+            RegionView(region: r, kind: kind)
         }
     }
 }

@@ -241,6 +241,7 @@ struct HomeRow: View {
                 if list.isEmpty {
                     ForEach(0..<8, id: \.self) { _ in SkeletonBox(width: RowMetrics.tile, height: 88, radius: 16) }
                 } else {
+                    RegionTiles(kind: kind, height: 88, idPrefix: "region.\(spec.id)")
                     ForEach(Array(list.enumerated()), id: \.element.id) { i, g in
                         NavigationLink(value: Route.genre(id: g.id, name: g.name, kind: kind)) {
                             GenreTile(name: g.name, index: i, genreID: g.id, kind: kind)
@@ -406,6 +407,8 @@ struct GenreTile: View {
     var kind: MediaKind = .movie
     var width: CGFloat = RowMetrics.tile
     var height: CGFloat = 88
+    /// Picture for a tile that is not a TMDB genre (the country sections); used instead of `genreID`.
+    var loadArt: (@MainActor () async -> String?)? = nil
     @EnvironmentObject private var app: AppState
     @State private var art: String?
 
@@ -433,8 +436,11 @@ struct GenreTile: View {
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.white.opacity(0.18), lineWidth: 1))
         .task(id: genreID) {
-            guard let genreID, art == nil else { return }
-            let path = await GenreArt.backdrop(genreID, kind: kind, tmdb: app.tmdb)
+            guard art == nil else { return }
+            let path: String?
+            if let loadArt { path = await loadArt() }
+            else if let genreID { path = await GenreArt.backdrop(genreID, kind: kind, tmdb: app.tmdb) }
+            else { return }
             withAnimation(Motion.fade) { art = path }
         }
     }
