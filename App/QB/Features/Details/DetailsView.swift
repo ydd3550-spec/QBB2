@@ -430,7 +430,7 @@ private struct DetailsContent: View {
                                     }
                                     .contentShape(Rectangle())
                             }
-                            .buttonStyle(FlatPressStyle())
+                            .buttonStyle(FlatPressStyle(haptic: false))
                             .accessibilityIdentifier("season.\(s.number)")
                             .accessibilityAddTraits(selected ? .isSelected : [])
                         }

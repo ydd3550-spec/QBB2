@@ -98,7 +98,11 @@ struct HeroCarousel: View {
                     // bottom ones are continuous too (they sit in the black the picture fades into, so no edge shows).
                     .clipShape(Self.shape)
                     .contentShape(Rectangle())
-                    .onTapGesture { present(.title(item, source: "hero|\(item.id)")) }
+                    // QBB2-14 (feel): the same light tap feel as every other card when the picture opens the title.
+                    .onTapGesture {
+                        Haptics.press()
+                        present(.title(item, source: "hero|\(item.id)"))
+                    }
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(item.title)
                     .accessibilityAddTraits(.isButton)

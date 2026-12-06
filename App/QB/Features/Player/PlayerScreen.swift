@@ -568,7 +568,7 @@ struct PlayerScreen: View {
             .background(Color.white.opacity(playing ? 0.16 : 0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
-        .buttonStyle(FlatPressStyle())
+        .buttonStyle(FlatPressStyle(haptic: false))
     }
 
     // MARK: subtitle sync, size, style and timing
@@ -679,7 +679,7 @@ struct PlayerScreen: View {
                 .background(on ? Color.white : Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
-        .buttonStyle(FlatPressStyle())
+        .buttonStyle(FlatPressStyle(haptic: false))
         .accessibilityIdentifier(id)
         .accessibilityAddTraits(on ? .isSelected : [])
     }
@@ -699,7 +699,7 @@ struct PlayerScreen: View {
             .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
-        .buttonStyle(FlatPressStyle())
+        .buttonStyle(FlatPressStyle(haptic: false))
         .accessibilityIdentifier(id)
     }
 
@@ -730,7 +730,7 @@ struct PlayerScreen: View {
             .background(on ? Color.white : Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
-        .buttonStyle(FlatPressStyle())
+        .buttonStyle(FlatPressStyle(haptic: false))
     }
 
     // MARK: stopped after the start
@@ -939,7 +939,7 @@ struct SourcesPanel: View {
                 .frame(height: 28)
                 .background(only4K ? Color.white : Color.white.opacity(0.1), in: Capsule())
         }
-        .buttonStyle(FlatPressStyle())
+        .buttonStyle(FlatPressStyle(haptic: false))
         .accessibilityIdentifier("sources.only4K")
         .accessibilityAddTraits(only4K ? .isSelected : [])
     }
@@ -1023,7 +1023,7 @@ struct SourcesPanel: View {
             .opacity(failure != nil ? 0.45 : 1)
             .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
-        .buttonStyle(FlatPressStyle())
+        .buttonStyle(FlatPressStyle(haptic: false))
         .disabled(player.switchingURL != nil && mode == .play)
         .accessibilityIdentifier(id)
         .accessibilityValue(busy ? "loading" : (failure != nil ? "failed" : (isCurrent ? "playing" : "ready")))
@@ -1143,7 +1143,7 @@ struct PlayerRoundButton: View {
                 .frame(width: max(44, size), height: max(44, size))
                 .contentShape(Circle())
         }
-        .buttonStyle(FlatPressStyle())
+        .buttonStyle(FlatPressStyle(haptic: false))
         .accessibilityLabel(label)
     }
 }

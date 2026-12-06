@@ -304,7 +304,7 @@ struct SettingsView: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(FlatPressStyle())
+        .buttonStyle(FlatPressStyle(haptic: false))
         .accessibilityIdentifier("settings.clearHistory")
         .accessibilityValue(clearStep.rawValue)
     }

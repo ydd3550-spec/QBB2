@@ -203,7 +203,7 @@ struct DownloadRow: View {
                     .frame(width: 44, height: 44)
                     .contentShape(Circle())
             }
-            .buttonStyle(FlatPressStyle())
+            .buttonStyle(FlatPressStyle(haptic: false))
             .shake(shakes)
             .accessibilityLabel(actionLabel)
             .accessibilityIdentifier("downloads.action.\(index)")
@@ -221,7 +221,7 @@ struct DownloadRow: View {
                         .frame(width: 44, height: 44)
                         .contentShape(Circle())
                 }
-                .buttonStyle(FlatPressStyle())
+                .buttonStyle(FlatPressStyle(haptic: false))
                 .accessibilityLabel(L("إلغاء التنزيل"))
                 .accessibilityIdentifier("downloads.cancel.\(index)")
             }

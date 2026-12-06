@@ -102,7 +102,7 @@ private struct AddonCatalogRow: View {
             .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.poster, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Theme.Radius.poster, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
         }
-        .buttonStyle(CardPressStyle())
+        .buttonStyle(CardPressStyle(haptic: false))
         .disabled(m.imdbID == nil)
         .accessibilityLabel(m.name)
         .accessibilityIdentifier("card.addon.\(index).\(j)")

@@ -263,7 +263,7 @@ struct PreparingView: View {
                     .background(SiteGlass(shape: Capsule()))
                     .contentShape(Capsule())
                 }
-                .buttonStyle(FlatPressStyle())
+                .buttonStyle(FlatPressStyle(haptic: false))
                 .opacity(changeShown && !switching ? 1 : 0)
                 .allowsHitTesting(changeShown && !switching)
                 .accessibilityHidden(!changeShown)
@@ -291,7 +291,7 @@ struct PreparingView: View {
                     .background(SiteGlass(shape: Capsule()))
                     .contentShape(Capsule())
                 }
-                .buttonStyle(FlatPressStyle())
+                .buttonStyle(FlatPressStyle(haptic: false))
                 .opacity(skipVisible ? 1 : 0)
                 .allowsHitTesting(skipVisible)
                 .accessibilityHidden(!skipVisible)

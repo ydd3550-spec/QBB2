@@ -164,7 +164,7 @@ private struct DebridRow: View {
                 .frame(minHeight: 32)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(FlatPressStyle())
+            .buttonStyle(FlatPressStyle(haptic: false))
             .accessibilityIdentifier("debrid.help.\(service.rawValue)")
         }
     }
@@ -220,7 +220,7 @@ private struct DebridRow: View {
                 .background(confirmingDisconnect ? Color.white : Color.white.opacity(0.12),
                             in: RoundedRectangle(cornerRadius: 13, style: .continuous))
         }
-        .buttonStyle(FlatPressStyle())
+        .buttonStyle(FlatPressStyle(haptic: false))
         .accessibilityIdentifier("debrid.disconnect.\(service.rawValue)")
     }
 

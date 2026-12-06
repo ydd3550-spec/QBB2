@@ -208,7 +208,7 @@ struct ContinueCard: View {
                 .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
                 .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
             }
-            .buttonStyle(CardPressStyle())
+            .buttonStyle(CardPressStyle(haptic: false))
             .accessibilityLabel(entry.item.title)
             .accessibilityValue(subtitle)
             .accessibilityIdentifier("\(idPrefix).\(index)")
@@ -226,7 +226,7 @@ struct ContinueCard: View {
                         .frame(width: 44, height: 44)
                         .contentShape(Circle())
                 }
-                .buttonStyle(FlatPressStyle())
+                .buttonStyle(FlatPressStyle(haptic: false))
                 .accessibilityLabel(L("إزالة"))
                 .accessibilityIdentifier("\(idPrefix)Remove.\(index)")
             }

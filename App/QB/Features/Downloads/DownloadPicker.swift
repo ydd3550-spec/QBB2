@@ -36,7 +36,7 @@ struct DownloadPicker: View {
                         .frame(height: 28)
                         .background(only4K ? Color.white : Color.white.opacity(0.1), in: Capsule())
                 }
-                .buttonStyle(FlatPressStyle())
+                .buttonStyle(FlatPressStyle(haptic: false))
                 CircleButton(icon: "xmark", size: 32) { onDone() }
                     .accessibilityLabel(L("إغلاق"))
                     .accessibilityIdentifier("download.pickerClose")
@@ -135,6 +135,6 @@ struct DownloadPicker: View {
             .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
-        .buttonStyle(FlatPressStyle())
+        .buttonStyle(FlatPressStyle(haptic: false))
     }
 }

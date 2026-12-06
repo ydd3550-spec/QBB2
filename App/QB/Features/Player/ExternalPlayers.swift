@@ -149,7 +149,7 @@ struct ExternalPlayersPage: View {
                                         .frame(height: 30)
                                         .background(Color.white, in: Capsule())
                                 }
-                                .buttonStyle(FlatPressStyle())
+                                .buttonStyle(FlatPressStyle(haptic: false))
                                 .accessibilityIdentifier("players.get.\(p.rawValue)")
                             }
                             .padding(.horizontal, 14)
@@ -183,7 +183,7 @@ struct ExternalPlayersPage: View {
             .background(on ? Color.white : Theme.layer2, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
-        .buttonStyle(FlatPressStyle())
+        .buttonStyle(FlatPressStyle(haptic: false))
         .accessibilityIdentifier(id)
     }
 }

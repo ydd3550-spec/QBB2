@@ -110,6 +110,9 @@ struct FlatPressStyle: ButtonStyle {
 
 /// Card tap: a slightly deeper press with a darken, so a poster reads as a physical card.
 struct CardPressStyle: ButtonStyle {
+    /// Off when the button's own action gives the haptic (one tap = one tap feel, never two).
+    var haptic = true
+
     func makeBody(configuration: Configuration) -> some View {
         let reduce = Motion.reduceMotion
         return configuration.label
@@ -119,7 +122,7 @@ struct CardPressStyle: ButtonStyle {
             .brightness(configuration.isPressed ? -0.08 : 0)
             .animation(configuration.isPressed ? Motion.smoothOut(Motion.Duration.micro) : Motion.snappy, value: configuration.isPressed)
             .onChange(of: configuration.isPressed) { _, pressed in
-                if pressed { Haptics.press() }
+                if pressed && haptic { Haptics.press() }
             }
     }
 }

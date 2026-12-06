@@ -407,7 +407,7 @@ private struct AddonRow: View {
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(FlatPressStyle())
+            .buttonStyle(FlatPressStyle(haptic: false))
             .accessibilityLabel(confirming ? L("تأكيد الحذف") : L("حذف"))
             .accessibilityIdentifier("sources.remove.\(index)")
         }
@@ -455,7 +455,7 @@ struct QSwitch: View {
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
-        .buttonStyle(FlatPressStyle())
+        .buttonStyle(FlatPressStyle(haptic: false))
         .accessibilityLabel(L("تشغيل المصدر"))
         .accessibilityValue(on ? "on" : "off")
     }
