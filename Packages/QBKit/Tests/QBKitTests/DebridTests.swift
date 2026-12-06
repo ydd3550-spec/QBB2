@@ -15,23 +15,23 @@ final class DebridTests: XCTestCase {
         var paths: [String] { all.map { "\($0.httpMethod ?? "GET") \($0.url!.path)" } }
     }
 
-    static let hash = "0123456789abcdef0123456789abcdef01234567"
-    static var magnet: URL { Magnet.make(infoHash: hash)! }
+    static let sampleHash = "0123456789abcdef0123456789abcdef01234567"
+    static var magnet: URL { Magnet.make(infoHash: sampleHash)! }
 
     func body(_ r: URLRequest) -> String { r.httpBody.map { String(decoding: $0, as: UTF8.self) } ?? "" }
 
     // MARK: magnets and files
 
     func testMagnetFromInfoHash() {
-        let m = Magnet.make(infoHash: Self.hash.uppercased(), trackers: ["udp://tracker.example.com:80/announce"])!
+        let m = Magnet.make(infoHash: Self.sampleHash.uppercased(), trackers: ["udp://tracker.example.com:80/announce"])!
         XCTAssertEqual(m.scheme, "magnet")
-        XCTAssertTrue(m.absoluteString.hasPrefix("magnet:?xt=urn:btih:\(Self.hash)"), m.absoluteString)
-        XCTAssertEqual(Magnet.infoHash(m), Self.hash)
+        XCTAssertTrue(m.absoluteString.hasPrefix("magnet:?xt=urn:btih:\(Self.sampleHash)"), m.absoluteString)
+        XCTAssertEqual(Magnet.infoHash(m), Self.sampleHash)
         XCTAssertTrue(LinkCheck.isMagnet(m))
         XCTAssertTrue(LinkCheck.isTorrent(m))
         XCTAssertNil(Magnet.make(infoHash: "nothex"))
         XCTAssertNotNil(Magnet.make(infoHash: String(repeating: "a", count: 32)), "base32 hash")
-        XCTAssertEqual(Magnet.trackers(fromSources: ["tracker:udp://a:1/announce", "dht:\(Self.hash)"]), ["udp://a:1/announce"])
+        XCTAssertEqual(Magnet.trackers(fromSources: ["tracker:udp://a:1/announce", "dht:\(Self.sampleHash)"]), ["udp://a:1/announce"])
     }
 
     func testPicksTheNamedFileThenIndexThenEpisodeThenLargestVideo() {
@@ -57,8 +57,8 @@ final class DebridTests: XCTestCase {
         let streams = #"""
         {"streams":[
           {"name":"Torrentio\n1080p","title":"Film.2019.1080p.WEB","url":"https://cdn.example.com/a.mp4"},
-          {"name":"Torrentio\n4k","title":"Film 2160p","infoHash":"\#(Self.hash)","fileIdx":3,
-           "sources":["tracker:udp://t.example.com:80/announce","dht:\#(Self.hash)"],
+          {"name":"Torrentio\n4k","title":"Film 2160p","infoHash":"\#(Self.sampleHash)","fileIdx":3,
+           "sources":["tracker:udp://t.example.com:80/announce","dht:\#(Self.sampleHash)"],
            "behaviorHints":{"filename":"Film.2019.2160p.mkv","videoSize":4000000000}},
           {"name":"Bad","title":"x","infoHash":"zz"}
         ]}
@@ -75,7 +75,7 @@ final class DebridTests: XCTestCase {
         XCTAssertEqual(all.count, 2)
         let t = all[1]
         XCTAssertTrue(LinkCheck.isMagnet(t.url))
-        XCTAssertEqual(t.infoHash, Self.hash)
+        XCTAssertEqual(t.infoHash, Self.sampleHash)
         XCTAssertEqual(t.fileIndex, 3)
         XCTAssertEqual(t.fileName, "Film.2019.2160p.mkv")
         XCTAssertEqual(t.videoSize, 4_000_000_000)
@@ -158,7 +158,7 @@ final class DebridTests: XCTestCase {
                                      "GET /rest/1.0/torrents/info/ABC", "POST /rest/1.0/torrents/selectFiles/ABC",
                                      "GET /rest/1.0/torrents/info/ABC", "POST /rest/1.0/unrestrict/link"])
         let all = calls.all
-        XCTAssertTrue(body(all[0]).hasPrefix("magnet=magnet%3A%3Fxt%3Durn%3Abtih%3A\(Self.hash)"), body(all[0]))
+        XCTAssertTrue(body(all[0]).hasPrefix("magnet=magnet%3A%3Fxt%3Durn%3Abtih%3A\(Self.sampleHash)"), body(all[0]))
         XCTAssertEqual(body(all[3]), "files=2", "the largest video, not the sample")
         XCTAssertEqual(body(all[5]), "link=https%3A%2F%2Freal-debrid.com%2Fd%2FXYZ")
         XCTAssertEqual(all[0].value(forHTTPHeaderField: "Authorization"), "Bearer K")
