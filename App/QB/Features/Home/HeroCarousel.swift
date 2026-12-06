@@ -28,6 +28,9 @@ struct HeroCarousel: View {
     /// nil until the drag shows its direction; true = sideways (the hero moves), false = up/down (Home scrolls).
     @State private var sideways: Bool?
     @State private var settling = false
+    /// QBB2-13: true while a drag runs; SwiftUI puts it back to false also when the drag is cancelled (onEnded is
+    /// not called then), so the swipe state is reset in that case too.
+    @GestureState private var dragging = false
 
     static let aspect: CGFloat = 1.42   // height / width
 
@@ -119,6 +122,16 @@ struct HeroCarousel: View {
             // Simultaneous, so a vertical drag that starts on the hero still scrolls Home (a plain .gesture here
             // swallowed the scroll on iOS 18+, leaving the rows below out of reach).
             .simultaneousGesture(swipe)
+        }
+        .onChange(of: dragging) { _, now in
+            guard !now else { return }
+            // Checked a moment later: a normal release has run onEnded by then (sideways is nil again); only a
+            // cancelled drag still holds its state, which is put back here (no half-moved slide, no stale direction).
+            DispatchQueue.main.async {
+                guard !dragging, !settling, sideways != nil || dragX != 0 else { return }
+                sideways = nil
+                withAnimation(Self.settle) { dragX = 0 }
+            }
         }
         .aspectRatio(1 / Self.aspect, contentMode: .fit)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
@@ -295,7 +308,10 @@ struct HeroCarousel: View {
     /// next / previous slide or back, with a short spring that ends without a bounce. Measured in screen
     /// coordinates, like the slide offsets.
     private var swipe: some Gesture {
-        DragGesture(minimumDistance: 8, coordinateSpace: .global)
+        // QBB2-13: 24 pt again (8 pt took the touch before Home's scroll view could, so Home did not scroll from the
+        // hero; UI tests 1, 4 and 5 failed since QBB2-11).
+        DragGesture(minimumDistance: 24, coordinateSpace: .global)
+            .updating($dragging) { _, state, _ in state = true }
             .onChanged { v in
                 guard model.hero.count > 1, !settling else { return }
                 if sideways == nil {

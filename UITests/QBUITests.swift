@@ -598,6 +598,19 @@ final class QBUITests: XCTestCase {
         tap("surprise.close")
     }
 
+    // MARK: 3b. Home scrolls from the hero (QBB2-13)
+
+    /// A vertical swipe that starts on the hero scrolls Home (QBB2-11's 8 pt hero drag took the touch, so Home stayed
+    /// put and tests 1, 4 and 5 could not reach the rows).
+    func test3b_HomeScrollsFromHero() {
+        launch(language: "ar")
+        waitHome()
+        let top = el("hero.art").frame.minY
+        app.swipeUp()
+        sleep(1)
+        XCTAssertLessThan(el("hero.art").frame.minY, top - 40, "one swipe up on the hero scrolls Home")
+    }
+
     // MARK: 4. Tap-to-screen latency
 
     func test4_TapLatency() {
