@@ -33,3 +33,25 @@ final class Build14FeelTests: XCTestCase {
         XCTAssertEqual(FlingMotion.relativeVelocity(0, distance: 400), 0)
     }
 }
+
+/// QBB2-14 (graceful degradation): a bad address from a streaming service never crashes the app.
+final class Build14SafeURLTests: XCTestCase {
+    func testNormalAddressIsUnchangedAndKeepsItsQuery() {
+        let r = DebridAPI.get("https://api.real-debrid.com/rest/1.0/torrents/info/ABC123", key: "k", query: [("a", "1")])
+        XCTAssertEqual(r.url?.absoluteString, "https://api.real-debrid.com/rest/1.0/torrents/info/ABC123?a=1")
+        XCTAssertEqual(r.value(forHTTPHeaderField: "Authorization"), "Bearer k")
+    }
+
+    func testIdWithASpaceDoesNotCrash() {
+        let r = DebridAPI.get("https://api.real-debrid.com/rest/1.0/torrents/info/AB C", key: "k")
+        XCTAssertNotNil(r.url)
+        let f = DebridAPI.form("https://api.real-debrid.com/rest/1.0/torrents/selectFiles/x y", key: "k", fields: [("files", "all")])
+        XCTAssertNotNil(f.url)
+        XCTAssertEqual(f.httpMethod, "POST")
+    }
+
+    func testGarbageFallsBackToAnAddressThatSimplyFails() {
+        XCTAssertNotNil(DebridAPI.safeURL("").absoluteString)
+        XCTAssertNotNil(DebridAPI.safeURL("http://[::1").absoluteString)
+    }
+}

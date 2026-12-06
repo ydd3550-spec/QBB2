@@ -162,10 +162,18 @@ public enum DebridAPI {
         r.setValue("application/json", forHTTPHeaderField: "Accept")
     }
 
-    static func get(_ url: String, key: String, query: [(String, String)] = [], timeout: TimeInterval = 10) -> URLRequest {
-        var c = URLComponents(string: url)!
+    /// QBB2-14: an address that does not parse (an id from a service with a space or a stray character in it) used
+    /// to crash the app on a force unwrap; it now becomes a request that simply fails, and the caller moves on.
+    static func safeURL(_ url: String, query: [(String, String)] = []) -> URL {
+        let fallback = URL(fileURLWithPath: "/qb-invalid-url")
+        guard var c = URLComponents(string: url) ?? URL(string: url.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "")
+            .flatMap({ URLComponents(url: $0, resolvingAgainstBaseURL: false) }) else { return fallback }
         if !query.isEmpty { c.queryItems = query.map { URLQueryItem(name: $0.0, value: $0.1) } }
-        var r = URLRequest(url: c.url!, timeoutInterval: timeout)
+        return c.url ?? fallback
+    }
+
+    static func get(_ url: String, key: String, query: [(String, String)] = [], timeout: TimeInterval = 10) -> URLRequest {
+        var r = URLRequest(url: safeURL(url, query: query), timeoutInterval: timeout)
         r.httpMethod = "GET"
         bearer(&r, key)
         return r
@@ -174,9 +182,7 @@ public enum DebridAPI {
     /// x-www-form-urlencoded body (each value fully escaped: a magnet's & and = stay inside the value).
     static func form(_ url: String, key: String, method: String = "POST", query: [(String, String)] = [],
                      fields: [(String, String)], timeout: TimeInterval = 10) -> URLRequest {
-        var c = URLComponents(string: url)!
-        if !query.isEmpty { c.queryItems = query.map { URLQueryItem(name: $0.0, value: $0.1) } }
-        var r = URLRequest(url: c.url!, timeoutInterval: timeout)
+        var r = URLRequest(url: safeURL(url, query: query), timeoutInterval: timeout)
         r.httpMethod = method
         bearer(&r, key)
         r.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
@@ -186,7 +192,7 @@ public enum DebridAPI {
 
     static func multipart(_ url: String, key: String, fields: [(String, String)], timeout: TimeInterval = 10) -> URLRequest {
         let boundary = "QB-\(UUID().uuidString)"
-        var r = URLRequest(url: URL(string: url)!, timeoutInterval: timeout)
+        var r = URLRequest(url: safeURL(url), timeoutInterval: timeout)
         r.httpMethod = "POST"
         bearer(&r, key)
         r.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
