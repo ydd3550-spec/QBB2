@@ -75,7 +75,7 @@ struct HomeView: View {
                 } label: {
                     CategoryPill(title: L("التصنيفات"), menu: true)
                 }
-                .buttonStyle(PressStyle(haptic: false))
+                .buttonStyle(FlatPressStyle(haptic: false))
                 .accessibilityIdentifier("pill.categories")
                 ForEach([HomeFeed.all] + HomeFeed.pills) { f in
                     Button {
@@ -91,7 +91,7 @@ struct HomeView: View {
                                 }
                             }
                     }
-                    .buttonStyle(PressStyle(haptic: false))
+                    .buttonStyle(FlatPressStyle(haptic: false))
                     .accessibilityIdentifier("pill.\(f.rawValue)")
                     .accessibilityAddTraits(feed == f ? .isSelected : [])
                 }

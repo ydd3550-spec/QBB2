@@ -199,6 +199,7 @@ final class PlayerController: ObservableObject {
         token = lock.begin()
         AudioSession.shared.activate()
         _ = await StreamCache.shared.start()
+        guard !closed, !Task.isCancelled else { return }
         if let direct = request.direct {
             await prepareDirect(direct)
             return
@@ -409,7 +410,7 @@ final class PlayerController: ObservableObject {
         }
         refreshRows()
         for c in candidates where probes[c.url] == nil { probe(c) }
-        withAnimation(Motion.reduceMotion ? Motion.fade : Motion.smoothOut(0.4)) {
+        withAnimation(Motion.reduceMotion ? Motion.fade : Motion.smoothOut(0.25)) {
             if !streams.isEmpty && !answered.contains(name) { answered.append(name) }
             found = rows.count
             progress = max(progress, 0.45 * Double(done) / Double(max(1, total)))
@@ -516,7 +517,7 @@ final class PlayerController: ObservableObject {
     private func open(_ stream: AddonStream, at start: Double, timeout: TimeInterval, byUser: Bool = false) async -> (engine: PlayerEngine, missing: Bool)? {
         // Wait (briefly) for an older VLC copy closing the same link, so it is never opened twice at once.
         var waited = 0
-        while VLCEngine.stopping > 0, waited < 30 { try? await Task.sleep(nanoseconds: 100_000_000); waited += 1 }
+        while VLCEngine.stopping > 0, waited < 30, !closed, !Task.isCancelled { try? await Task.sleep(nanoseconds: 100_000_000); waited += 1 }
         let choice = EngineChoice.pick(url: stream.url, nativeFailed: nativeFailed.contains(stream.url))
         let e: PlayerEngine = choice == .native ? NativeEngine() : VLCEngine()
         var playURL = stream.url
@@ -655,7 +656,7 @@ final class PlayerController: ObservableObject {
         e.play()
         isPlaying = true
         stall.reset()
-        withAnimation(Motion.reduceMotion ? Motion.fade : Motion.smoothOut(0.4)) { phase = .playing }
+        withAnimation(Motion.reduceMotion ? Motion.fade : Motion.smoothOut(0.25)) { phase = .playing }
         UIApplication.shared.isIdleTimerDisabled = true
         startTicker()
         fileHash()
@@ -1112,7 +1113,7 @@ final class PlayerController: ObservableObject {
                     o.engine.setMuted(false)
                     if resumeAfterSwitch { o.engine.play() } else { o.engine.pause() }
                     isPlaying = resumeAfterSwitch
-                    withAnimation(Motion.reduceMotion ? Motion.fade : Motion.smoothOut(0.4)) { phase = .playing }
+                    withAnimation(Motion.reduceMotion ? Motion.fade : Motion.smoothOut(0.25)) { phase = .playing }
                     fileHash()
                     scheduleSync(after: 2)
                 } else {
@@ -1142,7 +1143,7 @@ final class PlayerController: ObservableObject {
         e.seek(to: time)
         if resumeAfterSwitch { e.play() }
         isPlaying = resumeAfterSwitch
-        withAnimation(Motion.reduceMotion ? Motion.fade : Motion.smoothOut(0.4)) { phase = .playing }
+        withAnimation(Motion.reduceMotion ? Motion.fade : Motion.smoothOut(0.25)) { phase = .playing }
     }
 
     /// The network pill: the same link opened again cleanly at the same second, his sound and subtitle choices

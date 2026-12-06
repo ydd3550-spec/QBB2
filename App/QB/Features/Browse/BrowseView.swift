@@ -195,7 +195,7 @@ private struct BrowseGrid: View {
         }
         .background(Theme.bg.ignoresSafeArea())
         .navigationTitle("")
-        .toolbarBackground(Theme.bg, for: .navigationBar)
+        .toolbar(.hidden, for: .navigationBar)
         .task { await model.loadNext() }
         .screenID("browse")
         .onChange(of: model.kind) { _, _ in
@@ -204,14 +204,10 @@ private struct BrowseGrid: View {
         }
     }
 
-    @ViewBuilder
     private var headerTitle: some View {
-        HStack(spacing: 12) {
-            if case .platform(let p) = source {
-                PlatformLogo(path: p.logoPath, size: 40, radius: 12)
-            }
-            Text(title).font(Typo.largeTitle()).foregroundStyle(Theme.text).lineLimit(2)
+        if case .platform(let p) = source {
+            return PageHeaderRow(title: title, logoPath: p.logoPath, showsLogo: true)
         }
-        .padding(.horizontal, Theme.pad)
+        return PageHeaderRow(title: title)
     }
 }

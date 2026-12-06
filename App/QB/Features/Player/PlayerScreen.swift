@@ -85,7 +85,6 @@ struct PlayerScreen: View {
                 PreparingView(request: request, player: player,
                               onClose: close, onSources: openSources,
                               onOtherSource: { openPanel(.sources) },
-                              onDownload: { openPanel(.download) },
                               onRetry: { player.retry(addons: app.addons.enabled, tmdb: app.tmdb) })
                     .transition(.opacity)
                     .zIndex(2)
@@ -104,7 +103,7 @@ struct PlayerScreen: View {
                     .zIndex(4)
             }
         }
-        .animation(Motion.reduceMotion ? Motion.fade : Motion.smoothOut(0.5), value: preparing)
+        .animation(Motion.reduceMotion ? Motion.fade : Motion.smoothOut(0.3), value: preparing)
         .animation(Motion.fade, value: controls)
         .statusBarHidden(true)
         .persistentSystemOverlays(.hidden)
@@ -199,7 +198,7 @@ struct PlayerScreen: View {
         hideTask?.cancel()
         Haptics.press()
         if p == .subtitles { subFolder = nil }
-        let anim: Animation = Motion.reduceMotion ? Motion.fade : .spring(response: 0.36, dampingFraction: 0.9)
+        let anim: Animation = Motion.reduceMotion ? Motion.fade : .spring(response: 0.24, dampingFraction: 1)
         withAnimation(anim) { panel = p }
     }
 

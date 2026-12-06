@@ -36,6 +36,9 @@ final class StreamCache: @unchecked Sendable {
                             self.port = l.port?.rawValue ?? 0
                             self.ready = self.port != 0
                             if !resumed { resumed = true; c.resume(returning: self.ready) }
+                        case .waiting:
+                            // Not able to listen now: the film is read straight from the host (never a stuck screen).
+                            if !resumed { resumed = true; c.resume(returning: false) }
                         case .failed, .cancelled:
                             self.ready = false
                             if !resumed { resumed = true; c.resume(returning: false) }

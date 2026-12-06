@@ -75,20 +75,21 @@ struct SettingsView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                CircleButton(icon: "chevron.backward", size: 36) { onClose() }
+                CircleButton(icon: "chevron.backward", size: 36, solid: true) { onClose() }
                     .accessibilityLabel(L("رجوع"))
                     .accessibilityIdentifier("settings.close")
                 Text(L("الإعدادات")).font(.system(size: 20, weight: .bold)).foregroundStyle(Theme.text)
                 Spacer()
             }
-            .padding(.horizontal, 8)
+            .padding(.horizontal, Theme.pad - 4)
+            .frame(maxWidth: .infinity)
             .frame(height: 56)
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: 22) {
                     group(L("عام")) {
                         row(icon: "globe", title: L("اللغة")) {
                             Segmented(options: AppLanguage.allCases, title: { $0.nativeName }, selection: $app.language, idPrefix: "settings.lang")
-                                .frame(width: 190)
+                                .frame(width: 180)
                         }
                     }
                     group(L("التشغيل")) {
@@ -123,10 +124,9 @@ struct SettingsView: View {
                         .accessibilityIdentifier("settings.player")
                     }
                     group(L("الترجمة")) {
-                        row(icon: "captions.bubble", title: L("لغة الترجمة")) {
+                        stackedRow(icon: "captions.bubble", title: L("لغة الترجمة"), detail: nil) {
                             Segmented(options: Self.subtitleLanguages, title: { Self.languageTitle($0) }, selection: subtitleLanguage,
                                       idPrefix: "settings.subLang")
-                                .frame(width: 200)
                         }
                         divider
                         row(icon: "waveform", title: L("مزامنة الترجمة تلقائيًا دائمًا")) {
@@ -215,7 +215,7 @@ struct SettingsView: View {
     }
 
     /// A title over a full-width control, with a short line under it.
-    private func stackedRow<C: View>(icon: String, title: String, detail: String, @ViewBuilder control: () -> C) -> some View {
+    private func stackedRow<C: View>(icon: String, title: String, detail: String?, @ViewBuilder control: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
                 Image(systemName: icon)
@@ -227,9 +227,12 @@ struct SettingsView: View {
                 Spacer(minLength: 0)
             }
             control()
-            Text(detail).font(Typo.caption()).foregroundStyle(Theme.text3).fixedSize(horizontal: false, vertical: true)
+            if let detail {
+                Text(detail).font(Typo.caption()).foregroundStyle(Theme.text3).fixedSize(horizontal: false, vertical: true)
+            }
         }
         .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private static func languageTitle(_ code: String) -> String {
@@ -303,13 +306,17 @@ struct SettingsView: View {
                 .foregroundStyle(Color.white)
                 .frame(width: 36, height: 36)
                 .background(Color.white.opacity(0.12), in: Circle())
+            // Never wider than the card (QBB2-11 item 2: a fixed-width title in English made a row wider than the
+            // screen, so the whole page was pushed off both edges). Long titles shrink a little, then end with "…".
             Text(title).font(Typo.rowTitle()).foregroundStyle(Theme.text)
                 .lineLimit(1)
-                .fixedSize()
+                .minimumScaleFactor(0.8)
+                .layoutPriority(1)
             Spacer(minLength: 8)
             trailing()
         }
         .padding(.horizontal, 14)
+        .frame(maxWidth: .infinity)
         .frame(height: 60)
     }
 }

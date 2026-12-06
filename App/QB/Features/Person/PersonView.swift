@@ -102,23 +102,20 @@ struct PersonView: View {
             VStack(alignment: .leading, spacing: 8) {
                 SectionHeader(title: L("نبذة"))
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(Format.digits(p.biography))
-                        .font(.system(size: 15))
-                        .lineSpacing(4)
-                        .foregroundStyle(Theme.text)
-                        .lineLimit(bioExpanded ? nil : 5)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .textDirection(p.biographyLanguage)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if p.biography.count > 240 {
-                        Button {
-                            withAnimation(Motion.open) { bioExpanded.toggle() }
-                        } label: {
-                            Text(bioExpanded ? L("أقل") : L("المزيد")).font(.system(size: 14, weight: .bold)).foregroundStyle(.white)
-                                .frame(height: 32)
+                    // QBB2-11 item 6: a translate button under the biography when it is in another language.
+                    let bioText = Format.digits(p.biography)
+                    TranslatableParagraph(text: bioText, lineLimit: bioExpanded ? nil : 5, hasAccessory: p.biography.count > 240) {
+                        if p.biography.count > 240 {
+                            Button {
+                                withAnimation(Motion.open) { bioExpanded.toggle() }
+                            } label: {
+                                Text(bioExpanded ? L("أقل") : L("المزيد")).font(.system(size: 14, weight: .bold)).foregroundStyle(.white)
+                                    .frame(height: 32)
+                            }
+                            .buttonStyle(FlatPressStyle())
                         }
-                        .buttonStyle(FlatPressStyle())
                     }
+                    .id(bioText)
                 }
                 .padding(.horizontal, Theme.pad)
             }

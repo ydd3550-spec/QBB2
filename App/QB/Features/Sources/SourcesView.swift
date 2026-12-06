@@ -52,7 +52,7 @@ struct SourcesScreen: View {
 
     private var header: some View {
         HStack {
-            CircleButton(icon: "chevron.backward", size: 36) { close() }
+            CircleButton(icon: "chevron.backward", size: 36, solid: true) { close() }
                 .accessibilityLabel(L("رجوع"))
                 .accessibilityIdentifier("sources.back")
             Spacer()

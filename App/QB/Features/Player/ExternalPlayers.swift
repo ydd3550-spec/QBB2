@@ -109,7 +109,7 @@ struct ExternalPlayersPage: View {
         let missing = ExternalPlayer.allCases.filter { !$0.installed }
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                CircleButton(icon: "chevron.backward", size: 36) { app.showPlayers = false }
+                CircleButton(icon: "chevron.backward", size: 36, solid: true) { app.showPlayers = false }
                     .accessibilityLabel(L("رجوع"))
                     .accessibilityIdentifier("players.back")
                 Text(L("المشغّل")).font(.system(size: 20, weight: .bold)).foregroundStyle(Theme.text)

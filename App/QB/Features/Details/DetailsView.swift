@@ -409,7 +409,6 @@ private struct DetailsContent: View {
 
     private var story: some View {
         let text = Format.digits(model.details?.overview ?? item.overview)
-        let lang = model.details?.overviewLanguage ?? L10n.language.rawValue
         return VStack(alignment: .leading, spacing: 8) {
             if let tagline = model.details?.tagline, !tagline.isEmpty {
                 Text(tagline).font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.text).italic()
@@ -417,26 +416,22 @@ private struct DetailsContent: View {
             if text.isEmpty {
                 Text(L("ما فيه قصة مكتوبة لهذا العمل بعد")).font(Typo.body()).foregroundStyle(Theme.text3)
             } else {
-                Text(text)
-                    .font(.system(size: 15))
-                    .lineSpacing(4)
-                    .foregroundStyle(Theme.text)
-                    .lineLimit(storyExpanded ? nil : 4)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .textDirection(lang)
-                    .fixedSize(horizontal: false, vertical: true)
-                if text.count > 180 {
-                    Button {
-                        withAnimation(Motion.open) { storyExpanded.toggle() }
-                    } label: {
-                        Text(storyExpanded ? L("أقل") : L("المزيد"))
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundStyle(Theme.text)
-                            .frame(height: 32)
+                // QBB2-11 item 6: a translate button under the story when it is in another language than the app.
+                TranslatableParagraph(text: text, lineLimit: storyExpanded ? nil : 4, hasAccessory: text.count > 180) {
+                    if text.count > 180 {
+                        Button {
+                            withAnimation(Motion.open) { storyExpanded.toggle() }
+                        } label: {
+                            Text(storyExpanded ? L("أقل") : L("المزيد"))
+                                .font(.system(size: 14, weight: .bold))
+                                .foregroundStyle(Theme.text)
+                                .frame(height: 32)
+                        }
+                        .buttonStyle(FlatPressStyle())
+                        .accessibilityIdentifier("details.more")
                     }
-                    .buttonStyle(FlatPressStyle())
-                    .accessibilityIdentifier("details.more")
                 }
+                .id(text)
             }
             if let people = model.details?.directors, !people.isEmpty {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
@@ -791,20 +786,12 @@ private struct EpisodeCard: View {
             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
             .opacity(upcoming ? 0.65 : 1)
-            Text(episode.name.isEmpty ? L("الحلقة %@", "\(episode.number)") : episode.name)
-                .font(Typo.rowTitle())
-                .foregroundStyle(Theme.text)
-                .lineLimit(1)
-            Text(episode.overview.isEmpty ? " " : Format.digits(episode.overview))
-                .font(.system(size: 13))
-                .lineSpacing(2)
-                .foregroundStyle(Theme.text2)
-                .lineLimit(3)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .textDirection(SmartSearch.hasArabic(episode.overview) ? "ar" : "en")
-                .opacity(storyShown ? 1 : 0)
+            // QBB2-11 item 6: a small translate button beside the name when the description is in another language.
+            EpisodeTexts(title: episode.name.isEmpty ? L("الحلقة %@", "\(episode.number)") : episode.name,
+                         overview: Format.digits(episode.overview), shown: storyShown)
+                .id(episode.overview)
                 .onAppear {
-                    withAnimation(Motion.reduceMotion ? Motion.fade : Motion.expoOut(0.6).delay(0.12)) { storyShown = true }
+                    withAnimation(Motion.reduceMotion ? Motion.fade : Motion.expoOut(0.3)) { storyShown = true }
                 }
         }
         .frame(width: width, alignment: .topLeading)

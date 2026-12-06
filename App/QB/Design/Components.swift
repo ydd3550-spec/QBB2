@@ -4,7 +4,9 @@ import CoreText
 import CoreImage
 import QBKit
 
-/// Home category pill (40pt hit, 38pt tall, radius 13, gradient fill, 0.5pt border; selected white with black text).
+/// Home category pill (40pt hit, 38pt tall). QBB2-11 item 8: clearly readable over the hero picture: pure white
+/// semibold text never scaled down, a solid grey fill (no see-through, no blur) and a clear 1pt border; selected is
+/// white with black text.
 struct CategoryPill: View {
     let title: String
     var selected = false
@@ -13,23 +15,21 @@ struct CategoryPill: View {
     var drawsSelection = true
 
     var body: some View {
-        HStack(spacing: 4) {
-            Text(title).font(.system(size: 15, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.85)
+        HStack(spacing: 5) {
+            Text(title).font(.system(size: 15, weight: .semibold)).lineLimit(1)
             if menu {
                 Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold))
             }
         }
         .foregroundStyle(selected ? Color.black : Color.white)
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 17)
         .frame(height: 38)
         .background {
             RoundedRectangle(cornerRadius: Theme.Radius.pill, style: .continuous)
-                .fill(selected
-                      ? AnyShapeStyle(drawsSelection ? Color.white : Color.clear)
-                      : AnyShapeStyle(LinearGradient(colors: [Color.white.opacity(0.20), Color.white.opacity(0.11)], startPoint: .top, endPoint: .bottom)))
+                .fill(selected ? (drawsSelection ? Color.white : Color.clear) : Color(white: 0.17))
         }
         .overlay(RoundedRectangle(cornerRadius: Theme.Radius.pill, style: .continuous)
-            .strokeBorder(Color.white.opacity(selected ? 0 : 0.26), lineWidth: 0.5))
+            .strokeBorder(Color.white.opacity(selected ? 0 : 0.34), lineWidth: 1))
         .contentShape(Rectangle())
         .animation(Motion.snappy, value: selected)
     }
@@ -300,7 +300,7 @@ struct RatingRing: View {
         .onAppear {
             guard reveals else { return }
             progress = 0
-            withAnimation(Motion.reduceMotion ? .easeOut(duration: 0.2) : .timingCurve(0.16, 1, 0.3, 1, duration: 0.6)) { progress = 1 }
+            withAnimation(Motion.reduceMotion ? .easeOut(duration: 0.2) : .timingCurve(0.16, 1, 0.3, 1, duration: 0.35)) { progress = 1 }
         }
         .onDisappear { progress = 0 }
         .accessibilityElement(children: .ignore)
@@ -375,7 +375,7 @@ struct DrawBar: View {
         }
         .frame(height: height)
         .onAppear {
-            withAnimation(Motion.reduceMotion ? .easeOut(duration: 0.2) : Motion.expoOut(0.7).delay(0.1)) { shown = true }
+            withAnimation(Motion.reduceMotion ? .easeOut(duration: 0.2) : Motion.expoOut(0.35)) { shown = true }
         }
     }
 }

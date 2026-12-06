@@ -119,6 +119,9 @@ struct CircleButton: View {
     let icon: String
     var size: CGFloat = 36
     var filled = false
+    /// QBB2-11: on the black page a crisp solid grey circle with a bright white chevron (no see-through glass,
+    /// no blur). Glass stays for buttons that sit over pictures.
+    var solid = false
     let action: () -> Void
 
     var body: some View {
@@ -128,7 +131,14 @@ struct CircleButton: View {
                 .foregroundStyle(filled ? Color.black : Color.white)
                 .frame(width: size, height: size)
                 .background {
-                    if filled { Circle().fill(Color.white) } else { SiteGlass(shape: Circle()) }
+                    if filled {
+                        Circle().fill(Color.white)
+                    } else if solid {
+                        Circle().fill(Color(white: 0.16))
+                            .overlay(Circle().strokeBorder(Color.white.opacity(0.18), lineWidth: 0.5))
+                    } else {
+                        SiteGlass(shape: Circle())
+                    }
                 }
                 .frame(width: max(44, size), height: max(44, size))
         }
@@ -189,7 +199,7 @@ struct LiftPressStyle: ButtonStyle {
         configuration.label
             .offset(y: configuration.isPressed && !Motion.reduceMotion ? -3 : 0)
             .opacity(configuration.isPressed ? 0.85 : 1)
-            .animation(configuration.isPressed ? Motion.smoothOut(Motion.Duration.micro) : .spring(response: 0.25, dampingFraction: 0.6), value: configuration.isPressed)
+            .animation(configuration.isPressed ? Motion.smoothOut(Motion.Duration.micro) : Motion.snappy, value: configuration.isPressed)
             .onChange(of: configuration.isPressed) { _, pressed in
                 if pressed { Haptics.press() }
             }
@@ -234,5 +244,39 @@ struct MuteButton: View {
         .buttonStyle(FlatPressStyle())
         .accessibilityLabel(muted ? L("تشغيل الصوت") : L("كتم الصوت"))
         .accessibilityValue(muted ? "muted" : "sound")
+    }
+}
+
+/// QBB2-11: the header of a list page (platform, genre, list, country): back button, logo and title on one row,
+/// normal sizes, even spacing, on the page margins. The system bar is hidden on these pages (its round glass back
+/// button sat alone on a row above the title and looked washed out on the black page).
+struct PageHeaderRow: View {
+    let title: String
+    var logoPath: String? = nil
+    var showsLogo = false
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.isPresented) private var pushed
+
+    var body: some View {
+        HStack(spacing: 12) {
+            if pushed {
+                CircleButton(icon: "chevron.backward", size: 36, solid: true) { dismiss() }
+                    .frame(width: 36, height: 36)
+                    .accessibilityLabel(L("رجوع"))
+                    .accessibilityIdentifier("page.back")
+            }
+            if showsLogo {
+                PlatformLogo(path: logoPath, size: 30, radius: 8)
+            }
+            Text(title)
+                .font(.system(size: 22, weight: .bold))
+                .foregroundStyle(Theme.text)
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 0)
+        }
+        .frame(height: 44)
+        .padding(.horizontal, Theme.pad)
     }
 }

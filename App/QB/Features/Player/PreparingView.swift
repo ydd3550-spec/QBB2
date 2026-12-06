@@ -12,8 +12,6 @@ struct PreparingView: View {
     let onSources: () -> Void
     /// "مصدر ثاني": the sources side panel over this screen.
     let onOtherSource: () -> Void
-    /// "تنزيل": pick a file of this title to download (item 11, shown clearly on this screen).
-    let onDownload: () -> Void
     let onRetry: () -> Void
     @State private var slide = 0
     @State private var logoIn = false
@@ -92,7 +90,7 @@ struct PreparingView: View {
                 .frame(maxWidth: 520)
                 .padding(.horizontal, 32)
                 .position(x: geo.size.width / 2, y: geo.size.height / 2)
-                .animation(Motion.reduceMotion ? Motion.fade : Motion.smoothOut(0.4), value: ended)
+                .animation(Motion.reduceMotion ? Motion.fade : Motion.smoothOut(0.25), value: ended)
 
                 VStack {
                     HStack {
@@ -101,23 +99,6 @@ struct PreparingView: View {
                             .opacity(switching ? 0 : 1)
                             .allowsHitTesting(!switching)
                         Spacer()
-                        if !switching && player.phase != .noAddons {
-                            Button {
-                                Haptics.press()
-                                onDownload()
-                            } label: {
-                                HStack(spacing: 8) {
-                                    Image(systemName: "arrow.down.circle.fill").font(.system(size: 15, weight: .bold))
-                                    Text(L("تنزيل")).font(.system(size: 14, weight: .semibold)).lineLimit(1)
-                                }
-                                .foregroundStyle(.black)
-                                .padding(.horizontal, 16)
-                                .frame(height: 40)
-                                .background(Color.white, in: Capsule())
-                            }
-                            .buttonStyle(FlatPressStyle())
-                            .accessibilityIdentifier("prepare.download")
-                        }
                     }
                     Spacer()
                 }
@@ -135,7 +116,7 @@ struct PreparingView: View {
             }
         }
         .onAppear {
-            withAnimation(Motion.reduceMotion ? Motion.fade : Motion.expoOut(1.2)) { logoIn = true }
+            withAnimation(Motion.reduceMotion ? Motion.fade : Motion.expoOut(0.6)) { logoIn = true }
         }
         .screenID("prepare.screen")
     }
@@ -265,7 +246,7 @@ struct PreparingView: View {
             .accessibilityIdentifier("prepare.changeSource")
             .task {
                 try? await Task.sleep(nanoseconds: 2_000_000_000)
-                withAnimation(.easeInOut(duration: 0.45)) { changeShown = true }
+                withAnimation(.easeOut(duration: 0.2)) { changeShown = true }
             }
         }
     }

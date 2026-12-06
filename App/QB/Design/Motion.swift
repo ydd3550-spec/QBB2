@@ -14,17 +14,17 @@ enum Motion {
         static let micro = 0.08
         static let quick = 0.15
         static let fast = 0.25
-        static let medium = 0.35
-        static let slow = 0.40
-        static let verySlow = 0.50
+        static let medium = 0.28
+        static let slow = 0.30
+        static let verySlow = 0.34
     }
 
     /// cubic-bezier(0.22, 1, 0.36, 1)
     static func smoothOut(_ d: Double) -> Animation { .timingCurve(0.22, 1, 0.36, 1, duration: d) }
     /// ScreenBench expo out: calm settle for reveals.
     static func expoOut(_ d: Double) -> Animation { .timingCurve(0.16, 1, 0.3, 1, duration: d) }
-    /// Small overshoot for tiny morphs (check mark). Never on big surfaces.
-    static var pop: Animation { reduceMotion ? .easeOut(duration: Duration.quick) : .spring(response: 0.28, dampingFraction: 0.68) }
+    /// Tiny morphs (check mark): quick, no overshoot (QBB2-11 item 5: nothing bounces).
+    static var pop: Animation { reduceMotion ? .easeOut(duration: Duration.quick) : .spring(response: 0.22, dampingFraction: 1) }
 
     /// True when the system setting is on, or when a UI test asks for it (QB_REDUCE_MOTION=1).
     static let forcedReduce = ProcessInfo.processInfo.environment["QB_REDUCE_MOTION"] == "1"
@@ -35,8 +35,8 @@ enum Motion {
     /// Opening surfaces, tab pill, segment pill, position changes.
     static var open: Animation { reduceMotion ? .easeOut(duration: Duration.quick) : smoothOut(Duration.fast) }
     static var close: Animation { smoothOut(Duration.quick) }
-    /// Short, firm spring (response 0.25, no long bounce) for anything that moves.
-    static var snappy: Animation { reduceMotion ? .easeOut(duration: Duration.quick) : .spring(response: 0.25, dampingFraction: 0.86) }
+    /// Short, firm spring (response 0.22, no bounce at all: QBB2-11 item 5) for anything that moves.
+    static var snappy: Animation { reduceMotion ? .easeOut(duration: Duration.quick) : .spring(response: 0.22, dampingFraction: 1) }
     static var spring: Animation { snappy }
     static let reveal = Animation.easeInOut(duration: Duration.slow)
     static let hero = Animation.easeInOut(duration: Duration.verySlow)
@@ -92,16 +92,18 @@ struct PressStyle: ButtonStyle {
     }
 }
 
-/// Small round or icon buttons: no scale (keeps them pixel-sharp); they dim and sink 1pt.
+/// Small round or icon buttons and pills: no scale (keeps them pixel-sharp) and no move (QBB2-11 item 5: buttons
+/// never change position); they dim at once on touch and come back quickly.
 struct FlatPressStyle: ButtonStyle {
+    var haptic = true
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .contentShape(Rectangle())
-            .opacity(configuration.isPressed ? 0.72 : 1)
-            .offset(y: configuration.isPressed ? 1 : 0)
-            .animation(configuration.isPressed ? Motion.smoothOut(Motion.Duration.micro) : Motion.snappy, value: configuration.isPressed)
+            .opacity(configuration.isPressed ? 0.7 : 1)
+            .animation(configuration.isPressed ? nil : Motion.quickFade, value: configuration.isPressed)
             .onChange(of: configuration.isPressed) { _, pressed in
-                if pressed { Haptics.press() }
+                if pressed && haptic { Haptics.press() }
             }
     }
 }

@@ -184,7 +184,7 @@ struct CardSheet: View {
         if drag > 150 || projected > height * 0.32 || velocity > 1100 {
             close()
         } else {
-            withAnimation(Motion.reduceMotion ? Motion.fade : .spring(response: 0.32, dampingFraction: 0.8)) { drag = 0 }
+            withAnimation(Motion.reduceMotion ? Motion.fade : .spring(response: 0.24, dampingFraction: 1)) { drag = 0 }
         }
     }
 

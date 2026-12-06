@@ -366,7 +366,7 @@ final class QBUITests: XCTestCase {
         wait("browse.top.0", 15)
         shot("genre-page-top10")
         // Back returns to the genre grid (inside the same card), not to Home.
-        app.navigationBars.buttons.firstMatch.tap()
+        tap("page.back")
         wait("genre.panel.0", 10)
         XCTAssertTrue(el("genres.panel").exists, "back from a genre returns to the genres card")
         shot("genres-panel-after-back")
@@ -404,13 +404,13 @@ final class QBUITests: XCTestCase {
         wait("browse", 10)
         sleep(2)
         shot("platform-page")
-        app.navigationBars.buttons.firstMatch.tap()
+        tap("page.back")
         scrollToTop()
         scrollTo("seeAll.top10").tap()
         wait("browse", 10)
         XCTAssertTrue(el("browse.top.0").waitForExistence(timeout: 10), "Top 10 see-all opens with its ranked Top 10")
         shot("see-all")
-        app.navigationBars.buttons.firstMatch.tap()
+        tap("page.back")
 
         // The rest of Home down to the end (top rated, coming soon, the last row above the tab bar).
         scrollToTop()

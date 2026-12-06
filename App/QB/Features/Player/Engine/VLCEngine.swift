@@ -77,6 +77,11 @@ final class VLCEngine: PlayerEngine {
 
     private let player = VLCMediaPlayer()
     private let commands = DispatchQueue(label: "qb.vlc", qos: .userInitiated)
+    /// QBB2-11 (the crash): every read of VLC (state, time, frames, tracks, picture size) happens on this queue, never
+    /// on the main thread. VLC builds its picture view on the main thread while holding its own locks; a main-thread
+    /// read that waits for one of those locks froze the app on the preparing screen (black on X) until iOS closed it.
+    private let reader = OffMainReader<VLCSnapshot>(label: "qb.vlc.read")
+    private var lastVideoSize: CGSize = .zero
     private var ticker: Timer?
     var onChange: (() -> Void)?
 
@@ -138,13 +143,17 @@ final class VLCEngine: PlayerEngine {
             time = start
         }
         observeApp()
-        player.drawable = draw
-        player.media = makeMedia(start: start)
+        let media = makeMedia(start: start)
         state = .loading
         loadStarted = Date()
         AudioSession.shared.activate()
         let box = Unchecked(player)
+        let m = Unchecked(media)
+        let v = Unchecked(draw)
+        // Everything that touches VLC runs on the command queue, in order (QBB2-11: never on the main thread).
         commands.async {
+            box.value.drawable = v.value
+            box.value.media = m.value
             box.value.play()
             if muted { box.value.audio?.isMuted = true }
         }
@@ -189,7 +198,17 @@ final class VLCEngine: PlayerEngine {
 
     private func poll() {
         guard started, !shut else { return }
-        let s = player.state
+        let box = Unchecked(player)
+        let wantTracks = Date().timeIntervalSince(lastTrackRead) >= 1
+        reader.request({ VLCSnapshot.read(box.value, tracks: wantTracks) }, then: { [weak self] snap in
+            MainActor.assumeIsolated { self?.apply(snap) }
+        })
+    }
+
+    /// The reading taken off the main thread, applied here (main thread, no VLC call).
+    private func apply(_ snap: VLCSnapshot) {
+        guard started, !shut else { return }
+        let s = snap.state
         switch s {
         case .opening, .buffering, .esAdded:
             opened = true
@@ -210,7 +229,7 @@ final class VLCEngine: PlayerEngine {
             break
         }
         let now = Self.uptime
-        let t = Double(player.time.intValue) / 1000
+        let t = Double(snap.timeMs) / 1000
         if t.isFinite, t >= 0 {
             time = seekHold.resolve(reported: t, now: now)
             if !seekHold.isPending, t != clockTime {
@@ -223,7 +242,7 @@ final class VLCEngine: PlayerEngine {
             lastMove = Date()
             if !hasPlayed {
                 hasPlayed = true
-                if subDelay != 0 { player.currentVideoSubTitleDelay = Int(subDelay * 1_000_000) }
+                if subDelay != 0 { let us = subDelayMicro; send { $0.currentVideoSubTitleDelay = us } }
             }
         }
         // VLC sometimes ignores start-time on network links: once it plays, it is taken there.
@@ -231,19 +250,20 @@ final class VLCEngine: PlayerEngine {
             resumeChecked = true
             if t < resumeAt - 2 { seek(to: resumeAt) }
         }
-        let len = Double(player.media?.length.intValue ?? 0) / 1000
+        let len = Double(snap.lengthMs) / 1000
         if len > 1 { duration = len }
-        let size = player.videoSize
-        if size.height > 0 { videoHeight = Int(size.height) }
+        lastVideoSize = snap.videoSize
+        if snap.videoSize.height > 0 { videoHeight = Int(snap.videoSize.height) }
+        videoTracks = snap.videoTracks
+        bytesRead = snap.readBytes
         // Frames drawn: the subtitle clock stops at the last frame when the picture falls behind.
-        if let stats = player.media?.statistics {
-            let shown = Int(stats.displayedPictures)
+        if let shown = snap.displayedPictures {
             if shown != frames {
                 frames = shown
                 framesAt = Date()
                 frameTime = time
             }
-            let moving = player.isPlaying && wantsPlay && !seekHold.isPending && parkedVideo == nil
+            let moving = snap.isPlaying && wantsPlay && !seekHold.isPending && parkedVideo == nil
                 && UIApplication.shared.applicationState == .active
             switch freeze.feed(frames: shown, time: time, moving: moving, now: now) {
             case .restartAndSeek: restartPicture(seek: true)
@@ -251,7 +271,7 @@ final class VLCEngine: PlayerEngine {
             case .giveUp, .none: break
             }
         }
-        if player.isPlaying {
+        if snap.isPlaying {
             state = hasPlayed ? .playing : .loading
         } else if s == .paused {
             state = hasPlayed ? .paused : .loading
@@ -259,9 +279,9 @@ final class VLCEngine: PlayerEngine {
             // Back from the background VLC can play while still saying "opening": the time moving means playing.
             state = .playing
         }
-        if Date().timeIntervalSince(lastTrackRead) >= 1 || s == .esAdded {
+        if let tr = snap.tracks {
             lastTrackRead = Date()
-            readTracks()
+            applyTracks(tr)
         }
     }
 
@@ -276,31 +296,43 @@ final class VLCEngine: PlayerEngine {
 
     var hasPicture: Bool {
         if frames > 0 { return true }
-        guard let media = player.media else { return false }
-        if media.statistics.displayedPictures > 0 { return true }
         // A sound-only file: playing for 3 s with no video track.
-        return hasPlayed && player.numberOfVideoTracks <= 0 && time > 3
+        return hasPlayed && videoTracks <= 0 && time > 3
     }
 
-    var readBytes: Int64? {
-        guard let media = player.media else { return nil }
-        return Int64(media.statistics.readBytes)
+    private var videoTracks: Int = 0
+    private var bytesRead: Int64?
+    var readBytes: Int64? { bytesRead }
+
+    /// Runs one change on VLC on the command queue (never on the main thread).
+    private func send(_ change: @escaping (VLCMediaPlayer) -> Void) {
+        let box = Unchecked(player)
+        let job = Unchecked(change)
+        commands.async { job.value(box.value) }
     }
+
+    private var subDelayMicro: Int { Int(subDelay * 1_000_000) }
 
     /// Re-read until the track lists stop changing (QBB2-9 read them only while the list was empty, so tracks that
-    /// appeared a moment later were never listed and the الصوت button stayed hidden: item 6).
-    private func readTracks() {
-        let sig = "\(player.numberOfAudioTracks)|\(player.numberOfSubtitlesTracks)|\(player.currentAudioTrackIndex)|\(player.currentVideoSubTitleIndex)"
-        guard sig != trackSignature else { return }
-        trackSignature = sig
-        audioTracks = Self.list(player.audioTrackNames, player.audioTrackIndexes)
-        embeddedSubtitles = Self.list(player.videoSubTitlesNames, player.videoSubTitlesIndexes)
-        currentAudio = player.currentAudioTrackIndex
-        currentEmbeddedSubtitle = player.currentVideoSubTitleIndex
+    /// appeared a moment later were never listed and the الصوت button stayed hidden: item 6). The lists come from
+    /// the off-main reading.
+    private func applyTracks(_ t: VLCSnapshot.Tracks) {
+        guard t.signature != trackSignature else { return }
+        trackSignature = t.signature
+        audioTracks = t.audio
+        embeddedSubtitles = t.subtitles
+        currentAudio = t.currentAudio
+        currentEmbeddedSubtitle = t.currentSubtitle
         onChange?()
     }
 
-    private static func list(_ names: [Any], _ ids: [Any]) -> [EngineTrack] {
+    /// Asks for a fresh track reading at the next poll.
+    private func rereadTracks() {
+        trackSignature = ""
+        lastTrackRead = .distantPast
+    }
+
+    nonisolated static func list(_ names: [Any], _ ids: [Any]) -> [EngineTrack] {
         zip(names, ids).compactMap { name, id in
             guard let n = (id as? NSNumber)?.int32Value, n >= 0 else { return nil }
             return EngineTrack(id: n, name: (name as? String) ?? "\(n)")
@@ -359,20 +391,22 @@ final class VLCEngine: PlayerEngine {
     }
 
     func selectAudio(_ id: Int32) {
-        player.currentAudioTrackIndex = id
-        trackSignature = ""
-        readTracks()
+        currentAudio = id
+        send { $0.currentAudioTrackIndex = id }
+        rereadTracks()
     }
 
     func selectEmbeddedSubtitle(_ id: Int32?) {
-        player.currentVideoSubTitleIndex = id ?? -1
-        trackSignature = ""
-        readTracks()
+        currentEmbeddedSubtitle = id ?? -1
+        let v = id ?? -1
+        send { $0.currentVideoSubTitleIndex = v }
+        rereadTracks()
     }
 
     func setEmbeddedSubtitleDelay(_ seconds: Double) {
         subDelay = seconds
-        player.currentVideoSubTitleDelay = Int(seconds * 1_000_000)
+        let us = Int(seconds * 1_000_000)
+        send { $0.currentVideoSubTitleDelay = us }
     }
 
     func setMaxHeight(_ height: Int?) { maxHeight = height }
@@ -417,11 +451,12 @@ final class VLCEngine: PlayerEngine {
     /// starts from the key frame before it (the picture comes back at once).
     private func restartPicture(seek: Bool) {
         guard started, !shut else { return }
-        player.drawable = draw
         let box = Unchecked(player)
+        let v = Unchecked(draw)
         let at = Int32(clamping: Int(max(0, time) * 1000))
         commands.async {
             let p = box.value
+            p.drawable = v.value
             var track = p.currentVideoTrackIndex
             if track < 0 { track = (p.videoTrackIndexes as? [NSNumber])?.map(\.int32Value).first { $0 >= 0 } ?? -1 }
             guard track >= 0 else { return }
@@ -436,7 +471,7 @@ final class VLCEngine: PlayerEngine {
     /// the full frame back. The picture keeps its shape (VLC crops to the picture's own proportions).
     func crop(contentShare: Double?) {
         let box = Unchecked(player)
-        let size = player.videoSize
+        let size = lastVideoSize
         var ratio: String?
         if let k = contentShare, size.width > 0, size.height > 0 {
             ratio = "\(Int(size.width.rounded())):\(Int((size.height * k).rounded()))"
@@ -465,18 +500,30 @@ final class VLCEngine: PlayerEngine {
     /// and rebuilt on return.
     private func park() {
         guard started, !shut, parkedVideo == nil else { return }
-        let current = player.currentVideoTrackIndex
-        guard current >= 0 else { return }
-        parkedVideo = current
+        // The track number is kept from the last off-main reading (-2 = read it on the queue).
+        parkedVideo = -2
         let box = Unchecked(player)
-        commands.async { box.value.currentVideoTrackIndex = -1 }
+        commands.async { [weak self] in
+            let current = box.value.currentVideoTrackIndex
+            if current >= 0 { box.value.currentVideoTrackIndex = -1 }
+            DispatchQueue.main.async { MainActor.assumeIsolated {
+                guard let self else { return }
+                if self.parkedVideo == -2 {
+                    self.parkedVideo = current >= 0 ? current : nil
+                } else if current >= 0 {
+                    // Already back in front before the parking finished: the picture is turned on again at once.
+                    self.send { $0.currentVideoTrackIndex = current }
+                }
+            } }
+        }
     }
 
     func cameBack() {
         guard started, !shut else { return }
         AudioSession.shared.activate()
-        player.drawable = draw
-        if let track = parkedVideo {
+        let dv = Unchecked(draw)
+        send { $0.drawable = dv.value }
+        if let track = parkedVideo, track >= 0 {
             parkedVideo = nil
             let box = Unchecked(player)
             let at = Int32(clamping: Int(max(0, time) * 1000))
@@ -491,6 +538,8 @@ final class VLCEngine: PlayerEngine {
                     if !p.isPlaying { p.gotoNextFrame() }
                 }
             }
+        } else {
+            parkedVideo = nil
         }
         freeze.reset()
         draw.relayoutSoon()
@@ -499,6 +548,7 @@ final class VLCEngine: PlayerEngine {
     func shutdown() {
         guard !shut else { return }
         shut = true
+        reader.cancel()
         ticker?.invalidate()
         ticker = nil
         observers.forEach { NotificationCenter.default.removeObserver($0) }
@@ -511,8 +561,8 @@ final class VLCEngine: PlayerEngine {
         // stop() can block for seconds on a dead connection: never on the main thread.
         commands.async {
             box.value.stop()
+            box.value.drawable = nil
             DispatchQueue.main.async {
-                box.value.drawable = nil
                 v.value.removeFromSuperview()
                 VLCEngine.stopping = max(0, VLCEngine.stopping - 1)
             }
@@ -523,15 +573,63 @@ final class VLCEngine: PlayerEngine {
     nonisolated(unsafe) static var stopping = 0
 
     func captureFrame() async -> UIImage? {
-        guard started, !shut, player.hasVideoOut, parkedVideo == nil else { return nil }
+        guard started, !shut, frames > 0, parkedVideo == nil else { return nil }
         let path = FileManager.default.temporaryDirectory.appendingPathComponent("qb-frame-\(UUID().uuidString).png").path
         defer { try? FileManager.default.removeItem(atPath: path) }
-        player.saveVideoSnapshot(at: path, withWidth: 1280, andHeight: 0)
+        send { p in if p.hasVideoOut { p.saveVideoSnapshot(at: path, withWidth: 1280, andHeight: 0) } }
         for _ in 0..<24 {
             try? await Task.sleep(nanoseconds: 30_000_000)
             if shut { return nil }
             if let img = UIImage(contentsOfFile: path), img.size.width > 0 { return img }
         }
         return nil
+    }
+}
+
+/// One reading of VLC, taken on the reading queue (QBB2-11). Holds only plain values.
+struct VLCSnapshot {
+    struct Tracks {
+        let signature: String
+        let audio: [EngineTrack]
+        let subtitles: [EngineTrack]
+        let currentAudio: Int32
+        let currentSubtitle: Int32
+    }
+
+    var state: VLCMediaPlayerState = .stopped
+    var isPlaying = false
+    var timeMs: Int32 = 0
+    var lengthMs: Int32 = 0
+    var videoSize: CGSize = .zero
+    var videoTracks: Int = 0
+    /// Frames drawn so far (nil before VLC has a media).
+    var displayedPictures: Int?
+    var readBytes: Int64?
+    /// Read about once a second (and never while the reading is busy).
+    var tracks: Tracks?
+
+    /// Called on the reading queue only.
+    static func read(_ p: VLCMediaPlayer, tracks wantTracks: Bool) -> VLCSnapshot {
+        var s = VLCSnapshot()
+        s.state = p.state
+        s.isPlaying = p.isPlaying
+        s.timeMs = p.time.intValue
+        if let media = p.media {
+            s.lengthMs = media.length.intValue
+            let stats = media.statistics
+            s.displayedPictures = Int(stats.displayedPictures)
+            s.readBytes = Int64(stats.readBytes)
+        }
+        s.videoSize = p.videoSize
+        s.videoTracks = Int(p.numberOfVideoTracks)
+        if wantTracks || s.state == .esAdded {
+            let sig = "\(p.numberOfAudioTracks)|\(p.numberOfSubtitlesTracks)|\(p.currentAudioTrackIndex)|\(p.currentVideoSubTitleIndex)"
+            s.tracks = Tracks(signature: sig,
+                              audio: VLCEngine.list(p.audioTrackNames, p.audioTrackIndexes),
+                              subtitles: VLCEngine.list(p.videoSubTitlesNames, p.videoSubTitlesIndexes),
+                              currentAudio: p.currentAudioTrackIndex,
+                              currentSubtitle: p.currentVideoSubTitleIndex)
+        }
+        return s
     }
 }

@@ -176,12 +176,7 @@ private struct RegionPage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 12) {
-                Text(model.region.title)
-                    .font(Typo.largeTitle())
-                    .foregroundStyle(Theme.text)
-                    .lineLimit(1)
-                    .padding(.horizontal, Theme.pad)
-                    .accessibilityAddTraits(.isHeader)
+                PageHeaderRow(title: model.region.title)
                 Segmented(options: [MediaKind.movie, .tv], title: { $0 == .movie ? L("أفلام") : L("مسلسلات") },
                           selection: $model.kind, idPrefix: "region.kind")
                     .padding(.horizontal, Theme.pad)
@@ -197,7 +192,7 @@ private struct RegionPage: View {
         }
         .background(Theme.bg.ignoresSafeArea())
         .navigationTitle("")
-        .toolbarBackground(Theme.bg, for: .navigationBar)
+        .toolbar(.hidden, for: .navigationBar)
         .task { await model.loadNext() }
         .screenID("region.\(model.region.rawValue)")
         .onChange(of: model.key) { _, _ in

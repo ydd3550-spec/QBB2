@@ -23,6 +23,11 @@ struct HeroCarousel: View {
     @StateObject private var engine = TrailerEngine()
     @State private var width: CGFloat = 0
     @State private var trailerKey: String?
+    /// The finger's horizontal move on the hero (screen points), 0 at rest.
+    @State private var dragX: CGFloat = 0
+    /// nil until the drag shows its direction; true = sideways (the hero moves), false = up/down (Home scrolls).
+    @State private var sideways: Bool?
+    @State private var settling = false
 
     static let aspect: CGFloat = 1.42   // height / width
 
@@ -54,12 +59,23 @@ struct HeroCarousel: View {
                     // left a hard-edged dim copy below the hero).
                     ZStack {
                         ZStack {
-                            artwork(item, w: w, h: h)
-                                .id(item.id)
-                                .transition(.opacity.animation(Motion.hero))
+                            // QBB2-11 item 4: the slides sit side by side and follow the finger 1:1 (the one before
+                            // and after are already decoded), then settle with a short firm spring. Laid out in
+                            // screen coordinates (left to right) so the offsets mean the same in both languages.
+                            ZStack {
+                                ForEach(pageOffsets, id: \.self) { d in
+                                    let it = model.hero[(index + d + model.hero.count) % model.hero.count]
+                                    artwork(it, w: w, h: h)
+                                        .id(it.id)
+                                        .offset(x: CGFloat(d) * w * nextSide + dragX)
+                                        .transition(.opacity)
+                                }
+                            }
+                            .environment(\.layoutDirection, .leftToRight)
                             if let key = trailerKey {
                                 TrailerLayer(key: key, engine: engine)
                                     .frame(width: w, height: h)
+                                    .offset(x: dragX)
                                     .id(key)
                             }
                         }
@@ -269,25 +285,66 @@ struct HeroCarousel: View {
 
     // MARK: rotation
 
+    /// The side of the screen the next slide waits on: right in English, left in Arabic.
+    private var nextSide: CGFloat { direction == .rightToLeft ? -1 : 1 }
+
+    /// The slide before, this one and the one after (only this one when there is a single slide).
+    private var pageOffsets: [Int] { model.hero.count > 1 ? [-1, 0, 1] : [0] }
+
+    /// Follows the finger at once (no threshold wait, no animation while dragging); on release it settles on the
+    /// next / previous slide or back, with a short spring that ends without a bounce. Measured in screen
+    /// coordinates, like the slide offsets.
     private var swipe: some Gesture {
-        DragGesture(minimumDistance: 24)
+        DragGesture(minimumDistance: 8, coordinateSpace: .global)
+            .onChanged { v in
+                guard model.hero.count > 1, !settling else { return }
+                if sideways == nil {
+                    sideways = abs(v.translation.width) > abs(v.translation.height)
+                }
+                guard sideways == true else { return }
+                if trailerKey != nil { trailerKey = nil }
+                var t = Transaction()
+                t.disablesAnimations = true
+                withTransaction(t) { dragX = v.translation.width }
+            }
             .onEnded { v in
-                guard abs(v.translation.width) > 50, abs(v.translation.width) > abs(v.translation.height) else { return }
-                let forward = direction == .rightToLeft ? v.translation.width > 0 : v.translation.width < 0
+                let wasSideways = sideways == true
+                sideways = nil
+                guard wasSideways, model.hero.count > 1, !settling else { return }
+                let w = max(1, width)
+                let moved = v.translation.width
+                // A quick flick counts as much as a long drag.
+                let flick = v.predictedEndTranslation.width
+                let goes = abs(moved) > w * 0.22 || (abs(flick) > w * 0.5 && flick.sign == moved.sign)
+                guard goes, moved != 0 else {
+                    withAnimation(Self.settle) { dragX = 0 }
+                    return
+                }
+                // Moving toward the side the next slide waits on brings the previous one.
+                let forward = (moved < 0) == (nextSide > 0)
                 Haptics.tick()
-                step(forward ? 1 : -1)
+                settling = true
+                withAnimation(Self.settle, completionCriteria: .logicallyComplete) {
+                    dragX = forward ? -nextSide * w : nextSide * w
+                } completion: {
+                    var t = Transaction()
+                    t.disablesAnimations = true
+                    withTransaction(t) {
+                        let n = model.hero.count
+                        model.heroIndex = (index + (forward ? 1 : -1) + n) % n
+                        dragX = 0
+                    }
+                    settling = false
+                }
             }
     }
 
+    /// Short and firm: about a quarter second, no overshoot (item 4 / 5).
+    static let settle = Animation.spring(response: 0.28, dampingFraction: 1)
+
     private func jump(to i: Int) {
         trailerKey = nil
-        withAnimation(Motion.hero) { model.heroIndex = i }
-    }
-
-    private func step(_ delta: Int) {
-        let n = model.hero.count
-        guard n > 1 else { return }
-        jump(to: (index + delta + n) % n)
+        withAnimation(Motion.fade) { model.heroIndex = i }
     }
 
     /// After the art has shown for 1.5 s, mount the muted trailer (it fades in only once it plays cleanly).
@@ -365,6 +422,6 @@ struct LogoReveal<Content: View>: View {
 
     private func reveal() {
         guard reveals else { return }
-        withAnimation(Motion.reduceMotion ? Motion.fade : Motion.expoOut(0.7).delay(0.1)) { shown = true }
+        withAnimation(Motion.reduceMotion ? Motion.fade : Motion.expoOut(0.35)) { shown = true }
     }
 }
