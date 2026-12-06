@@ -1272,8 +1272,13 @@ final class PlayerController: ObservableObject {
     }
 
     private func applyCrop() {
+        let measured = engine
         Task { [weak self] in
-            guard let self, let img = await self.engine?.captureFrame(), let share = Self.contentShare(img) else { return }
+            guard let self, let e = measured, let img = await e.captureFrame() else { return }
+            // QBB2-13: the frame is measured off the main thread (decode + draw of the 1280 px picture hitched it).
+            let share = await Task.detached(priority: .userInitiated) { Self.contentShare(img) }.value
+            // Turned off meanwhile, or the film moved to another engine/source: this measure is not applied.
+            guard let share, PlaybackPrefs.shared.cropBars, self.engine === e else { return }
             self.cropping = true
             self.engineCrop(share)
         }
@@ -1285,7 +1290,7 @@ final class PlayerController: ObservableObject {
     }
 
     /// Brightness of each row of a small copy of the frame.
-    private static func contentShare(_ img: UIImage) -> Double? {
+    nonisolated private static func contentShare(_ img: UIImage) -> Double? {
         guard let cg = img.cgImage else { return nil }
         let w = 64, h = 100
         var px = [UInt8](repeating: 0, count: w * h)
