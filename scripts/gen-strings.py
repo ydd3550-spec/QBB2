@@ -23,10 +23,10 @@ if unused:
 def esc(s: str) -> str:
     return s.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
 
-info = {"ar": ("QBB2", "QBB2 يتصل بالإضافات والخوادم على شبكتك المحلية لتشغيل الفيديو.", "QBB2 يحفظ الصور اللي تختارها في الصور.",
-               "QBB2 يسمع كلام الفيلم على جهازك فقط عشان يطابق الترجمة مع الكلام."),
-        "en": ("QBB2", "QBB2 connects to add-ons and servers on your local network to play video.", "QBB2 saves the photos you choose to Photos.",
-               "QBB2 listens to the film's speech on your phone only, to line the subtitles up with it.")}
+info = {"ar": ("mov", "mov يتصل بالإضافات والخوادم على شبكتك المحلية لتشغيل الفيديو.", "mov يحفظ الصور اللي تختارها في الصور.",
+               "mov يسمع كلام الفيلم على جهازك فقط عشان يطابق الترجمة مع الكلام."),
+        "en": ("mov", "mov connects to add-ons and servers on your local network to play video.", "mov saves the photos you choose to Photos.",
+               "mov listens to the film's speech on your phone only, to line the subtitles up with it.")}
 for lang, table in (("ar", {k: k for k in keys}), ("en", {k: en[k] for k in keys})):
     d = app / "Resources" / f"{lang}.lproj"
     d.mkdir(parents=True, exist_ok=True)
