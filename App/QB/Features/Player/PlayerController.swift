@@ -7,6 +7,12 @@ import QBKit
 /// every source change (SourceSwitchLock). After the start the source never changes by itself unless the link dies
 /// completely; his own pick mid-film shows the preparing screen again with the film's own picture, opens the new
 /// link at the same second, and goes back to the old one if the new one fails.
+/// QBB2-14: the playing second, observed only by the time bar.
+@MainActor
+final class PlayerClock: ObservableObject {
+    @Published var time: Double = 0
+}
+
 @MainActor
 final class PlayerController: ObservableObject {
     enum Phase: Equatable {
@@ -55,7 +61,13 @@ final class PlayerController: ObservableObject {
     /// What he wants: playing or paused (the play/pause icon follows this alone, never the player's flicker).
     @Published private(set) var isPlaying = false
     @Published private(set) var buffering = false
-    @Published private(set) var time: Double = 0
+    /// QBB2-14: the film's second lives in its own small object read only by the time bar, so the whole player
+    /// screen is no longer rebuilt 4 times a second while the film plays (the same value, every tick, as before).
+    let clock = PlayerClock()
+    private(set) var time: Double {
+        get { clock.time }
+        set { clock.time = newValue }
+    }
     @Published private(set) var duration: Double = 0
     @Published private(set) var audioTracks: [AudioTrack] = []
     @Published private(set) var currentAudio: Int32 = -1
@@ -559,8 +571,11 @@ final class PlayerController: ObservableObject {
         // A new try starts with no "مصدر ثاني" pending (one pressed for the link before never stops this one).
         skipRequested = false
         // Wait (briefly) for an older VLC copy closing the same link, so it is never opened twice at once.
+        // QBB2-14: only that link waits (was: any VLC copy closing any link held every open up to 3 s).
         var waited = 0
-        while VLCEngine.stopping > 0, waited < 30, !closed, !Task.isCancelled { try? await Task.sleep(nanoseconds: 100_000_000); waited += 1 }
+        // (fixes34: a VLC copy may have been reading the link's resolved host, the debrid file link, instead.)
+        func closingSame() -> Bool { VLCEngine.isStopping(stream.url) || resolvedURLs[stream.url].map(VLCEngine.isStopping) == true }
+        while closingSame(), waited < 30, !closed, !Task.isCancelled { try? await Task.sleep(nanoseconds: 100_000_000); waited += 1 }
         // QBB2-14: the link the file is really read from (a debrid link followed once; a redirect the check saw).
         let tryEnd = Date().addingTimeInterval(timeout)
         guard let origin = await resolveOrigin(stream, timeout: timeout) else {
@@ -849,7 +864,9 @@ final class PlayerController: ObservableObject {
             meter.feed(readBytes: e.readBytes, at: now)
             meter.ahead(seconds: e.loadedAhead)
         }
-        if netSpeed != meter.bytesPerSecond { netSpeed = meter.bytesPerSecond }
+        // QBB2-14: published only when the pill's text changes (the raw reading differs almost every tick, which
+        // rebuilt the whole screen 4 times a second even with the controls hidden).
+        if NetworkMeter.speedText(netSpeed) != NetworkMeter.speedText(meter.bytesPerSecond) { netSpeed = meter.bytesPerSecond }
         if netAhead.map({ Int($0) }) != meter.aheadSeconds.map({ Int($0) }) { netAhead = meter.aheadSeconds }
         if stallSoon != meter.stallSoon { stallSoon = meter.stallSoon }
         guard phase == .playing else { return }
@@ -1147,8 +1164,22 @@ final class PlayerController: ObservableObject {
         let headers = cache == nil ? (candidates.first { $0.url == origin }?.headers ?? [:]) : [:]
         let speechLang = audioTracks.first { $0.id == currentAudio }?.lang ?? audioTarget ?? request.item.originalLanguage
         let at = e.time + 0.5
+        // QBB2-14: the subtitle files this sync compares are fetched while the film is being listened to (they were
+        // fetched one after another only after listening). Each is fetched once and kept as before.
+        let chosenLangNow = subtitles.first { $0.id == currentSubtitle }?.lang
+        var warmURLs = [chosenURL] + addonSubtitles.filter { $0.languageCode == speechLang }.prefix(4).map(\.url)
+        if !userPickedSubtitle {
+            warmURLs += addonSubtitles.filter { $0.languageCode == chosenLangNow && $0.url != chosenURL }.prefix(4).map(\.url)
+        }
+        let missing = Set(warmURLs).filter { cueCache[$0] == nil }
+        let warm = Task { [weak self] in
+            guard let me = self else { return }
+            await withTaskGroup(of: Void.self) { group in
+                for u in missing { group.addTask { @MainActor in _ = await me.cues(u) } }
+            }
+        }
         let heard = await SpeechListener.listen(url: listenURL, headers: headers, start: at, language: speechLang)
-        guard !Task.isCancelled, !closed else { return }
+        guard !Task.isCancelled, !closed else { warm.cancel(); return }
         guard heard.count >= 3 else {
             // A quiet scene: listen again a little later (at the first talk), at most three times.
             syncRetry += 1
@@ -1156,32 +1187,46 @@ final class PlayerController: ObservableObject {
             if syncRetry <= 3 { scheduleSync(after: 15) } else { syncState = .unsure }
             return
         }
+        await withTaskCancellationHandler { await warm.value } onCancel: { warm.cancel() }
+        guard !Task.isCancelled, !closed else { return }
         syncRetry = 0
         let chosenLang = subtitles.first { $0.id == currentSubtitle }?.lang
         // A file in the language spoken: the words give its offset directly.
         var reference: (cues: [SubtitleCue], offset: Double)?
         let refCandidates = addonSubtitles.filter { $0.languageCode == speechLang }.prefix(4)
+        // QBB2-14: the matching math runs off the main thread (same functions, same order, same answers); it used
+        // to run on the main thread while the film played.
         for s in refCandidates {
-            guard let c = await cues(s.url), let off = SubtitleSync.offset(heard: heard, cues: c) else { continue }
+            guard let c = await cues(s.url),
+                  let off = await Task.detached(priority: .userInitiated, operation: { SubtitleSync.offset(heard: heard, cues: c) }).value
+            else { continue }
             reference = (c, off)
             matchedSubtitles.insert(s.url.absoluteString)
             break
         }
         let starts = SubtitleSync.speechStarts(heard)
-        func fit(_ c: [SubtitleCue]) -> (offset: Double, score: Double)? {
-            if let ref = reference { return SubtitleSync.fit(other: c, reference: ref.cues, referenceOffset: ref.offset) }
-            return SubtitleSync.fit(speechStarts: starts, cues: c)
+        let ref = reference
+        func fit(_ c: [SubtitleCue]) async -> (offset: Double, score: Double)? {
+            await Task.detached(priority: .userInitiated) { () -> (offset: Double, score: Double)? in
+                if let ref { return SubtitleSync.fit(other: c, reference: ref.cues, referenceOffset: ref.offset) }
+                return SubtitleSync.fit(speechStarts: starts, cues: c)
+            }.value
         }
         var bestURL = chosenURL
         var best: (offset: Double, score: Double)?
         if let c = await cues(chosenURL) {
-            if chosenLang == speechLang, let w = SubtitleSync.offset(heard: heard, cues: c) { best = (w, 1) } else { best = fit(c) }
+            if chosenLang == speechLang,
+               let w = await Task.detached(priority: .userInitiated, operation: { SubtitleSync.offset(heard: heard, cues: c) }).value {
+                best = (w, 1)
+            } else {
+                best = await fit(c)
+            }
         }
         // The file was picked automatically: the one of its language that fits this film best wins (item 31).
         if !userPickedSubtitle, (best?.score ?? 0) < 0.8 {
             for s in addonSubtitles where s.languageCode == chosenLang && s.url != chosenURL {
                 guard !Task.isCancelled else { return }
-                guard let c = await cues(s.url), let f = fit(c) else { continue }
+                guard let c = await cues(s.url), let f = await fit(c) else { continue }
                 if f.score > (best?.score ?? 0) + 0.1 { best = f; bestURL = s.url }
                 if (best?.score ?? 0) >= 0.8 { break }
             }

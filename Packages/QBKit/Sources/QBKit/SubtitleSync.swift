@@ -118,10 +118,27 @@ public enum SubtitleSync {
         var diffs: [Double] = []
         for t in sb {
             let x = t + bestShift
-            if let m = sa.min(by: { abs($0 - x) < abs($1 - x) }), abs(m - x) <= 0.3 { diffs.append(m - t) }
+            if let m = nearest(sa, to: x), abs(m - x) <= 0.3 { diffs.append(m - t) }
         }
         guard !diffs.isEmpty else { return (bestShift, fit) }
         return ((diffs.reduce(0, +) / Double(diffs.count) * 100).rounded() / 100, fit)
+    }
+
+    /// The value of the ascending list `sorted` closest to `x`, the lower one on a tie: the same answer as
+    /// `sorted.min { abs($0 - x) < abs($1 - x) }`, found by halving (QBB2-14: was a full scan per line, about two
+    /// million steps for a long file, run for every file compared during a sync).
+    static func nearest(_ sorted: [Double], to x: Double) -> Double? {
+        guard !sorted.isEmpty else { return nil }
+        var lo = 0, hi = sorted.count
+        while lo < hi {
+            let mid = (lo + hi) / 2
+            if sorted[mid] < x { lo = mid + 1 } else { hi = mid }
+        }
+        // lo = first index with a value >= x. The closest is there or just before it.
+        if lo == 0 { return sorted[0] }
+        if lo == sorted.count { return sorted[sorted.count - 1] }
+        let below = sorted[lo - 1], above = sorted[lo]
+        return abs(below - x) <= abs(above - x) ? below : above
     }
 
     /// Offset and fit of a file against the moments speech started (no same-language file).

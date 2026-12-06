@@ -114,9 +114,37 @@ private struct AddonCatalogRow: View {
             metas = hit
             return
         }
-        let list = (try? await PlaybackServices.addonClient.catalog(addon, catalog)) ?? []
+        // QBB2-14: the list kept on the phone paints at once (no skeleton on launch) and also offline; it is read off
+        // the main thread. Under 30 minutes old it is used as is, otherwise it stays on screen while the add-on is
+        // asked again; if that ask fails the saved list stays (before: no list kept, the row vanished offline).
+        let diskKey = AddonCatalogDisk.cacheKey(key)
+        let saved = await Task.detached(priority: .userInitiated) { () -> (list: [AddonMeta], date: Date)? in
+            guard let e = Services.cache.entry(for: diskKey), let list = AddonCatalogDisk.decode(e.data), !list.isEmpty else { return nil }
+            return (list, e.date)
+        }.value
+        guard !Task.isCancelled else { return }
+        if let saved {
+            metas = saved.list
+            if AddonCatalogDisk.isFresh(savedAt: saved.date, now: Date()) {
+                AddonCatalogCache.lists[key] = saved.list
+                return
+            }
+        }
+        let list: [AddonMeta]
+        do {
+            list = try await PlaybackServices.addonClient.catalog(addon, catalog)
+        } catch {
+            guard !Task.isCancelled else { return }
+            // Not reachable: the saved list stays; with none, the row is left out as before.
+            if saved == nil { metas = [] }
+            return
+        }
         guard !Task.isCancelled else { return }
         if !list.isEmpty { AddonCatalogCache.lists[key] = list }
+        // Kept for the next launch (an empty answer is kept too, so an old list is not shown again).
+        Task.detached(priority: .utility) {
+            if let data = AddonCatalogDisk.encode(list) { Services.cache.store(data, for: diskKey) }
+        }
         metas = list
     }
 

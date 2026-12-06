@@ -409,7 +409,6 @@ struct GenreTile: View {
     var height: CGFloat = 88
     /// Picture for a tile that is not a TMDB genre (the country sections); used instead of `genreID`.
     var loadArt: (@MainActor () async -> String?)? = nil
-    @EnvironmentObject private var app: AppState
     @State private var art: String?
 
     var body: some View {
@@ -439,7 +438,9 @@ struct GenreTile: View {
             guard art == nil else { return }
             let path: String?
             if let loadArt { path = await loadArt() }
-            else if let genreID { path = await GenreArt.backdrop(genreID, kind: kind, tmdb: app.tmdb) }
+            // QBB2-14: the app state is read here, not watched (every tile redrew on any app change; tmdb only
+            // changes with the language, which rebuilds every screen anyway).
+            else if let genreID, let tmdb = AppState.current?.tmdb { path = await GenreArt.backdrop(genreID, kind: kind, tmdb: tmdb) }
             else { return }
             withAnimation(Motion.fade) { art = path }
         }

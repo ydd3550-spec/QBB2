@@ -45,6 +45,17 @@ enum DownloadFolder {
     }
 }
 
+/// QBB2-14: which network a path goes through, to notice Wi-Fi ↔ cellular while staying online.
+enum DownloadNetworkKind: Equatable, Sendable {
+    case wifi, cellular, wired, other
+    init(_ p: NWPath) {
+        if p.usesInterfaceType(.wifi) { self = .wifi }
+        else if p.usesInterfaceType(.cellular) { self = .cellular }
+        else if p.usesInterfaceType(.wiredEthernet) { self = .wired }
+        else { self = .other }
+    }
+}
+
 @MainActor
 final class DownloadManager: ObservableObject {
     static let shared = DownloadManager()
@@ -76,6 +87,8 @@ final class DownloadManager: ObservableObject {
     private var attached = false
     private let path = NWPathMonitor()
     private var online = true
+    /// QBB2-14: the network in use when last online (nil before the first reading).
+    private var networkKind: DownloadNetworkKind?
 
     private init() {
         let c: URLSessionConfiguration
@@ -523,11 +536,19 @@ final class DownloadManager: ObservableObject {
     private func watchNetwork() {
         path.pathUpdateHandler = { p in
             let ok = p.status == .satisfied
+            let kind = DownloadNetworkKind(p)
             Task { @MainActor in
                 let m = DownloadManager.shared
                 let was = m.online
+                let wasKind = m.networkKind
                 m.online = ok
+                if ok { m.networkKind = kind }
                 if ok && !was { m.wakeWaiting() }
+                // QBB2-14: Wi-Fi to cellular (or back) while online: a download waiting out its retry back-off (up to
+                // ~72 s) goes now on the new network, the same as coming back online. Running downloads are left
+                // alone (the system session carries them over; cutting them could lose progress on hosts without
+                // resume).
+                else if ok, was, let wasKind, wasKind != kind { m.wakeWaiting() }
             }
         }
         path.start(queue: DispatchQueue(label: "qbb2.downloads.path"))
@@ -743,17 +764,32 @@ final class DownloadManager: ObservableObject {
             }
             subtitle = subs.first { $0.languageCode == preferred }
         }
-        for s in StreamRanker.rank(streams, original: item.originalLanguage).prefix(10) {
-            if Task.isCancelled { return nil }
-            if LinkCheck.expired(s.url) { continue }
+        // QBB2-14: the ranked links are checked 5 at a time instead of one after another (10 slow links took up
+        // to ~60 s, past the 45 s "preparing" limit). The answer is the same as before: the best-ranked live link,
+        // never a lower one that answered sooner (OrderedProbe waits for the better-ranked checks still running).
+        let ranked = Array(StreamRanker.rank(streams, original: item.originalLanguage).prefix(10))
+        let types = ProbeTypes()
+        let pick = await OrderedProbe.firstPassing(count: ranked.count, limit: 5) { i in
+            let url = ranked[i].url
+            if Task.isCancelled || LinkCheck.expired(url) { return false }
             // QBB2-13: same single request, also reading the first 1 KB (a page with a video-looking type is skipped).
-            let h = await LinkCheck.readHead(url: s.url, headers: [:], session: probeSession, timeout: 5)
-            let ctype = h.contentType
-            if LinkCheck.verdict(h, url: s.url) == .alive {
-                return Found(url: s.url, ext: DownloadFile.ext(url: s.url, contentType: ctype), subtitle: subtitle)
-            }
+            let h = await LinkCheck.readHead(url: url, headers: [:], session: Self.probeSession, timeout: 5)
+            guard LinkCheck.verdict(h, url: url) == .alive else { return false }
+            types.set(i, h.contentType)
+            return true
         }
-        return nil
+        if Task.isCancelled { return nil }
+        guard let i = pick else { return nil }
+        let url = ranked[i].url
+        return Found(url: url, ext: DownloadFile.ext(url: url, contentType: types.get(i)), subtitle: subtitle)
+    }
+
+    /// The content type each passing check saw (written from the checks running at once).
+    private final class ProbeTypes: @unchecked Sendable {
+        private let lock = NSLock()
+        private var map: [Int: String] = [:]
+        func set(_ i: Int, _ t: String?) { lock.lock(); map[i] = t; lock.unlock() }
+        func get(_ i: Int) -> String? { lock.lock(); defer { lock.unlock() }; return map[i] }
     }
 }
 

@@ -507,7 +507,7 @@ public final class AddonClient: @unchecked Sendable {
 }
 
 /// One title in an add-on catalog.
-public struct AddonMeta: Hashable, Sendable, Identifiable {
+public struct AddonMeta: Codable, Hashable, Sendable, Identifiable {
     public let id: String
     public let type: String
     public let name: String
@@ -563,4 +563,23 @@ public enum SuggestedAddons {
 
     /// The suggestions not added yet.
     public static func missing(in list: [InstalledAddon]) -> [Entry] { all.filter { !isInstalled($0, in: list) } }
+}
+
+/// QBB2-14: a catalog add-on's list kept on the phone, so its Home row paints at once on the next launch and also
+/// shows offline. Asked again when older than `freshFor`; a failed ask keeps the saved list on screen.
+public enum AddonCatalogDisk {
+    public static let freshFor: TimeInterval = 30 * 60
+
+    /// The response-cache key of one add-on catalog (`id` = the add-on's link, type and catalog id).
+    public static func cacheKey(_ id: String) -> String { "addon-catalog|v1|" + id }
+
+    public static func encode(_ metas: [AddonMeta]) -> Data? { try? JSONEncoder().encode(metas) }
+
+    /// nil when the saved bytes are not a list (a broken file is ignored, never shown).
+    public static func decode(_ data: Data) -> [AddonMeta]? { try? JSONDecoder().decode([AddonMeta].self, from: data) }
+
+    public static func isFresh(savedAt: Date, now: Date) -> Bool {
+        let age = now.timeIntervalSince(savedAt)
+        return age >= 0 && age < freshFor
+    }
 }
