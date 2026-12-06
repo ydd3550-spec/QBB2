@@ -89,3 +89,34 @@ final class SubtitleSyncSpeedTests: XCTestCase {
         XCTAssertGreaterThan(compared, 30, "most cases really line up (the refine step is exercised)")
     }
 }
+
+/// QBB2-14: search ranking scores each title once; the order must be exactly the old one.
+final class SearchRankSpeedTests: XCTestCase {
+    private func oldRank(_ items: [MediaItem], query: String, alt: [String: String] = [:]) -> [MediaItem] {
+        func tier(_ i: MediaItem) -> Int {
+            let s = max(SmartSearch.score(query, item: i), alt[i.id].map { SmartSearch.score(query, title: $0) } ?? 0)
+            return s >= 0.88 ? 3 : (s >= 0.74 ? 2 : (s > 0 ? 1 : 0))
+        }
+        return items.enumerated()
+            .sorted { a, b in
+                let ta = tier(a.element), tb = tier(b.element)
+                return ta != tb ? ta > tb : a.offset < b.offset
+            }
+            .map(\.element)
+    }
+
+    func testRankOrderIsUnchanged() {
+        let titles = ["Dune", "Dune: Part Two", "The Dune", "Dunkirk", "Batman", "The Batman", "Batman Begins",
+                      "Inception", "Interstellar", "Dun", "Dunes", "Mad Max", "باتمان", "كثيب", "Avatar", "Avatar 2",
+                      "The Godfather", "Godfather II", "Godzilla", "Dune 1984"]
+        let items = titles.enumerated().map { i, t in
+            MediaItem(tmdbID: i + 1, kind: i % 2 == 0 ? .movie : .tv, title: t, originalTitle: i % 3 == 0 ? "Orig \(t)" : t)
+        }
+        let alt = [items[12].id: "Batman", items[13].id: "Dune"]
+        for q in ["dune", "batman", "باتمان", "god", "avatr", "inter", "x", "dun", "the"] {
+            XCTAssertEqual(SmartSearch.rank(items, query: q, alt: alt).map(\.id), oldRank(items, query: q, alt: alt).map(\.id), q)
+            XCTAssertEqual(SmartSearch.rank(items, query: q).map(\.id), oldRank(items, query: q).map(\.id), q)
+        }
+        XCTAssertEqual(SmartSearch.rank([], query: "dune"), [])
+    }
+}

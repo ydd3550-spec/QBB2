@@ -140,12 +140,12 @@ public enum SmartSearch {
             let s = max(score(query, item: i), alt[i.id].map { score(query, title: $0) } ?? 0)
             return s >= 0.88 ? 3 : (s >= 0.74 ? 2 : (s > 0 ? 1 : 0))
         }
-        return items.enumerated()
-            .sorted { a, b in
-                let ta = tier(a.element), tb = tier(b.element)
-                return ta != tb ? ta > tb : a.offset < b.offset
-            }
-            .map(\.element)
+        // QBB2-14: each title's tier is worked out once (it was worked out again inside every comparison of the
+        // sort, about 2·n·log n times). The order is the same: tier first, then the source order.
+        let tiers = items.map(tier)
+        return items.indices
+            .sorted { a, b in tiers[a] != tiers[b] ? tiers[a] > tiers[b] : a < b }
+            .map { items[$0] }
     }
 
     /// Forgiving local matches (typos, other script), best first, then the most voted.
