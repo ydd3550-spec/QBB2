@@ -119,29 +119,49 @@ public enum SourceList {
         return out
     }
 
-    /// The best row for his data setting: the first ranked one, but with "balanced" no 4K when a 1080p exists, and
-    /// with "saver" the smallest 720p-or-lower file when one exists (else the smallest file).
+    /// QBB2-13: the order of the picture groups for his data setting (Settings → data use). High: 4K, 1080p, 720p,
+    /// lower. Balanced: 1080p, 720p, 4K, lower. Saver: 720p, lower, 1080p, 4K last.
+    public static func tierOrder(_ profile: DataProfile) -> [SourceTier] {
+        switch profile {
+        case .best: [.uhd, .fhd, .hd, .low]
+        case .balanced: [.fhd, .hd, .uhd, .low]
+        case .saver: [.hd, .low, .fhd, .uhd]
+        }
+    }
+
+    /// The rows with their group order following the data setting; inside one group the rank order is kept as it
+    /// is (language, Arabic dub, host and the rest). Nothing is left out.
+    public static func byTier(_ rows: [SourceRow], profile: DataProfile) -> [SourceRow] {
+        let order = tierOrder(profile)
+        return rows.enumerated().sorted { a, b in
+            let ia = order.firstIndex(of: a.element.tier) ?? order.count
+            let ib = order.firstIndex(of: b.element.tier) ?? order.count
+            return ia != ib ? ia < ib : a.offset < b.offset
+        }.map(\.element)
+    }
+
+    /// The best row for his data setting: the first one in the setting's group order (QBB2-13: High now starts
+    /// with 4K when there is one), and with "saver" the smallest 720p-or-lower file when one exists (else the
+    /// smallest file).
     public static func best(_ rows: [SourceRow], profile: DataProfile = .best) -> SourceRow? {
         guard let first = rows.first else { return nil }
         switch profile {
-        case .best:
-            return first
-        case .balanced:
-            return rows.first { $0.tier >= .fhd } ?? first
+        case .best, .balanced:
+            return byTier(rows, profile: profile).first ?? first
         case .saver:
             let small = rows.filter { $0.tier >= .hd }
             let pool = small.isEmpty ? rows : small
             let sized = pool.filter { $0.size != nil }
             if let s = sized.min(by: { $0.size! < $1.size! }) { return s }
-            return pool.first
+            return byTier(pool, profile: .saver).first ?? pool.first
         }
     }
 
-    /// Groups 4K, 1080p, 720p, lower (only groups that have rows), each in rank order, with the best one marked.
+    /// Groups in the setting's order (only groups that have rows), each in rank order, with the best one marked.
     public static func groups(_ rows: [SourceRow], profile: DataProfile = .best) -> [SourceGroup] {
         let pick = best(rows, profile: profile)?.id
         var groups: [SourceGroup] = []
-        for t in SourceTier.allCases {
+        for t in tierOrder(profile) {
             var list = rows.filter { $0.tier == t }
             guard !list.isEmpty else { continue }
             for i in list.indices where list[i].id == pick { list[i].best = true }
@@ -150,25 +170,11 @@ public enum SourceList {
         return groups
     }
 
-    /// The order the player tries links in for his data setting: the profile's best first, then the rank order.
+    /// The order the player tries links in for his data setting: the profile's best first, then the setting's
+    /// group order (rank order inside each group). Every row stays.
     public static func tryOrder(_ rows: [SourceRow], profile: DataProfile) -> [SourceRow] {
-        guard profile != .best, let b = best(rows, profile: profile) else { return rows }
-        var list = rows.filter { $0.id != b.id }
-        if profile == .saver {
-            // Smaller files first among the rest too (keeping rank order inside one size class).
-            list = list.enumerated().sorted { a, c in
-                let ta = a.element.tier >= .hd, tc = c.element.tier >= .hd
-                if ta != tc { return ta }
-                return a.offset < c.offset
-            }.map(\.element)
-        } else {
-            list = list.enumerated().sorted { a, c in
-                let ua = a.element.tier == .uhd, uc = c.element.tier == .uhd
-                if ua != uc { return !ua }
-                return a.offset < c.offset
-            }.map(\.element)
-        }
-        return [b] + list
+        guard let b = best(rows, profile: profile) else { return rows }
+        return [b] + byTier(rows, profile: profile).filter { $0.id != b.id }
     }
 }
 

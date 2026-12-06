@@ -104,7 +104,8 @@ final class SourceListTests: XCTestCase {
         XCTAssertEqual(rows.map { $0.url.lastPathComponent }, ["2.mkv", "1.mkv", "3.mkv", "5.mkv"])
         let groups = SourceList.groups(rows)
         XCTAssertEqual(groups.map(\.tier), [.uhd, .fhd, .hd, .low], "4K first, then 1080p, 720p, lower")
-        XCTAssertEqual(groups.flatMap(\.rows).filter(\.best).map { $0.url.lastPathComponent }, ["2.mkv"], "one best, marked")
+        // QBB2-13: on High (the default) the best pick is the 4K file (it was the first ranked 1080p before).
+        XCTAssertEqual(groups.flatMap(\.rows).filter(\.best).map { $0.url.lastPathComponent }, ["1.mkv"], "one best, marked")
     }
 
     func testDataSaverPrefersTheSmallFile() {

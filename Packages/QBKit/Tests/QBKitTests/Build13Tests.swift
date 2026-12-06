@@ -107,3 +107,54 @@ final class PageLinkTests: XCTestCase {
         XCTAssertEqual(LinkCheck.verdict(pastEnd, url: mkv), .alive, "416 keeps its old meaning")
     }
 }
+
+/// QBB2-13: the data setting decides the order of the sources list and the first source tried; nothing is hidden.
+final class SourceOrderByDataTests: XCTestCase {
+    private func s(_ title: String, _ n: Int) -> AddonStream {
+        AddonStream(url: URL(string: "https://cdn.example.com/\(n).mkv")!, name: "", title: title, addonID: "A", addonName: "A")
+    }
+
+    /// Rank order (as the ranker gives it): a 1080p, a 4K, a 720p, a 480p, a second 1080p, a second 4K.
+    private var rows: [SourceRow] {
+        SourceList.rows([s("Movie.1080p.ENG 💾 2 GB", 1), s("Movie.2160p.ENG 💾 20 GB", 2), s("Movie 720p 💾 1 GB", 3),
+                         s("Movie 480p 💾 500 MB", 4), s("Movie.1080p.x265 💾 1.5 GB", 5), s("Movie.2160p.HDR 💾 18 GB", 6)],
+                        original: "en")
+    }
+
+    private func names(_ r: [SourceRow]) -> [String] { r.map { $0.url.deletingPathExtension().lastPathComponent } }
+
+    func testGroupOrderPerSetting() {
+        XCTAssertEqual(SourceList.tierOrder(.best), [.uhd, .fhd, .hd, .low])
+        XCTAssertEqual(SourceList.tierOrder(.balanced), [.fhd, .hd, .uhd, .low])
+        XCTAssertEqual(SourceList.tierOrder(.saver), [.hd, .low, .fhd, .uhd])
+        XCTAssertEqual(SourceList.groups(rows, profile: .balanced).map(\.tier), [.fhd, .hd, .uhd, .low])
+        XCTAssertEqual(SourceList.groups(rows, profile: .saver).map(\.tier), [.hd, .low, .fhd, .uhd])
+    }
+
+    func testTryOrderFollowsTheSettingAndKeepsRankInsideAGroup() {
+        let r = rows
+        let ranked1080 = names(r.filter { $0.tier == .fhd })
+        let ranked4K = names(r.filter { $0.tier == .uhd })
+        let high = SourceList.tryOrder(r, profile: .best)
+        XCTAssertEqual(high.first?.tier, .uhd, "High: 4K first")
+        XCTAssertEqual(high.map(\.tier), [.uhd, .uhd, .fhd, .fhd, .hd, .low])
+        XCTAssertEqual(names(high.filter { $0.tier == .uhd }), ranked4K, "rank order kept inside 4K")
+        XCTAssertEqual(names(high.filter { $0.tier == .fhd }), ranked1080, "rank order kept inside 1080p")
+        let balanced = SourceList.tryOrder(r, profile: .balanced)
+        XCTAssertEqual(balanced.map(\.tier), [.fhd, .fhd, .hd, .uhd, .uhd, .low])
+        let saver = SourceList.tryOrder(r, profile: .saver)
+        XCTAssertEqual(saver.first?.tier, .low, "saver: the smallest decent file first (480p, 500 MB)")
+        XCTAssertEqual(saver.last?.tier, .uhd, "4K last")
+        XCTAssertEqual(Array(saver.map(\.tier).dropFirst()), [.hd, .fhd, .fhd, .uhd, .uhd])
+    }
+
+    func testNothingIsHidden() {
+        let r = rows
+        for p in DataProfile.allCases {
+            XCTAssertEqual(Set(SourceList.tryOrder(r, profile: p).map(\.id)), Set(r.map(\.id)), "\(p)")
+            XCTAssertEqual(SourceList.tryOrder(r, profile: p).count, r.count, "\(p)")
+            XCTAssertEqual(SourceList.groups(r, profile: p).flatMap(\.rows).count, r.count, "\(p)")
+            XCTAssertEqual(SourceList.groups(r, profile: p).flatMap(\.rows).filter(\.best).count, 1, "\(p)")
+        }
+    }
+}
