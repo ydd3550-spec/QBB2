@@ -130,6 +130,10 @@ final class VLCEngine: PlayerEngine {
     /// QBB2-12: set by pause(); the next play() checks that the sound really came back.
     private var pausedAt: Date?
     private var resumeCheck = 0
+    /// QBB2-14: reloads so far (only the latest one restores its tracks) and track picks so far (a pick made while a
+    /// reload waits to restore its tracks is not undone by it).
+    private var reloads = 0
+    private var trackPicks = 0
     private static var uptime: TimeInterval { ProcessInfo.processInfo.systemUptime }
 
     /// Network buffer before the first frame (StartBuffer): 1.5 s, 5 s once this app session stalled.
@@ -434,12 +438,14 @@ final class VLCEngine: PlayerEngine {
     }
 
     func selectAudio(_ id: Int32) {
+        trackPicks += 1
         currentAudio = id
         send { $0.currentAudioTrackIndex = id }
         rereadTracks()
     }
 
     func selectEmbeddedSubtitle(_ id: Int32?) {
+        trackPicks += 1
         currentEmbeddedSubtitle = id ?? -1
         let v = id ?? -1
         send { $0.currentVideoSubTitleIndex = v }
@@ -461,7 +467,6 @@ final class VLCEngine: PlayerEngine {
         let keepSub = currentEmbeddedSubtitle
         let media = makeMedia(start: seconds)
         let box = Unchecked(player)
-        let wasPlaying = wantsPlay
         let muted = self.muted
         resumeAt = seconds
         resumeChecked = false
@@ -475,17 +480,36 @@ final class VLCEngine: PlayerEngine {
         state = .loading
         loadStarted = Date()
         AudioSession.shared.activate()
-        commands.async {
+        reloads += 1
+        let reload = reloads
+        let picks = trackPicks
+        let q = commands
+        commands.async { [weak self] in
             let p = box.value
             p.stop()
             p.media = media
             p.play()
             if muted { p.audio?.isMuted = true }
-            // The tracks he chose come back once the new connection lists them.
-            Thread.sleep(forTimeInterval: 1.2)
-            if keepAudio >= 0 { p.currentAudioTrackIndex = keepAudio }
-            if keepSub >= 0 { p.currentVideoSubTitleIndex = keepSub }
-            if !wasPlaying { p.pause() }
+            // The tracks he chose come back once the new connection lists them. QBB2-14: the 1.2 s is waited on the
+            // queue's clock (it was Thread.sleep, which held every play, pause, seek or track he pressed in that
+            // time behind it). What he did meanwhile wins: play/pause is read when the restore runs (a film he
+            // started again is no longer paused by it), and a track he picked meanwhile is kept.
+            q.asyncAfter(deadline: .now() + 1.2) { [weak self] in
+                DispatchQueue.main.async { MainActor.assumeIsolated {
+                    guard let self, !self.shut, reload == self.reloads else { return }
+                    let pause = !self.wantsPlay
+                    let restore = picks == self.trackPicks
+                    let box = Unchecked(self.player)
+                    self.commands.async {
+                        let p = box.value
+                        if restore {
+                            if keepAudio >= 0 { p.currentAudioTrackIndex = keepAudio }
+                            if keepSub >= 0 { p.currentVideoSubTitleIndex = keepSub }
+                        }
+                        if pause { p.pause() }
+                    }
+                } }
+            }
         }
         DispatchQueue.main.async { [weak self] in self?.draw.relayoutSoon() }
     }
