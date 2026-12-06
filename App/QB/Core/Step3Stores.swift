@@ -24,6 +24,8 @@ final class HistoryStore: ObservableObject {
     @Published private(set) var history = WatchHistory()
     private let file = Folder.root.appendingPathComponent("history.json")
     private var pendingSave: Task<Void, Never>?
+    /// QBB2-13: a change waits in the 4 s debounce (not asked of the writer yet).
+    private var unsaved = false
 
     private init() {
         if let data = try? Data(contentsOf: file), let saved = try? JSONDecoder().decode(WatchHistory.self, from: data) {
@@ -74,18 +76,25 @@ final class HistoryStore: ObservableObject {
         let w = writer
         let write = { if let data = try? JSONEncoder().encode(snapshot) { w.write(data) } }
         if now {
+            unsaved = false
             write()
         } else {
-            pendingSave = Task {
+            unsaved = true
+            pendingSave = Task { [weak self] in
                 try? await Task.sleep(nanoseconds: 4_000_000_000)
                 guard !Task.isCancelled else { return }
+                self?.unsaved = false
                 write()
             }
         }
     }
 
-    /// Everything asked for is on disk (app going to the background).
-    func flushToDisk() { writer.flush() }
+    /// Everything asked for is on disk (app going to the background). QBB2-13: a save still waiting in its 4 s
+    /// debounce is written now too (before, it was lost when the app was suspended and then closed).
+    func flushToDisk() {
+        if unsaved { save(now: true) }   // also cancels the waiting one
+        writer.flush()
+    }
 }
 
 // MARK: - Subtitle look and language
