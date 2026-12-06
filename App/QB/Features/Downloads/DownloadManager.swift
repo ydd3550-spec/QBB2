@@ -45,6 +45,17 @@ enum DownloadFolder {
     }
 }
 
+/// QBB2-14: which network a path goes through, to notice Wi-Fi ↔ cellular while staying online.
+enum DownloadNetworkKind: Equatable, Sendable {
+    case wifi, cellular, wired, other
+    init(_ p: NWPath) {
+        if p.usesInterfaceType(.wifi) { self = .wifi }
+        else if p.usesInterfaceType(.cellular) { self = .cellular }
+        else if p.usesInterfaceType(.wiredEthernet) { self = .wired }
+        else { self = .other }
+    }
+}
+
 @MainActor
 final class DownloadManager: ObservableObject {
     static let shared = DownloadManager()
@@ -76,6 +87,8 @@ final class DownloadManager: ObservableObject {
     private var attached = false
     private let path = NWPathMonitor()
     private var online = true
+    /// QBB2-14: the network in use when last online (nil before the first reading).
+    private var networkKind: DownloadNetworkKind?
 
     private init() {
         let c: URLSessionConfiguration
@@ -523,11 +536,19 @@ final class DownloadManager: ObservableObject {
     private func watchNetwork() {
         path.pathUpdateHandler = { p in
             let ok = p.status == .satisfied
+            let kind = DownloadNetworkKind(p)
             Task { @MainActor in
                 let m = DownloadManager.shared
                 let was = m.online
+                let wasKind = m.networkKind
                 m.online = ok
+                if ok { m.networkKind = kind }
                 if ok && !was { m.wakeWaiting() }
+                // QBB2-14: Wi-Fi to cellular (or back) while online: a download waiting out its retry back-off (up to
+                // ~72 s) goes now on the new network, the same as coming back online. Running downloads are left
+                // alone (the system session carries them over; cutting them could lose progress on hosts without
+                // resume).
+                else if ok, was, let wasKind, wasKind != kind { m.wakeWaiting() }
             }
         }
         path.start(queue: DispatchQueue(label: "qbb2.downloads.path"))
