@@ -277,7 +277,7 @@ struct PlayerScreen: View {
                 topBar
                 Spacer()
                 bottomButtons
-                Scrubber(time: player.time, duration: player.duration, scrub: $scrub) { t in
+                ClockScrubber(clock: player.clock, duration: player.duration, scrub: $scrub) { t in
                     player.seek(to: t)
                     scheduleHide()
                 }
@@ -1154,6 +1154,18 @@ private struct BounceOnChange: ViewModifier {
         } else {
             content.symbolEffect(.bounce, options: .nonRepeating, value: trigger)
         }
+    }
+}
+
+/// QBB2-14: the time bar alone watches the film's clock (the rest of the screen is not rebuilt on every tick).
+private struct ClockScrubber: View {
+    @ObservedObject var clock: PlayerClock
+    let duration: Double
+    @Binding var scrub: Double?
+    let commit: (Double) -> Void
+
+    var body: some View {
+        Scrubber(time: clock.time, duration: duration, scrub: $scrub, commit: commit)
     }
 }
 

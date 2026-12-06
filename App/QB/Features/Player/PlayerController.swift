@@ -7,6 +7,12 @@ import QBKit
 /// every source change (SourceSwitchLock). After the start the source never changes by itself unless the link dies
 /// completely; his own pick mid-film shows the preparing screen again with the film's own picture, opens the new
 /// link at the same second, and goes back to the old one if the new one fails.
+/// QBB2-14: the playing second, observed only by the time bar.
+@MainActor
+final class PlayerClock: ObservableObject {
+    @Published var time: Double = 0
+}
+
 @MainActor
 final class PlayerController: ObservableObject {
     enum Phase: Equatable {
@@ -55,7 +61,13 @@ final class PlayerController: ObservableObject {
     /// What he wants: playing or paused (the play/pause icon follows this alone, never the player's flicker).
     @Published private(set) var isPlaying = false
     @Published private(set) var buffering = false
-    @Published private(set) var time: Double = 0
+    /// QBB2-14: the film's second lives in its own small object read only by the time bar, so the whole player
+    /// screen is no longer rebuilt 4 times a second while the film plays (the same value, every tick, as before).
+    let clock = PlayerClock()
+    private(set) var time: Double {
+        get { clock.time }
+        set { clock.time = newValue }
+    }
     @Published private(set) var duration: Double = 0
     @Published private(set) var audioTracks: [AudioTrack] = []
     @Published private(set) var currentAudio: Int32 = -1
@@ -693,7 +705,9 @@ final class PlayerController: ObservableObject {
             meter.feed(readBytes: e.readBytes, at: now)
             meter.ahead(seconds: e.loadedAhead)
         }
-        if netSpeed != meter.bytesPerSecond { netSpeed = meter.bytesPerSecond }
+        // QBB2-14: published only when the pill's text changes (the raw reading differs almost every tick, which
+        // rebuilt the whole screen 4 times a second even with the controls hidden).
+        if NetworkMeter.speedText(netSpeed) != NetworkMeter.speedText(meter.bytesPerSecond) { netSpeed = meter.bytesPerSecond }
         if netAhead.map({ Int($0) }) != meter.aheadSeconds.map({ Int($0) }) { netAhead = meter.aheadSeconds }
         if stallSoon != meter.stallSoon { stallSoon = meter.stallSoon }
         guard phase == .playing else { return }
