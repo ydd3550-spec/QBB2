@@ -199,14 +199,11 @@ struct PreparingView: View {
     private var progressBlock: some View {
         VStack(spacing: 12) {
             if switching || player.switchTarget != nil {
-                // A clear bar that fills as the new source opens, and which source it is.
-                ZStack(alignment: .leading) {
-                    Capsule().fill(LoadingLine.track).frame(width: 220, height: 4)
-                    Capsule().fill(Color.white).frame(width: max(8, 220 * player.progress), height: 4)
-                        .animation(Motion.smoothOut(0.5), value: player.progress)
-                }
-                .environment(\.layoutDirection, .leftToRight)
-                .accessibilityIdentifier("prepare.bar")
+                // QBB2-13: the same loading line as when the film first opens (it only ever moves forward). The bar
+                // used here before was driven by steps (0.1, 0.35, 1) and, mid-film, first shrank back from the full
+                // width it had at the start, so it looked like it went backwards and forwards.
+                LoadingLine(width: 176)
+                    .accessibilityIdentifier("prepare.bar")
                 if let line = targetLine {
                     Text(line)
                         .font(.system(size: 13, weight: .semibold))
