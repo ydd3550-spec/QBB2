@@ -82,3 +82,38 @@ final class AudioLanguageExtraTests: XCTestCase {
         XCTAssertTrue(LanguageTags.read("Film 1080p 한국어").languages.contains("ko"))
     }
 }
+
+final class ArabicDubFirstTests: XCTestCase {
+    private func s(_ title: String, _ n: Int) -> AddonStream {
+        AddonStream(url: URL(string: "https://cdn.example.com/\(n).mkv")!, name: "", title: title, addonID: "a", addonName: "A")
+    }
+
+    func testOffKeepsOriginalFirst() {
+        let rows = SourceList.rows([s("Film 1080p Arabic Dubbed مدبلج", 1), s("Film 1080p English", 2)], original: "en")
+        let ordered = ArabicDubFirst.order(rows, on: false)
+        XCTAssertEqual(ordered.map(\.stream.url), rows.map(\.stream.url))
+        XCTAssertEqual(ordered.first?.languages, ["en"], "original language first when off")
+        XCTAssertEqual(ArabicDubFirst.preference(.original, on: false), .original)
+    }
+
+    func testOnPutsArabicDubFirst() {
+        let rows = SourceList.rows([s("Film 1080p English", 2), s("Film 1080p Arabic Dubbed مدبلج", 1)], original: "en")
+        let ordered = ArabicDubFirst.order(rows, on: true)
+        XCTAssertTrue(ordered.first?.languages.contains("ar") ?? false)
+        XCTAssertEqual(ordered.count, rows.count)
+        XCTAssertEqual(ArabicDubFirst.preference(.original, on: true), .arabic)
+    }
+
+    func testOnWithNoArabicFallsBackToUsualOrder() {
+        let rows = SourceList.rows([s("Film 1080p English", 2), s("Film 720p Türkçe Dublaj", 1)], original: "en")
+        XCTAssertEqual(ArabicDubFirst.order(rows, on: true).map(\.stream.url), rows.map(\.stream.url))
+    }
+
+    func testArabicTrackInsideFileIsPickedWhenOn() {
+        let names = ["Track 1 - [English]", "Track 2 - [Arabic]"]
+        XCTAssertEqual(AudioTrackPicker.pick(names: names, ids: [1, 2], original: "en",
+                                             preferred: ArabicDubFirst.preference(.original, on: true)), .pick(2))
+        XCTAssertEqual(AudioTrackPicker.pick(names: names, ids: [1, 2], original: "en",
+                                             preferred: ArabicDubFirst.preference(.original, on: false)), .pick(1))
+    }
+}

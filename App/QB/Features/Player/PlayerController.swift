@@ -165,7 +165,12 @@ final class PlayerController: ObservableObject {
         if let a = PlaybackPrefs.shared.titles.choice(titleKind, titleID)?.audioLanguage {
             return a == "ar" ? .arabic : (a == "tr" ? .turkish : .original)
         }
-        return PlaybackPrefs.shared.audio
+        return ArabicDubFirst.preference(PlaybackPrefs.shared.audio, on: PlaybackPrefs.shared.arabicDubFirst)
+    }
+
+    /// The Settings switch "شغّل المدبلج العربي أول", unless he chose a sound language for this title himself.
+    private var arabicDubFirst: Bool {
+        PlaybackPrefs.shared.arabicDubFirst && PlaybackPrefs.shared.titles.choice(titleKind, titleID)?.audioLanguage == nil
     }
 
     // MARK: preparing
@@ -388,8 +393,10 @@ final class PlayerController: ObservableObject {
     private func received(_ name: String, _ streams: [AddonStream], done: Int, of total: Int) {
         collected += streams
         if let id = streams.first?.addonID, !addonOrder.contains(id) { addonOrder.append(id) }
-        let ranked = SourceList.tryOrder(SourceList.rows(collected, original: audioTarget, removed: removed),
-                                         profile: PlaybackPrefs.shared.data).map(\.stream)
+        // Arabic dub first only changes the try order before the film starts (never switches a playing film).
+        let ranked = ArabicDubFirst.order(SourceList.tryOrder(SourceList.rows(collected, original: audioTarget, removed: removed),
+                                                              profile: PlaybackPrefs.shared.data),
+                                          on: arabicDubFirst && !installed).map(\.stream)
         if installed {
             // After the start the order never changes (the one playing keeps its place); new links go last.
             let known = Set(candidates.map(\.url))

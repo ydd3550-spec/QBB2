@@ -238,3 +238,20 @@ extension AudioTrackPicker {
         return r
     }
 }
+
+// MARK: - "شغّل المدبلج العربي أول" (Settings switch, off by default)
+
+/// When the switch is on, sources whose sound is Arabic (an Arabic dub, or Arabic among the file's tracks) go first
+/// in the try order, in their own rank order; everything else keeps the usual order (original language first). With
+/// no Arabic source the order is unchanged. Only the pick before playback uses it; a playing film is never switched.
+public enum ArabicDubFirst {
+    public static func order(_ rows: [SourceRow], on: Bool) -> [SourceRow] {
+        guard on else { return rows }
+        let arabic = rows.filter { $0.languages.contains("ar") }
+        guard !arabic.isEmpty else { return rows }
+        return arabic + rows.filter { !$0.languages.contains("ar") }
+    }
+
+    /// The sound preference the track pick uses: Arabic when the switch is on, else his usual choice.
+    public static func preference(_ base: AudioPreference, on: Bool) -> AudioPreference { on ? .arabic : base }
+}

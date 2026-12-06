@@ -132,6 +132,8 @@ final class PlaybackPrefs: ObservableObject {
     @Published var cropBars: Bool { didSet { UserDefaults.standard.set(cropBars, forKey: "playback.cropBars") } }
     /// The player the Play button opens: "" = the app's own, else an outside player's id (item 38).
     @Published var externalPlayer: String { didSet { UserDefaults.standard.set(externalPlayer, forKey: "playback.external") } }
+    /// "شغّل المدبلج العربي أول": Arabic-dub sources and Arabic tracks are picked first before playback (off by default).
+    @Published var arabicDubFirst: Bool { didSet { UserDefaults.standard.set(arabicDubFirst, forKey: "playback.arabicDubFirst") } }
     /// Per film / series: subtitle language, his timing change, sound language (item 25).
     @Published private(set) var titles: TitleChoices
 
@@ -141,6 +143,7 @@ final class PlaybackPrefs: ObservableObject {
         autoSync = UserDefaults.standard.object(forKey: "playback.autoSync") as? Bool ?? true
         cropBars = UserDefaults.standard.bool(forKey: "playback.cropBars")
         externalPlayer = UserDefaults.standard.string(forKey: "playback.external") ?? ""
+        arabicDubFirst = UserDefaults.standard.bool(forKey: "playback.arabicDubFirst")
         if let d = UserDefaults.standard.data(forKey: "playback.titles"), let t = try? JSONDecoder().decode(TitleChoices.self, from: d) {
             titles = t
         } else {
@@ -161,6 +164,7 @@ final class PlaybackPrefs: ObservableObject {
         autoSync = true
         cropBars = false
         externalPlayer = ""
+        arabicDubFirst = false
         titles = TitleChoices()
         UserDefaults.standard.removeObject(forKey: "playback.titles")
     }

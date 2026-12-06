@@ -99,6 +99,11 @@ struct SettingsView: View {
                             Segmented(options: AudioPreference.allCases, title: { Self.audioTitle($0) }, selection: $prefs.audio, idPrefix: "settings.audio")
                         }
                         divider
+                        row(icon: "person.wave.2", title: L("شغّل المدبلج العربي أول")) {
+                            QSwitch(on: prefs.arabicDubFirst) { prefs.arabicDubFirst.toggle() }
+                                .accessibilityIdentifier("settings.arabicDubFirst")
+                        }
+                        divider
                         Button { app.showPlayers = true } label: {
                             row(icon: "play.rectangle", title: L("المشغّل")) {
                                 HStack(spacing: 8) {
