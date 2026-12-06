@@ -1004,8 +1004,22 @@ final class PlayerController: ObservableObject {
         let headers = cache == nil ? (candidates.first { $0.url == origin }?.headers ?? [:]) : [:]
         let speechLang = audioTracks.first { $0.id == currentAudio }?.lang ?? audioTarget ?? request.item.originalLanguage
         let at = e.time + 0.5
+        // QBB2-14: the subtitle files this sync compares are fetched while the film is being listened to (they were
+        // fetched one after another only after listening). Each is fetched once and kept as before.
+        let chosenLangNow = subtitles.first { $0.id == currentSubtitle }?.lang
+        var warmURLs = [chosenURL] + addonSubtitles.filter { $0.languageCode == speechLang }.prefix(4).map(\.url)
+        if !userPickedSubtitle {
+            warmURLs += addonSubtitles.filter { $0.languageCode == chosenLangNow && $0.url != chosenURL }.prefix(4).map(\.url)
+        }
+        let missing = Set(warmURLs).filter { cueCache[$0] == nil }
+        let warm = Task { [weak self] in
+            guard let me = self else { return }
+            await withTaskGroup(of: Void.self) { group in
+                for u in missing { group.addTask { @MainActor in _ = await me.cues(u) } }
+            }
+        }
         let heard = await SpeechListener.listen(url: listenURL, headers: headers, start: at, language: speechLang)
-        guard !Task.isCancelled, !closed else { return }
+        guard !Task.isCancelled, !closed else { warm.cancel(); return }
         guard heard.count >= 3 else {
             // A quiet scene: listen again a little later (at the first talk), at most three times.
             syncRetry += 1
@@ -1013,32 +1027,46 @@ final class PlayerController: ObservableObject {
             if syncRetry <= 3 { scheduleSync(after: 15) } else { syncState = .unsure }
             return
         }
+        await withTaskCancellationHandler { await warm.value } onCancel: { warm.cancel() }
+        guard !Task.isCancelled, !closed else { return }
         syncRetry = 0
         let chosenLang = subtitles.first { $0.id == currentSubtitle }?.lang
         // A file in the language spoken: the words give its offset directly.
         var reference: (cues: [SubtitleCue], offset: Double)?
         let refCandidates = addonSubtitles.filter { $0.languageCode == speechLang }.prefix(4)
+        // QBB2-14: the matching math runs off the main thread (same functions, same order, same answers); it used
+        // to run on the main thread while the film played.
         for s in refCandidates {
-            guard let c = await cues(s.url), let off = SubtitleSync.offset(heard: heard, cues: c) else { continue }
+            guard let c = await cues(s.url),
+                  let off = await Task.detached(priority: .userInitiated, operation: { SubtitleSync.offset(heard: heard, cues: c) }).value
+            else { continue }
             reference = (c, off)
             matchedSubtitles.insert(s.url.absoluteString)
             break
         }
         let starts = SubtitleSync.speechStarts(heard)
-        func fit(_ c: [SubtitleCue]) -> (offset: Double, score: Double)? {
-            if let ref = reference { return SubtitleSync.fit(other: c, reference: ref.cues, referenceOffset: ref.offset) }
-            return SubtitleSync.fit(speechStarts: starts, cues: c)
+        let ref = reference
+        func fit(_ c: [SubtitleCue]) async -> (offset: Double, score: Double)? {
+            await Task.detached(priority: .userInitiated) { () -> (offset: Double, score: Double)? in
+                if let ref { return SubtitleSync.fit(other: c, reference: ref.cues, referenceOffset: ref.offset) }
+                return SubtitleSync.fit(speechStarts: starts, cues: c)
+            }.value
         }
         var bestURL = chosenURL
         var best: (offset: Double, score: Double)?
         if let c = await cues(chosenURL) {
-            if chosenLang == speechLang, let w = SubtitleSync.offset(heard: heard, cues: c) { best = (w, 1) } else { best = fit(c) }
+            if chosenLang == speechLang,
+               let w = await Task.detached(priority: .userInitiated, operation: { SubtitleSync.offset(heard: heard, cues: c) }).value {
+                best = (w, 1)
+            } else {
+                best = await fit(c)
+            }
         }
         // The file was picked automatically: the one of its language that fits this film best wins (item 31).
         if !userPickedSubtitle, (best?.score ?? 0) < 0.8 {
             for s in addonSubtitles where s.languageCode == chosenLang && s.url != chosenURL {
                 guard !Task.isCancelled else { return }
-                guard let c = await cues(s.url), let f = fit(c) else { continue }
+                guard let c = await cues(s.url), let f = await fit(c) else { continue }
                 if f.score > (best?.score ?? 0) + 0.1 { best = f; bestURL = s.url }
                 if (best?.score ?? 0) >= 0.8 { break }
             }
