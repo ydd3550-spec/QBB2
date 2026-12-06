@@ -299,7 +299,10 @@ struct HeroCarousel: View {
                         .fill(i == index ? Color.white : Color.white.opacity(0.28))
                         .frame(width: 24, height: 3)
                         .frame(width: 28, height: 24)
+                        // QBB2-14 (feel): a 44 pt tall tap area around each dash; the layout stays 24 pt.
+                        .padding(.vertical, 10)
                         .contentShape(Rectangle())
+                        .padding(.vertical, -10)
                         .animation(Motion.fade, value: index)
                 }
                 .buttonStyle(.plain)

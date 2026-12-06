@@ -61,7 +61,13 @@ struct Segmented<T: Hashable>: View {
                                 Capsule().fill(Color.white).matchedGeometryEffect(id: "seg", in: ns)
                             }
                         }
-                        .contentShape(Capsule())
+                        // QBB2-14 (feel): the tap area covers the whole control (its 4 pt rim and the gaps between
+                        // segments, which used to drop taps); the layout and the look stay exactly the same.
+                        .padding(.vertical, 4)
+                        .padding(.horizontal, 2)
+                        .contentShape(Rectangle())
+                        .padding(.vertical, -4)
+                        .padding(.horizontal, -2)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("\(idPrefix).\(i)")

@@ -100,10 +100,11 @@ struct SourcesScreen: View {
                     .accessibilityIdentifier("sources.field")
                 if !text.isEmpty {
                     Button { text = ""; notOpened = false } label: {
+                        // QBB2-14 (feel): 44 pt tall tap area inside the 52 pt field (was 32 pt); same look.
                         Image(systemName: "xmark.circle.fill")
                             .font(.system(size: 16))
                             .foregroundStyle(Theme.text3)
-                            .frame(width: 32, height: 32)
+                            .frame(width: 32, height: 44)
                     }
                     .buttonStyle(FlatPressStyle())
                     .accessibilityLabel(L("مسح"))

@@ -81,8 +81,9 @@ struct SearchView: View {
                 Button {
                     withAnimation(Motion.quickFade) { query = "" }
                 } label: {
+                    // QBB2-14 (feel): the full height of the 48 pt field takes the tap (was 32 pt); same look.
                     Image(systemName: "xmark.circle.fill").font(.system(size: 17)).foregroundStyle(Theme.text2)
-                        .frame(width: 32, height: 32)
+                        .frame(width: 32, height: 44)
                 }
                 .buttonStyle(FlatPressStyle())
                 .accessibilityLabel(L("مسح"))
