@@ -123,6 +123,8 @@ jobs:
   ipa:
     runs-on: macos-15-intel
     timeout-minutes: 60
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
 
@@ -174,6 +176,16 @@ jobs:
           cp BUILD.txt build/ipa/BUILD.txt
           zip -qry build/ipa/QB.ipa Payload BUILD.txt
           ls -la build/ipa
+
+      - name: IPA as a release file (download link)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="build-${GITHUB_RUN_NUMBER}"
+          cp build/ipa/QB.ipa "build/ipa/QB-run${GITHUB_RUN_NUMBER}.ipa"
+          gh release create "$TAG" "build/ipa/QB-run${GITHUB_RUN_NUMBER}.ipa" --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --prerelease --title "QB run ${GITHUB_RUN_NUMBER}" --notes "commit ${GITHUB_SHA}"
 
       - uses: actions/upload-artifact@v4
         if: always()
