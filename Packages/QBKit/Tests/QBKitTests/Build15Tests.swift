@@ -116,3 +116,31 @@ final class Build15FlingTests: XCTestCase {
         XCTAssertEqual(FlingMotion.relativeVelocity(2100, distance: 1050), 2, accuracy: 0.0001)
     }
 }
+
+/// QBB2-15 item 6: pictures that failed offline load again when the network comes back.
+final class Build15ReconnectTests: XCTestCase {
+    func testCountsOnlyOfflineToOnline() {
+        var r = ReconnectCounter(online: true)
+        XCTAssertFalse(r.update(online: true))
+        XCTAssertFalse(r.update(online: false))
+        XCTAssertTrue(r.update(online: true))
+        XCTAssertFalse(r.update(online: true))
+        XCTAssertEqual(r.count, 1)
+        r.update(online: false)
+        r.update(online: false)
+        XCTAssertTrue(r.update(online: true))
+        XCTAssertEqual(r.count, 2)
+    }
+
+    func testStartingOfflineThenOnlineCounts() {
+        var r = ReconnectCounter(online: false)
+        XCTAssertTrue(r.update(online: true))
+        XCTAssertEqual(r.count, 1)
+    }
+
+    func testOnlyFailedPicturesRetry() {
+        XCTAssertTrue(ImageRetry.shouldRetry(hasURL: true, lastLoadFailed: true))
+        XCTAssertFalse(ImageRetry.shouldRetry(hasURL: true, lastLoadFailed: false))
+        XCTAssertFalse(ImageRetry.shouldRetry(hasURL: false, lastLoadFailed: true))
+    }
+}

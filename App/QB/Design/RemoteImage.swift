@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import QBKit
 
@@ -27,6 +28,9 @@ struct RemoteImage: View {
     @State private var shownURL: URL?
     /// Pixel size the shown picture was decoded at (a frame that grows later loads a sharper copy).
     @State private var shownPixel = 0
+    /// QBB2-15: the last load gave nothing (offline, a timeout); it is asked for again when the network comes back.
+    @State private var loadFailed = false
+    @State private var retry = 0
 
     /// What to load for a frame: the URL at the right TMDB size, an optional small first copy, and the pixel
     /// size to decode to. Shared with prefetching so a warmed image is the exact one the view asks for.
@@ -110,7 +114,13 @@ struct RemoteImage: View {
         .clipped()
         // Keyed on the URL and the decode size: a frame measured at 0 first and its real size a moment later
         // used to keep a 64px copy forever (the blurry Details header).
-        .task(id: "\(url?.absoluteString ?? "")#\(pixel)") { await load() }
+        .task(id: "\(url?.absoluteString ?? "")#\(pixel)#\(retry)") { await load() }
+        // QBB2-15: a picture that failed (offline) loads by itself when the network comes back.
+        .onReceive(NetPath.shared.$reconnects.dropFirst()) { _ in
+            guard ImageRetry.shouldRetry(hasURL: url != nil, lastLoadFailed: loadFailed) else { return }
+            loadFailed = false
+            retry += 1
+        }
     }
 
     private func load() async {
@@ -131,9 +141,13 @@ struct RemoteImage: View {
                 if image == nil { withAnimation(Motion.fade) { image = shown; shownURL = lowURL; shownPixel = lowPixel } }
             }
         }
-        guard let loaded = await ImagePipeline.shared.image(url, pixel: pixel) else { return }
+        guard let loaded = await ImagePipeline.shared.image(url, pixel: pixel) else {
+            if !Task.isCancelled { loadFailed = true }
+            return
+        }
         let img = trimFrame ? await FrameTrimmer.trimmed(loaded, url: url, pixel: pixel) : loaded
         guard !Task.isCancelled else { return }
+        loadFailed = false
         withAnimation(.easeInOut(duration: 0.3)) { image = img; shownURL = url; shownPixel = pixel }
     }
 }

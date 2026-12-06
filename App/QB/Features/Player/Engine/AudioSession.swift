@@ -101,6 +101,9 @@ final class NetPath: ObservableObject {
     @Published private(set) var online = true
     @Published private(set) var lowData = false
     @Published private(set) var cellular = false
+    /// QBB2-15: goes up by one each time the network comes back (offline → online); failed pictures retry on it.
+    @Published private(set) var reconnects = 0
+    private var reconnect = ReconnectCounter(online: true)
     private let monitor = NWPathMonitor()
 
     private init() {
@@ -111,6 +114,7 @@ final class NetPath: ObservableObject {
             Task { @MainActor in
                 let n = NetPath.shared
                 if n.online != up { n.online = up }
+                if n.reconnect.update(online: up) { n.reconnects = n.reconnect.count }
                 if n.lowData != constrained { n.lowData = constrained }
                 if n.cellular != cell { n.cellular = cell }
             }
