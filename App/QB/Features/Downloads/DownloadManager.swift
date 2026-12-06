@@ -371,6 +371,22 @@ final class DownloadManager: ObservableObject {
             // A try that is no longer the current one (paused, removed, or from before a relaunch). Its resume
             // point is still worth keeping when nothing else is running for that download.
             if let resumeData, tasks[id] == nil, let r = list.record(id), r.state != .done { keepResume(id, resumeData); save() }
+            // QBB2-13: the system finished it while the app was closed (or just as he paused): the file is already
+            // moved into place and checked, so the download is done. Before, this was dropped, the relaunch
+            // downloaded the film again from byte 0 and then deleted this copy.
+            if case .saved(let fileName, let bytes) = result, tasks[id] == nil {
+                var copy = list
+                if copy.lateSaved(id, bytes: bytes, fileName: fileName) {
+                    finders[id]?.cancel()
+                    finders[id] = nil
+                    cancelRetry(id)
+                    continueAfterPause.remove(id)
+                    deleteResume(id)
+                    list = copy
+                    save()
+                    updateTicker()
+                }
+            }
             return
         }
         tasks[id] = nil

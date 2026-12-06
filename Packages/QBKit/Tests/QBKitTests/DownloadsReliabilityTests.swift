@@ -246,6 +246,40 @@ final class DownloadsReliabilityTests: XCTestCase {
         XCTAssertEqual(list.finished(for: PlaybackKey(tmdbID: 11, kind: .movie))?.id, a)
     }
 
+    /// QBB2-13: a download the system finished while the app was closed is done after the relaunch (never
+    /// downloaded again from byte 0, which also deleted the finished copy).
+    func testFinishedWhileClosedIsDoneNotDownloadedAgain() throws {
+        var list = DownloadList()
+        let a = list.add(item: film, season: nil, episode: nil, episodeName: nil)
+        list.choose(a, source: link, headers: [:], label: nil)
+        list.started(a, fileName: "a.mkv")
+        list.progress(a, written: 40, total: 100)
+        list.setResume(a, file: "a.resume")
+        var back = try JSONDecoder().decode(DownloadList.self, from: JSONEncoder().encode(list))
+        // The system's late report comes before the relaunch continues anything.
+        XCTAssertTrue(back.lateSaved(a, bytes: 100, fileName: "movie-11.mp4"))
+        XCTAssertEqual(back.record(a)?.state, .done)
+        XCTAssertEqual(back.record(a)?.fileName, "movie-11.mp4")
+        XCTAssertEqual(back.record(a)?.written, 100)
+        XCTAssertNil(back.record(a)?.resumeFileName)
+        XCTAssertEqual(back.reconcile(live: []), [], "nothing is downloaded again")
+        XCTAssertEqual(back.record(a)?.state, .done)
+    }
+
+    func testLateSavedLeavesDoneMissingAndEmptyAlone() {
+        var list = DownloadList()
+        let a = list.add(item: film, season: nil, episode: nil, episodeName: nil)
+        list.finish(a, bytes: 50, fileName: "a.mkv")
+        XCTAssertFalse(list.lateSaved(a, bytes: 99, fileName: "b.mkv"))
+        XCTAssertEqual(list.record(a)?.fileName, "a.mkv")
+        XCTAssertFalse(list.lateSaved("nope", bytes: 99, fileName: "b.mkv"))
+        let b = list.add(item: show, season: 1, episode: 1, episodeName: nil)
+        list.pause(b, resumeFile: "b.resume")
+        XCTAssertFalse(list.lateSaved(b, bytes: 0, fileName: "b.mkv"))
+        XCTAssertTrue(list.lateSaved(b, bytes: 10, fileName: "b.mkv"), "paused just as it finished: done")
+        XCTAssertEqual(list.record(b)?.state, .done)
+    }
+
     // MARK: file name
 
     func testExtensionFromTheHostsAnswer() {

@@ -110,6 +110,16 @@ public struct DownloadList: Codable, Hashable, Sendable {
         }
     }
 
+    /// QBB2-13: a try that is no longer the current one reported its file saved (the system finished it while the
+    /// app was closed, or just before a pause). The file is there and checked: the record is done, never downloaded
+    /// again. Returns true when the record changed (false: no record, or already done).
+    @discardableResult
+    public mutating func lateSaved(_ id: String, bytes: Int64, fileName: String) -> Bool {
+        guard let r = record(id), r.state != .done, bytes > 0 else { return false }
+        finish(id, bytes: bytes, fileName: fileName)
+        return true
+    }
+
     public mutating func stop(_ id: String) {
         update(id) { $0.state = .stopped }
     }
