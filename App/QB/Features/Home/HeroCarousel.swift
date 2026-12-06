@@ -346,8 +346,9 @@ struct HeroCarousel: View {
                     var t = Transaction()
                     t.disablesAnimations = true
                     withTransaction(t) {
+                        // QBB2-13: the hero list may have been replaced (even emptied) while settling: no % 0.
                         let n = model.hero.count
-                        model.heroIndex = (index + (forward ? 1 : -1) + n) % n
+                        if n > 0 { model.heroIndex = (index + (forward ? 1 : -1) + n) % n }
                         dragX = 0
                     }
                     settling = false
