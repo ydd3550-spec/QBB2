@@ -23,3 +23,11 @@ public struct ReconnectCounter: Equatable, Sendable {
 public enum ImageRetry {
     public static func shouldRetry(hasURL: Bool, lastLoadFailed: Bool) -> Bool { hasURL && lastLoadFailed }
 }
+
+/// QBB2-15: after a trailer fails in the trailer window, whether to try the title's next trailer. Only when YouTube
+/// itself refused that video (an error code: embedding off, removed, private); a failure with no code means
+/// YouTube's player never even loaded in 14 s (the network, or YouTube not answering), which the next trailer
+/// can't fix, so the window closes at once instead of waiting 14 s more per trailer.
+public enum TrailerRetry {
+    public static func tryNext(errorCode: Int?, hasNext: Bool) -> Bool { hasNext && errorCode != nil }
+}

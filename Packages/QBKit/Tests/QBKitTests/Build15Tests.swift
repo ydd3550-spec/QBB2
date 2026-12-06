@@ -159,3 +159,19 @@ final class Build15ZoomTests: XCTestCase {
         XCTAssertEqual(ZoomTransitionID.platform(8), "zoom.platform.8")
     }
 }
+
+/// QBB2-15 item 9: the trailer window tries the next trailer only when YouTube refused one.
+final class Build15TrailerRetryTests: XCTestCase {
+    func testRefusalTriesTheNextTrailer() {
+        XCTAssertTrue(TrailerRetry.tryNext(errorCode: 150, hasNext: true))
+        XCTAssertTrue(TrailerRetry.tryNext(errorCode: 101, hasNext: true))
+    }
+
+    func testYouTubeNotLoadingClosesAtOnce() {
+        XCTAssertFalse(TrailerRetry.tryNext(errorCode: nil, hasNext: true))
+    }
+
+    func testLastTrailerCloses() {
+        XCTAssertFalse(TrailerRetry.tryNext(errorCode: 150, hasNext: false))
+    }
+}

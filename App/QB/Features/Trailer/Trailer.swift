@@ -365,7 +365,9 @@ struct TrailerModal: View {
             // YouTube refused this video (or it never loaded): the next trailer of the title, else the window closes
             // by itself. Nothing is written on screen.
             let keys = request.keys
-            if keyIndex + 1 < keys.count {
+            // QBB2-15: only a refusal by YouTube tries the next trailer; YouTube not loading at all closes at once
+            // (each extra trailer used to add 14 s of black window).
+            if TrailerRetry.tryNext(errorCode: engine.errorCode, hasNext: keyIndex + 1 < keys.count) {
                 keyIndex += 1
                 engine.start()
             } else {
