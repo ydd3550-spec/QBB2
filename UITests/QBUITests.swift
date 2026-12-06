@@ -136,15 +136,24 @@ final class QBUITests: XCTestCase {
     /// pause button then keeps them up). Tried a few times: on the CI simulator one tap can take 2 s to land.
     private func pauseFilm() {
         let pp = el("player.playPause")
-        func paused() -> Bool { pp.exists && (pp.label == "تشغيل" || pp.label == "Play") }
-        for _ in 0..<4 {
+        // QBB2-15: a query count, never a read of the element itself (which fails the test when the controls fade
+        // between the check and the read).
+        func paused() -> Bool {
+            app.descendants(matching: .any).matching(identifier: "player.playPause")
+                .matching(NSPredicate(format: "label IN %@", ["تشغيل", "Play"])).count > 0
+        }
+        for _ in 0..<6 {
             if !pp.exists {
                 app.coordinate(withNormalizedOffset: CGVector(dx: 0.18, dy: 0.62)).tap()
                 _ = pp.waitForExistence(timeout: 3)
             }
             guard pp.exists else { continue }
             if paused() { return }
-            pp.tap()
+            // QBB2-15: tapped at its place (the play/pause button sits in the middle of the screen), not through the
+            // element: the controls fade 4 s after they show while the film plays, and on the slow CI simulator the
+            // button could be gone by the time the tap landed, which failed the test ("player.playPause not found").
+            // A tap that lands after the fade only shows the controls again, and the loop tries once more.
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
             usleep(600_000)
             if paused() { return }
         }
@@ -804,10 +813,11 @@ final class QBUITests: XCTestCase {
         wait("source.0.0", 5)
         sleep(1)
         shot("sources-panel")
-        tap("player.moreSources")
-        let end = waitValue("player.moreSources", 10) { $0 == "end" }
-        XCTAssertEqual(end, "end", "with nothing more, the button says so and rests")
-        shot("sources-panel-end")
+        // QBB2-15: the batches and their "more sources" button were removed in the QBB2-10 player rebuild: the
+        // panel lists every source at once, grouped by quality. The test asked for a button the app no longer has.
+        XCTAssertFalse(el("player.moreSources").exists, "every source is listed at once (no batches since QBB2-10)")
+        XCTAssertTrue(el("source.0.0").exists, "the sources are listed")
+        shot("sources-panel-all")
         tap("player.sourcesClose")
         XCTAssertTrue(gone("player.sourcesPanel", 5), "X closes the panel only")
         XCTAssertTrue(el("prepare.otherSource").exists, "the failure screen is still there under it")
@@ -1017,6 +1027,20 @@ final class QBUITests: XCTestCase {
         }
         note("trailer-state", last + (closedByItself ? " | closed by itself" : ""))
         let played = !closedByItself && (last.hasPrefix("showing") || last.hasPrefix("paused"))
+        // QBB2-15: YouTube's player is in the window (r=1, its cover with the play button is shown, which the app
+        // deliberately keeps for him to tap) but never started here, even after its cover was tapped: on the CI
+        // simulator YouTube often does not play at all. Not an app failure; the window must still close cleanly with
+        // its X. A window that never even got YouTube's player (no r=1) is closed by the app's own 14 s timeout, so
+        // "loading" without r=1 after 75 s still fails below.
+        if !closedByItself, last.hasPrefix("loading"), last.contains("t=0.0"), last.contains("r=1") {
+            note("trailer", "YouTube never started in this simulator (cover tapped: \(tappedCover)): \(last)")
+            shot("trailer-youtube-not-playing")
+            XCTAssertTrue(el("trailer.close").exists, "the window can always be closed")
+            if el("trailer.close").exists { el("trailer.close").tap() }
+            XCTAssertTrue(gone("trailer.modal", 5), "the trailer window closes with its X")
+            XCTAssertTrue(el("details").exists, "the title page is back")
+            return
+        }
         if closedByItself {
             // Allowed only for a YouTube refusal (an error code from YouTube) or YouTube not answering at all (the
             // last state was still loading or failed with no time played), and only with a clean close: the page is
