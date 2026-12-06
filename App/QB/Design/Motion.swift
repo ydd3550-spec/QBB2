@@ -294,12 +294,24 @@ extension View {
 /// Genre tiles: the artwork in its own full colors at all times (it used to be grey until pressed); a press only
 /// shrinks the tile a little, with a tap feel.
 struct ColorOnPressStyle: ButtonStyle {
+    /// Off when the haptic comes with the tap itself (`tapHaptic()`), as for tiles inside scrolling rows.
+    var haptic = true
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .scaleEffect(configuration.isPressed && !Motion.reduceMotion ? Motion.Scale.card : 1)
             .animation(configuration.isPressed ? Motion.smoothOut(Motion.Duration.quick) : Motion.snappy, value: configuration.isPressed)
             .onChange(of: configuration.isPressed) { _, pressed in
-                if pressed { Haptics.press() }
+                if pressed && haptic { Haptics.press() }
             }
+    }
+}
+
+extension View {
+    /// QBB2-15: the light haptic on the tap that opens something (for a NavigationLink, which has no action of its
+    /// own), not on touch-down: a finger that lands on a card and then scrolls the row gives no buzz. The press look
+    /// still starts on touch-down.
+    func tapHaptic() -> some View {
+        simultaneousGesture(TapGesture().onEnded { Haptics.press() })
     }
 }

@@ -457,11 +457,12 @@ private struct DetailsContent: View {
                         LazyHStack(alignment: .top, spacing: 12) {
                             ForEach(eps) { ep in
                                 Button {
+                                    Haptics.press()
                                     play(season: n, episode: ep.number, name: ep.name)
                                 } label: {
                                     EpisodeCard(episode: ep, width: Self.episodeW)
                                 }
-                                .buttonStyle(CardPressStyle())
+                                .buttonStyle(CardPressStyle(haptic: false))
                                 .accessibilityIdentifier("episode.\(ep.number)")
                                     .scrollTransition(axis: .horizontal) { content, phase in
                                         content.opacity(1 - abs(phase.value) * 0.35)
@@ -519,6 +520,7 @@ private struct DetailsContent: View {
                     LazyHStack(spacing: 8) {
                         ForEach(Array(gallery.enumerated()), id: \.element.id) { i, img in
                             Button {
+                                Haptics.press()
                                 app.gallery = GalleryRequest(images: gallery, start: i, kind: .backdrop, title: item.title)
                             } label: {
                                 RemoteImage(path: img.path, kind: .backdrop, width: 256, height: 144, quality: .row)
@@ -527,11 +529,12 @@ private struct DetailsContent: View {
                                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                                     .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
                             }
-                            .buttonStyle(CardPressStyle())
+                            .buttonStyle(CardPressStyle(haptic: false))
                             .accessibilityIdentifier("gallery.\(i)")
                         }
                         ForEach(Array(logos.enumerated()), id: \.element.id) { i, img in
                             Button {
+                                Haptics.press()
                                 app.gallery = GalleryRequest(images: logos, start: i, kind: .logo, title: item.title)
                             } label: {
                                 RemoteImage(path: img.path, kind: .logo, width: 200, height: 112, mode: .fit, aspect: CGFloat(img.aspect))
@@ -542,7 +545,7 @@ private struct DetailsContent: View {
                                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                                     .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
                             }
-                            .buttonStyle(CardPressStyle())
+                            .buttonStyle(CardPressStyle(haptic: false))
                         }
                     }
                     .scrollTargetLayout()

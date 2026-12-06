@@ -34,7 +34,8 @@ struct RegionTiles: View {
                 GenreTile(name: r.title, index: 0, kind: k, width: width, height: height,
                           loadArt: { await RegionArt.backdrop(r, kind: k, tmdb: tmdb) })
             }
-            .buttonStyle(ColorOnPressStyle())
+            .buttonStyle(ColorOnPressStyle(haptic: false))
+            .tapHaptic()
             .accessibilityIdentifier("\(idPrefix).\(r.rawValue)")
         }
     }

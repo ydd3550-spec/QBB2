@@ -215,7 +215,8 @@ struct HomeRow: View {
                                     .frame(width: RowMetrics.platform + 8, height: 32, alignment: .top)
                             }
                         }
-                        .buttonStyle(CardPressStyle())
+                        .buttonStyle(CardPressStyle(haptic: false))
+                        .tapHaptic()
                         .accessibilityLabel(p.name)
                         .accessibilityIdentifier("platform.\(i)")
                     }
@@ -243,7 +244,8 @@ struct HomeRow: View {
                         NavigationLink(value: Route.genre(id: g.id, name: g.name, kind: kind)) {
                             GenreTile(name: g.name, index: i, genreID: g.id, kind: kind)
                         }
-                        .buttonStyle(ColorOnPressStyle())
+                        .buttonStyle(ColorOnPressStyle(haptic: false))
+                        .tapHaptic()
                         .accessibilityIdentifier("genre.\(spec.id).\(i)")
                     }
                 }

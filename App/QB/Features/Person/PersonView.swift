@@ -132,6 +132,7 @@ struct PersonView: View {
                     LazyHStack(spacing: 8) {
                         ForEach(Array(p.photos.enumerated()), id: \.element.id) { i, img in
                             Button {
+                                Haptics.press()
                                 app.gallery = GalleryRequest(images: p.photos, start: i, kind: .profile, title: p.name)
                             } label: {
                                 RemoteImage(path: img.path, kind: .profile, width: 96, height: 144)
@@ -140,7 +141,7 @@ struct PersonView: View {
                                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                                     .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
                             }
-                            .buttonStyle(CardPressStyle())
+                            .buttonStyle(CardPressStyle(haptic: false))
                             .accessibilityIdentifier("person.photo.\(i)")
                         }
                     }

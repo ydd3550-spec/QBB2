@@ -166,7 +166,8 @@ struct GenrePanel: View {
                                     GenreTile(name: g.name, index: i, genreID: g.movieID ?? g.tvID,
                                               kind: g.movieID != nil ? .movie : .tv, width: tileW, height: 96)
                                 }
-                                .buttonStyle(ColorOnPressStyle())
+                                .buttonStyle(ColorOnPressStyle(haptic: false))
+                                .tapHaptic()
                                 .accessibilityIdentifier("genre.panel.\(i)")
                             }
                         }

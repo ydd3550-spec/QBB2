@@ -1,7 +1,7 @@
 import SwiftUI
 import QBKit
 
-/// Every title card in the app: instant press (touch-down haptic), opens Details as a card sheet, long-press
+/// Every title card in the app: instant press (haptic on the tap, QBB2-15), opens Details as a card sheet, long-press
 /// peek with quick actions (My Box, trailer, share), and a quiet Details prefetch when it rests on screen.
 struct CardLink<Label: View>: View {
     let item: MediaItem
@@ -21,11 +21,14 @@ struct CardLink<Label: View>: View {
 
     var body: some View {
         Button {
+            // QBB2-15: the haptic comes with the tap that opens the title (was on touch-down, so a finger that
+            // landed on a card and then scrolled the row buzzed for nothing). The press look is unchanged.
+            Haptics.press()
             present(.title(item, source: source))
         } label: {
             label()
         }
-        .buttonStyle(CardPressStyle())
+        .buttonStyle(CardPressStyle(haptic: false))
         .modifier(CardMenu(item: item))
         .onAppear { if let app = AppState.current { DetailsPrefetcher.shared.appeared(item, tmdb: app.tmdb) } }
         .onDisappear { DetailsPrefetcher.shared.disappeared(item) }
