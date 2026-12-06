@@ -71,27 +71,29 @@ final class SubtitleTimelineTests: XCTestCase {
 }
 
 final class SubtitleSettingsTests: XCTestCase {
-    func testOffsetMovesInHalfSecondsWithinTenSeconds() {
+    func testOffsetMovesInQuarterSecondsWithinThreeSeconds() {
         var s = SubtitleSettings()
         XCTAssertEqual(s.offset, 0)
         s.later()
         s.later()
-        XCTAssertEqual(s.offset, 1.0, accuracy: 0.0001)
-        s.earlier()
         XCTAssertEqual(s.offset, 0.5, accuracy: 0.0001)
+        s.earlier()
+        XCTAssertEqual(s.offset, 0.25, accuracy: 0.0001)
         for _ in 0..<40 { s.later() }
-        XCTAssertEqual(s.offset, 10, accuracy: 0.0001)
+        XCTAssertEqual(s.offset, 3, accuracy: 0.0001)
         for _ in 0..<60 { s.earlier() }
-        XCTAssertEqual(s.offset, -10, accuracy: 0.0001)
+        XCTAssertEqual(s.offset, -3, accuracy: 0.0001)
+        s.autoOffset = 4.2
+        XCTAssertEqual(s.total, 1.2, accuracy: 0.0001, "automatic sync plus his own change")
     }
 
     func testOffsetLabelUsesWesternDigitsAndASign() {
         var s = SubtitleSettings()
-        XCTAssertEqual(s.offsetLabel, "0.0")
+        XCTAssertEqual(s.offsetLabel, "0.00")
         s.later()
-        XCTAssertEqual(s.offsetLabel, "+0.5")
-        s.earlier(); s.earlier(); s.earlier()
-        XCTAssertEqual(s.offsetLabel, "-1.0")
+        XCTAssertEqual(s.offsetLabel, "+0.25")
+        s.earlier(); s.earlier(); s.earlier(); s.earlier(); s.earlier()
+        XCTAssertEqual(s.offsetLabel, "-1.00")
     }
 
     func testDefaultsAreArabicMediumOutlineAndSurviveSaving() throws {
@@ -143,9 +145,9 @@ final class WatchHistoryTests: XCTestCase {
     private func show(_ id: Int) -> MediaItem { MediaItem(tmdbID: id, kind: .tv, title: "S\(id)") }
     private let t0 = Date(timeIntervalSince1970: 1_000_000)
 
-    func testContinueWatchingNeedsThirtySecondsAndNotFinished() {
+    func testContinueWatchingNeedsTenSecondsAndNotFinished() {
         var h = WatchHistory()
-        h.record(film(1), season: nil, episode: nil, episodeName: nil, position: 12, duration: 6000, at: t0)
+        h.record(film(1), season: nil, episode: nil, episodeName: nil, position: 7, duration: 6000, at: t0)
         h.record(film(2), season: nil, episode: nil, episodeName: nil, position: 600, duration: 6000, at: t0.addingTimeInterval(1))
         h.record(film(3), season: nil, episode: nil, episodeName: nil, position: 5800, duration: 6000, at: t0.addingTimeInterval(2))
         XCTAssertEqual(h.continueWatching().map(\.item.tmdbID), [2])

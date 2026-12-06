@@ -266,8 +266,18 @@ public enum AddonLink {
         resourceURL(manifest: manifest, resource: "catalog", type: type, id: id)
     }
 
-    public static func subtitlesURL(manifest: URL, type: String, id: String) -> URL? {
-        resourceURL(manifest: manifest, resource: "subtitles", type: type, id: id)
+    public static func subtitlesURL(manifest: URL, type: String, id: String, extra: [String: String] = [:]) -> URL? {
+        guard !extra.isEmpty else { return resourceURL(manifest: manifest, resource: "subtitles", type: type, id: id) }
+        // Stremio "extra" arguments: /subtitles/{type}/{id}/videoHash=...&videoSize=...&filename=....json
+        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_."))
+        let args = extra.sorted { $0.key < $1.key }.compactMap { k, v -> String? in
+            guard let ev = v.addingPercentEncoding(withAllowedCharacters: allowed) else { return nil }
+            return "\(k)=\(ev)"
+        }.joined(separator: "&")
+        guard let base = resourceURL(manifest: manifest, resource: "subtitles", type: type, id: id),
+              var c = URLComponents(url: base, resolvingAgainstBaseURL: false) else { return nil }
+        c.percentEncodedPath = String(c.percentEncodedPath.dropLast(".json".count)) + "/" + args + ".json"
+        return c.url
     }
 
     /// {base}/{resource}/{type}/{id}.json beside the manifest (query kept, as configured add-ons need it).
@@ -298,13 +308,21 @@ public struct AddonStream: Hashable, Sendable, Identifiable {
     public let title: String
     public let addonID: String
     public let addonName: String
+    /// HTTP headers the add-on asks for (behaviorHints.proxyHeaders.request: User-Agent, Referer...).
+    public var headers: [String: String] = [:]
+    /// File size in bytes when the add-on says it (behaviorHints.videoSize).
+    public var videoSize: Int64?
+    /// File name when the add-on says it (behaviorHints.filename).
+    public var fileName: String?
 
-    public init(url: URL, name: String, title: String, addonID: String, addonName: String) {
+    public init(url: URL, name: String, title: String, addonID: String, addonName: String,
+                headers: [String: String] = [:], videoSize: Int64? = nil, fileName: String? = nil) {
         self.url = url; self.name = name; self.title = title; self.addonID = addonID; self.addonName = addonName
+        self.headers = headers; self.videoSize = videoSize; self.fileName = fileName
     }
 
     /// Everything the add-on said about it, for tag reading.
-    public var label: String { name + " " + title }
+    public var label: String { name + " " + title + (fileName.map { " " + $0 } ?? "") }
 
     /// Vertical resolution read from the label (2160, 1080, 720, 480), nil when it says nothing.
     public var quality: Int? {
@@ -349,16 +367,36 @@ public final class AddonClient: @unchecked Sendable {
     }
 
     private struct RawStreams: Decodable {
+        struct Hints: Decodable {
+            struct Proxy: Decodable { let request: [String: String]? }
+            let proxyHeaders: Proxy?
+            let videoSize: Double?
+            let filename: String?
+        }
         struct S: Decodable {
             let url: String?
             let name: String?
             let title: String?
             let description: String?
+            let behaviorHints: Hints?
+
+            private enum K: String, CodingKey { case url, name, title, description, behaviorHints }
+
+            init(from decoder: Decoder) throws {
+                let c = try decoder.container(keyedBy: K.self)
+                url = try? c.decodeIfPresent(String.self, forKey: .url)
+                name = try? c.decodeIfPresent(String.self, forKey: .name)
+                title = try? c.decodeIfPresent(String.self, forKey: .title)
+                description = try? c.decodeIfPresent(String.self, forKey: .description)
+                // Hints an add-on writes in its own way never cost the link itself.
+                behaviorHints = (try? c.decodeIfPresent(Hints.self, forKey: .behaviorHints)) ?? nil
+            }
         }
-        let streams: [S]?
+        let streams: Lossy<S>?
     }
 
-    /// Direct http(s) links only: torrents (infoHash), YouTube and outside pages are skipped.
+    /// Direct http(s) links only: torrents (infoHash), YouTube and outside pages are skipped. A broken entry never
+    /// throws the whole answer away.
     public func streams(_ addon: InstalledAddon, type: String, id: String, timeout: TimeInterval = 15) async throws -> [AddonStream] {
         guard let url = AddonLink.streamURL(manifest: addon.manifestURL, type: type, id: id) else { throw AddonError.badLink }
         var request = URLRequest(url: url, timeoutInterval: timeout)
@@ -367,11 +405,18 @@ public final class AddonClient: @unchecked Sendable {
         do { (data, status) = try await fetch(request) } catch { throw AddonError.unreachable }
         guard (200..<300).contains(status) else { throw AddonError.unreachable }
         guard let raw = try? JSONDecoder().decode(RawStreams.self, from: data) else { throw AddonError.notManifest }
-        return (raw.streams ?? []).compactMap { s in
-            guard let text = s.url, let u = URL(string: text), let scheme = u.scheme?.lowercased(),
+        return (raw.streams?.items ?? []).compactMap { s in
+            guard let text = s.url?.trimmingCharacters(in: .whitespacesAndNewlines), let u = URL(string: text), let scheme = u.scheme?.lowercased(),
                   scheme == "http" || scheme == "https" else { return nil }
+            var headers: [String: String] = [:]
+            for (k, v) in s.behaviorHints?.proxyHeaders?.request ?? [:] {
+                let key = k.lowercased()
+                if key == "user-agent" || key == "referer" || key == "referrer" || key == "origin" { headers[k] = v }
+            }
+            let size = s.behaviorHints?.videoSize.flatMap { $0 > 0 ? Int64($0) : nil }
             return AddonStream(url: u, name: s.name ?? "", title: s.title ?? s.description ?? "",
-                               addonID: addon.manifest.id, addonName: addon.manifest.name)
+                               addonID: addon.manifest.id, addonName: addon.manifest.name,
+                               headers: headers, videoSize: size, fileName: s.behaviorHints?.filename)
         }
     }
 
@@ -421,8 +466,8 @@ public final class AddonClient: @unchecked Sendable {
     }
 
     /// Subtitle files an add-on has for one film or episode.
-    public func subtitles(_ addon: InstalledAddon, type: String, id: String, timeout: TimeInterval = 12) async throws -> [AddonSubtitle] {
-        guard let url = AddonLink.subtitlesURL(manifest: addon.manifestURL, type: type, id: id) else { throw AddonError.badLink }
+    public func subtitles(_ addon: InstalledAddon, type: String, id: String, extra: [String: String] = [:], timeout: TimeInterval = 12) async throws -> [AddonSubtitle] {
+        guard let url = AddonLink.subtitlesURL(manifest: addon.manifestURL, type: type, id: id, extra: extra) else { throw AddonError.badLink }
         var request = URLRequest(url: url, timeoutInterval: timeout)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         let data: Data, status: Int

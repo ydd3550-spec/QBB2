@@ -153,22 +153,28 @@ public struct SubtitleSettings: Codable, Hashable, Sendable {
     public var style: Style = .outline
     /// ISO 639-1 code of the language picked by default ("ar"), or "off".
     public var language: String = "ar"
-    /// Seconds: > 0 later, < 0 earlier. Half-second steps, at most 10 s either way.
+    /// His own change, seconds: > 0 later, < 0 earlier. Quarter-second steps, at most 3 s either way (QBB2-10: the
+    /// automatic sync does the big part; this is the fine touch on top of it).
     public private(set) var offset: Double = 0
+    /// Found by the automatic sync for the file on screen (not saved with his look; kept per title by the player).
+    public var autoOffset: Double = 0
+    /// What the player applies: the automatic sync plus his own change.
+    public var total: Double { autoOffset + offset }
 
-    public static let step = 0.5
-    public static let limit = 10.0
+    public static let step = 0.25
+    public static let limit = 3.0
 
     public init() {}
 
-    public mutating func later() { offset = min(Self.limit, ((offset + Self.step) * 2).rounded() / 2) }
-    public mutating func earlier() { offset = max(-Self.limit, ((offset - Self.step) * 2).rounded() / 2) }
+    public mutating func later() { offset = min(Self.limit, ((offset + Self.step) * 4).rounded() / 4) }
+    public mutating func earlier() { offset = max(-Self.limit, ((offset - Self.step) * 4).rounded() / 4) }
     public mutating func resetOffset() { offset = 0 }
+    public mutating func setOffset(_ v: Double) { offset = max(-Self.limit, min(Self.limit, (v * 4).rounded() / 4)) }
 
     /// "+0.5", "-1.0", "0.0" (Western digits, one decimal).
     public var offsetLabel: String {
-        let v = (offset * 10).rounded() / 10
-        let body = String(format: "%.1f", abs(v))
+        let v = (offset * 100).rounded() / 100
+        let body = String(format: "%.2f", abs(v))
         if v > 0 { return "+" + body }
         if v < 0 { return "-" + body }
         return body

@@ -12,7 +12,7 @@ public enum LanguageTags {
         "rus": "ru", "russian": "ru",
         "ger": "de", "german": "de", "deu": "de", "deutsch": "de",
         "por": "pt", "portuguese": "pt", "dublado": "pt", "ptbr": "pt",
-        "tur": "tr", "turkish": "tr", "turkce": "tr",
+        "tur": "tr", "turkish": "tr", "turkce": "tr", "trdublaj": "tr", "تركي": "tr", "التركية": "tr",
         "kor": "ko", "korean": "ko",
         "jpn": "ja", "japanese": "ja", "jap": "ja",
         "ara": "ar", "arabic": "ar", "arab": "ar", "العربية": "ar", "عربي": "ar",
@@ -23,10 +23,11 @@ public enum LanguageTags {
         "dutch": "nl", "swedish": "sv", "danish": "da", "norwegian": "no", "persian": "fa", "farsi": "fa",
         "hebrew": "he", "greek": "el", "czech": "cs", "hungarian": "hu", "romanian": "ro"
     ]
-    static let dubWords: Set<String> = ["dub", "dubs", "dubbed", "dublado", "doblado", "doppiato", "lektor"]
+    static let dubWords: Set<String> = ["dub", "dubs", "dubbed", "dublado", "doblado", "doppiato", "lektor", "dublaj", "dublajli",
+                                        "مدبلج", "مدبلجة", "دبلجة", "دوبلاج"]
     /// A plain subtitle word right after a language ("Eng Subs") makes that language the subtitles, not the audio.
     /// ESub / MSub name their own subtitle language, so "Hindi ESub" is Hindi audio.
-    static let plainSubWords: Set<String> = ["sub", "subs", "subbed", "subtitle", "subtitles", "softsub", "hardsub"]
+    static let plainSubWords: Set<String> = ["sub", "subs", "subbed", "subtitle", "subtitles", "softsub", "hardsub", "altyazi", "altyazili", "مترجم", "مترجمة"]
     static let multiWords: Set<String> = ["multi", "multiaudio", "dual"]
     /// Flag country → language.
     static let flags: [String: String] = [
@@ -75,8 +76,9 @@ public enum LanguageTags {
     }
 }
 
-/// Orders the links: original language first, then unlabeled, then multi-audio; clearly dubbed links are dropped
-/// unless nothing else exists. Within a class: 1080p, 4K, 720p, unlabeled, then lower (sized for a phone).
+/// Orders the links: original language first, then unlabeled, then multi-audio, then dubbed (QBB2-10: dubbed links
+/// are kept at the end instead of dropped, so a file with the sound track he wants is never hidden). Within a class:
+/// 1080p, 4K, 720p, unlabeled, then lower (sized for a phone).
 public enum StreamRanker {
     public enum Audio: Int, Comparable, Sendable {
         case original = 0, unknown = 1, multi = 2, dubbed = 3
@@ -117,16 +119,15 @@ public enum StreamRanker {
         return 1
     }
 
-    /// Original language first (dubbed dropped unless nothing else), then the fast hosts, then quality; HubCloud and
-    /// "Download Only" links go after everything else.
+    /// Original language first (dubbed last), then the fast hosts, then quality; HubCloud and "Download Only" links
+    /// go after everything else.
     public static func rank(_ streams: [AddonStream], original: String?) -> [AddonStream] {
         var seen = Set<URL>()
         let scored = streams.enumerated().compactMap { i, s -> (AddonStream, Audio, Int, Int, Int)? in
             guard seen.insert(s.url).inserted else { return nil }
             return (s, audio(of: s, original: original), qualityRank(s.quality), i, hostTier(s))
         }
-        let kept = scored.contains { $0.1 != .dubbed } ? scored.filter { $0.1 != .dubbed } : scored
-        return kept.sorted { a, b in
+        return scored.sorted { a, b in
             let la = a.4 == 2, lb = b.4 == 2
             if la != lb { return lb }
             if a.1 != b.1 { return a.1 < b.1 }

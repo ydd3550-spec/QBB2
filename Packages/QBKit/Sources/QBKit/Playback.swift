@@ -80,7 +80,7 @@ public struct PlaybackKey: Hashable, Codable, Sendable {
     }
 }
 
-/// Positions saved on the phone. Under 30 s starts from the beginning; 92% counts as watched; a save older than
+/// Positions saved on the phone. Under 10 s starts from the beginning; the credits (ResumePolicy) count as watched; a save older than
 /// the one kept never replaces it.
 public final class ResumeStore: @unchecked Sendable {
     public struct Entry: Codable, Hashable, Sendable {
@@ -88,10 +88,10 @@ public final class ResumeStore: @unchecked Sendable {
         public let position: Double
         public let duration: Double
         public let updated: Date
-        public var finished: Bool { duration > 0 && position >= duration * 0.92 }
+        public var finished: Bool { ResumePolicy.finished(position: position, duration: duration) }
     }
 
-    public static let minimum: Double = 30
+    public static let minimum: Double = ResumePolicy.minimum
     private let file: URL?
     private let lock = NSLock()
     private var entries: [String: Entry] = [:]
@@ -114,8 +114,8 @@ public final class ResumeStore: @unchecked Sendable {
     /// Seconds to start from, nil for the beginning.
     public func resume(_ key: PlaybackKey) -> Double? {
         lock.lock(); defer { lock.unlock() }
-        guard let e = entries[key.id], !e.finished, e.position >= Self.minimum else { return nil }
-        return e.position
+        guard let e = entries[key.id] else { return nil }
+        return ResumePolicy.start(position: e.position, duration: e.duration)
     }
 
     public func entry(_ key: PlaybackKey) -> Entry? {

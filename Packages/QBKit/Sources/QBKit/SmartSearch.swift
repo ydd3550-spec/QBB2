@@ -133,10 +133,11 @@ public enum SmartSearch {
         max(score(query, title: item.title), score(query, title: item.originalTitle))
     }
 
-    /// Strong matches first, keeping the source order (TMDB relevance) inside each tier.
-    public static func rank(_ items: [MediaItem], query: String) -> [MediaItem] {
+    /// Strong matches first, keeping the source order (TMDB relevance) inside each tier. `alt` gives each title's
+    /// name in the other language (QBB2-10: an Arabic query in the English app is matched to the Arabic names too).
+    public static func rank(_ items: [MediaItem], query: String, alt: [String: String] = [:]) -> [MediaItem] {
         func tier(_ i: MediaItem) -> Int {
-            let s = score(query, item: i)
+            let s = max(score(query, item: i), alt[i.id].map { score(query, title: $0) } ?? 0)
             return s >= 0.88 ? 3 : (s >= 0.74 ? 2 : (s > 0 ? 1 : 0))
         }
         return items.enumerated()

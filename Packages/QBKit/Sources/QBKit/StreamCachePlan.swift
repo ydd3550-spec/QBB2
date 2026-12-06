@@ -1,0 +1,152 @@
+import Foundation
+
+// QBB2-10 item 28: the film is read through a small server inside the app (on the phone only, 127.0.0.1). It asks
+// the film's host for the file in pieces over several connections at once, keeps up to 5 minutes ahead of the
+// picture on disk (less on the data saver and on Low Data Mode), keeps the last minute behind it for instant small
+// rewinds, and gives the player whatever it asks for from there. A seek inside what is stored starts at once; a
+// network drop shorter than what is stored is never seen. A host that does not answer piece requests is played
+// directly as before. This file is the pure part (which pieces to fetch, which to drop, the HTTP words).
+
+/// Which pieces of the file are stored, and what to fetch next.
+public struct ChunkPlan: Sendable {
+    public let fileSize: Int64
+    public let chunkSize: Int64
+    public var count: Int { Int((fileSize + chunkSize - 1) / chunkSize) }
+
+    public init(fileSize: Int64, chunkSize: Int64 = 2 * 1_048_576) {
+        self.fileSize = max(0, fileSize)
+        self.chunkSize = max(64 * 1024, chunkSize)
+    }
+
+    public func chunk(at byte: Int64) -> Int { Int(max(0, min(byte, max(0, fileSize - 1))) / chunkSize) }
+
+    public func range(of chunk: Int) -> ClosedRange<Int64> {
+        let start = Int64(chunk) * chunkSize
+        return start...min(fileSize - 1, start + chunkSize - 1)
+    }
+
+    /// Bytes of film for `seconds`, given the film's data rate (bytes per second); without a rate, 1 MB/s (a
+    /// 1080p web file) is assumed.
+    public static func bytes(seconds: Double, rate: Double?) -> Int64 {
+        Int64(max(0, seconds) * (rate.map { max(50_000, $0) } ?? 1_048_576))
+    }
+
+    /// The pieces to fetch next, nearest the play position first: everything from the piece being played up to
+    /// `ahead` bytes after it that is not stored nor being fetched, at most `limit` of them.
+    public func next(play: Int64, ahead: Int64, have: Set<Int>, fetching: Set<Int>, limit: Int) -> [Int] {
+        guard fileSize > 0, limit > 0 else { return [] }
+        let first = chunk(at: play)
+        let last = chunk(at: min(fileSize - 1, play + max(ahead, chunkSize)))
+        var out: [Int] = []
+        var c = first
+        while c <= last && out.count < limit {
+            if !have.contains(c) && !fetching.contains(c) { out.append(c) }
+            c += 1
+        }
+        return out
+    }
+
+    /// Stored pieces to drop: those more than `behind` bytes before the play position, and those more than
+    /// `ahead` + one piece after it (left over from before a seek).
+    public func evict(play: Int64, behind: Int64, ahead: Int64, have: Set<Int>) -> [Int] {
+        let lo = chunk(at: max(0, play - behind))
+        let hi = chunk(at: min(fileSize - 1, play + ahead)) + 1
+        return have.filter { $0 < lo || $0 > hi }.sorted()
+    }
+
+    /// Bytes stored without a gap from `play` on (the part the player can read now).
+    public func contiguous(from play: Int64, have: Set<Int>, partial: [Int: Int64] = [:]) -> Int64 {
+        guard fileSize > 0 else { return 0 }
+        var c = chunk(at: play)
+        var end = play
+        while c < count {
+            let r = range(of: c)
+            if have.contains(c) {
+                end = r.upperBound + 1
+            } else if let p = partial[c] {
+                end = max(end, r.lowerBound + p)
+                break
+            } else {
+                break
+            }
+            c += 1
+        }
+        return max(0, end - play)
+    }
+}
+
+/// How far ahead to read, by his data setting and the phone's Low Data Mode.
+public enum ReadAhead {
+    public static func seconds(profile: DataProfile, lowData: Bool) -> Double {
+        if lowData { return 60 }
+        switch profile {
+        case .best, .balanced: return 300
+        case .saver: return 90
+        }
+    }
+
+    /// What is kept behind the picture for instant small rewinds.
+    public static let behindSeconds: Double = 60
+
+    /// Connections to the host at once (1 when it refused more).
+    public static func connections(allowed: Bool, starting: Bool) -> Int {
+        guard allowed else { return 1 }
+        return starting ? 4 : 3
+    }
+}
+
+/// The few HTTP words the inside server needs.
+public enum MiniHTTP {
+    /// "bytes=100-" → 100...size-1, "bytes=100-199" → 100...199, "bytes=-500" → last 500. Nil when absent (the whole
+    /// file) or not satisfiable.
+    public static func range(_ header: String?, size: Int64) -> ClosedRange<Int64>? {
+        guard let h = header?.trimmingCharacters(in: .whitespaces).lowercased(), h.hasPrefix("bytes="), size > 0 else { return nil }
+        let spec = h.dropFirst(6).split(separator: ",").first.map(String.init) ?? ""
+        let parts = spec.split(separator: "-", maxSplits: 1, omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }
+        guard parts.count == 2 else { return nil }
+        if parts[0].isEmpty {
+            guard let n = Int64(parts[1]), n > 0 else { return nil }
+            return max(0, size - n)...(size - 1)
+        }
+        guard let a = Int64(parts[0]), a < size else { return nil }
+        let b = parts[1].isEmpty ? size - 1 : min(size - 1, Int64(parts[1]) ?? (size - 1))
+        guard b >= a else { return nil }
+        return a...b
+    }
+
+    /// Request line + headers of a request ("GET /s/1 HTTP/1.1"), nil until the blank line arrived.
+    public static func parseRequest(_ data: Data) -> (method: String, path: String, headers: [String: String])? {
+        guard let end = data.range(of: Data("\r\n\r\n".utf8)) else { return nil }
+        guard let text = String(data: data[data.startIndex..<end.lowerBound], encoding: .utf8) else { return nil }
+        let lines = text.components(separatedBy: "\r\n")
+        let first = lines.first?.split(separator: " ").map(String.init) ?? []
+        guard first.count >= 2 else { return nil }
+        var headers: [String: String] = [:]
+        for l in lines.dropFirst() {
+            guard let i = l.firstIndex(of: ":") else { continue }
+            headers[l[..<i].trimmingCharacters(in: .whitespaces).lowercased()] = l[l.index(after: i)...].trimmingCharacters(in: .whitespaces)
+        }
+        return (first[0], first[1], headers)
+    }
+
+    public static func head(status: Int, size: Int64, range: ClosedRange<Int64>?, type: String) -> Data {
+        var s: String
+        if let r = range {
+            s = "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes \(r.lowerBound)-\(r.upperBound)/\(size)\r\nContent-Length: \(r.upperBound - r.lowerBound + 1)\r\n"
+        } else if status == 416 {
+            s = "HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */\(size)\r\nContent-Length: 0\r\n"
+        } else if status == 200 {
+            s = "HTTP/1.1 200 OK\r\nContent-Length: \(size)\r\n"
+        } else {
+            s = "HTTP/1.1 \(status) Error\r\nContent-Length: 0\r\n"
+        }
+        s += "Accept-Ranges: bytes\r\nContent-Type: \(type)\r\nConnection: keep-alive\r\n\r\n"
+        return Data(s.utf8)
+    }
+
+    /// Total size from "Content-Range: bytes 0-1/12345".
+    public static func totalSize(contentRange: String?) -> Int64? {
+        guard let c = contentRange, let slash = c.lastIndex(of: "/") else { return nil }
+        return Int64(c[c.index(after: slash)...].trimmingCharacters(in: .whitespaces))
+    }
+}

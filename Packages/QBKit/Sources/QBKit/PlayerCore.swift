@@ -1,0 +1,288 @@
+import Foundation
+
+// QBB2-10: the player's pure logic (no UIKit, no VLC), written fresh with old QB build 30 as the reference for what
+// worked (fast start, seek holding, network-caching rules) and with its two known faults fixed (the picture that
+// froze while the sound and time went on, and subtitles that drifted). Everything here is unit tested on Linux.
+
+// MARK: - Seek holding
+
+/// Holds the seek target while the player is still reporting the old time, so the bar, the clock and the subtitles
+/// never jump back to where the film was before the seek (VLC keeps reporting the old second until the new one plays).
+public struct SeekHold: Sendable {
+    public private(set) var target: Double?
+    private var issuedAt: TimeInterval = 0
+    private var arrivedAt: TimeInterval?
+
+    /// How close counts as arrived (VLC lands on the nearest frame).
+    public var arriveWithin: Double = 1.5
+    /// After this, the player is believed whatever it says (a seek that never finishes).
+    public var timeout: TimeInterval = 15
+    /// After arriving a little before the target, how long the target is still shown.
+    public var settle: TimeInterval = 1.0
+
+    public init() {}
+
+    public var isPending: Bool { target != nil }
+
+    public mutating func begin(_ seconds: Double, now: TimeInterval) {
+        target = max(0, seconds)
+        issuedAt = now
+        arrivedAt = nil
+    }
+
+    public mutating func cancel() {
+        target = nil
+        arrivedAt = nil
+    }
+
+    /// The pending target when there is one (so +10 on top of +10 counts from the target, not the old second).
+    public func base(current: Double) -> Double { target ?? current }
+
+    /// The second to show for what the player reported.
+    public mutating func resolve(reported: Double, now: TimeInterval) -> Double {
+        guard let target else { return reported }
+        guard reported.isFinite else { return target }
+        if now - issuedAt > timeout {
+            cancel()
+            return reported
+        }
+        if arrivedAt == nil {
+            guard abs(reported - target) <= arriveWithin else { return target }
+            arrivedAt = now
+        } else if abs(reported - target) > arriveWithin {
+            // A late reading of the old second: keep waiting.
+            arrivedAt = nil
+            return target
+        }
+        if reported >= target - 0.05 {
+            cancel()
+            return reported
+        }
+        if let arrivedAt, now - arrivedAt > settle {
+            cancel()
+            return reported
+        }
+        return target
+    }
+}
+
+// MARK: - Start-up buffer (old QB's fast start)
+
+/// VLC's network buffer before the first frame: 1.5 s for a fast start (old QB build 26+); 5 s for the next opens
+/// once this session has stalled on a weak network (so it rides out short drops instead of stopping again).
+public enum StartBuffer {
+    public static let fastMs = 1500
+    public static let steadyMs = 5000
+    public static func caching(stalledThisSession: Bool) -> Int { stalledThisSession ? steadyMs : fastMs }
+}
+
+// MARK: - Which engine opens a link
+
+/// AVPlayer (Apple's own player: hardware, smooth, exact buffered time) for what it opens natively; VLC for the
+/// rest (MKV, AVI, TS, WebM ...). A link whose kind is unknown goes to VLC, which opens everything.
+public enum EngineChoice: Equatable, Sendable {
+    case native, vlc
+
+    public static func pick(url: URL, nativeFailed: Bool = false) -> EngineChoice {
+        if nativeFailed { return .vlc }
+        let ext = url.pathExtension.lowercased()
+        if ["m3u8", "mp4", "m4v", "mov"].contains(ext) { return .native }
+        let path = url.path.lowercased()
+        if path.hasSuffix("/master.m3u8") || path.contains(".m3u8") { return .native }
+        return .vlc
+    }
+}
+
+// MARK: - Data use
+
+/// How much data the films may use (Settings and a quick switch in the player). Files cannot be shrunk while they
+/// play, so "saver" picks a smaller file before the start and caps the quality of multi-quality (HLS) streams.
+public enum DataProfile: String, Codable, CaseIterable, Sendable {
+    case best, balanced, saver
+
+    /// Highest picture for multi-quality streams (nil = no cap).
+    public var maxHeight: Int? {
+        switch self {
+        case .best: nil
+        case .balanced: 1080
+        case .saver: 720
+        }
+    }
+
+    /// Rough data per hour of film, as words with Western digits.
+    public var perHour: String {
+        switch self {
+        case .best: "5-9 GB"
+        case .balanced: "2-4 GB"
+        case .saver: "0.7-1.5 GB"
+        }
+    }
+}
+
+// MARK: - Network meter (the player's network indicator)
+
+/// Download speed and how many seconds of film are already loaded ahead, from the bytes the player has read.
+/// Shown as information in the player; it never decides anything by itself.
+public struct NetworkMeter: Sendable {
+    public private(set) var bytesPerSecond: Double?
+    public private(set) var aheadSeconds: Double?
+    private var lastBytes: Int64?
+    private var lastAt: TimeInterval?
+    /// The film's own data rate (bytes per second of film), learned from the file size and length when known.
+    public var filmBytesPerSecond: Double?
+
+    public init() {}
+
+    public mutating func reset() {
+        bytesPerSecond = nil
+        aheadSeconds = nil
+        lastBytes = nil
+        lastAt = nil
+    }
+
+    /// One reading: total bytes read from the network so far. Smoothed so the number does not flicker.
+    public mutating func feed(readBytes: Int64?, at now: TimeInterval) {
+        guard let readBytes else { return }
+        defer { lastBytes = readBytes; lastAt = now }
+        guard let b = lastBytes, let t = lastAt, now - t >= 0.2 else { return }
+        if readBytes < b {
+            // A new connection (reload, other source): start over.
+            bytesPerSecond = nil
+            return
+        }
+        let v = Double(readBytes - b) / (now - t)
+        if let old = bytesPerSecond { bytesPerSecond = old * 0.7 + v * 0.3 } else { bytesPerSecond = v }
+    }
+
+    /// Seconds loaded ahead: given directly (AVPlayer knows it), or from bytes read but not yet played (VLC).
+    public mutating func ahead(seconds: Double?) { aheadSeconds = seconds.map { max(0, $0) } }
+
+    public mutating func ahead(readBytes: Int64?, playedBytes: Int64?) {
+        guard let r = readBytes, let p = playedBytes, let rate = filmBytesPerSecond, rate > 0 else { return }
+        aheadSeconds = max(0, Double(r - p) / rate)
+    }
+
+    /// A stall is coming: little is loaded ahead and the network brings less than the film needs.
+    public var stallSoon: Bool {
+        guard let a = aheadSeconds, a < 6 else { return false }
+        guard let rate = filmBytesPerSecond, rate > 0, let speed = bytesPerSecond else { return a < 2 }
+        return speed < rate
+    }
+
+    /// "3.2 MB/s" / "850 KB/s" (Western digits).
+    public static func speedText(_ bytesPerSecond: Double?) -> String {
+        guard let v = bytesPerSecond, v.isFinite, v >= 0 else { return "-" }
+        let mb = v / 1_048_576
+        if mb >= 1 { return String(format: "%.1f MB/s", mb) }
+        return "\(Int((v / 1024).rounded())) KB/s"
+    }
+}
+
+// MARK: - Frozen picture (old QB's fault, fixed)
+
+/// The picture stands still while the time (and the sound) goes on.
+///
+/// What old QB did and why the picture stayed frozen: its watchdog waited 3.5 s, then only restarted the video
+/// output (video track off and on) without a seek. A restarted decoder can only start again at the next key frame,
+/// which in web releases is often 5-10 s away, so the picture stayed frozen; and before that key frame came the
+/// watchdog saw "no frames" again and restarted the output again, so on long-GOP files it never came back until a
+/// full reopen (after up to 30 s backoff). Old QB also never seeked on purpose (it feared a tiny sound blip).
+///
+/// Here: a frozen picture is noticed after 1.5 s (VLC refreshes its frame counter about once a second); the first
+/// cure restarts the output AND seeks to the current second (the decoder starts from the key frame before it, so the
+/// picture comes back at once, a few milliseconds of sound at most); if that did not bring frames in 3 s, the same
+/// link is reopened at the same second; only then does it give up (the player keeps the link; he can tap the network
+/// pill to reload). Each cure waits for frames before the next.
+public struct FreezeWatch: Sendable {
+    public enum Cure: Equatable, Sendable { case none, restartAndSeek, reopen, giveUp }
+
+    public static let frozenAfter: TimeInterval = 1.5
+    public static let cureWait: TimeInterval = 3.0
+
+    private var lastFrames: Int?
+    private var lastFrameAt: TimeInterval?
+    private var lastTime: Double?
+    private var everFrames = false
+    private var cures = 0
+    private var lastCureAt: TimeInterval?
+
+    public init() {}
+
+    public mutating func reset() { self = FreezeWatch() }
+
+    /// One reading: frames shown so far, the film's time, and whether it should be moving (playing, not seeking,
+    /// not buffering, app in front).
+    public mutating func feed(frames: Int?, time: Double, moving: Bool, now: TimeInterval) -> Cure {
+        defer { lastTime = time }
+        guard let frames else { return .none }
+        if let l = lastFrames, frames < l {
+            // The counter started over (reopen): fresh start, but the cure count stays.
+            lastFrames = frames
+            lastFrameAt = now
+            return .none
+        }
+        if lastFrames == nil || frames > lastFrames! {
+            if frames > 0 { everFrames = true }
+            lastFrames = frames
+            lastFrameAt = now
+            // Pictures move again for a while: the cures are forgotten.
+            if let c = lastCureAt, now - c > 20 { cures = 0 }
+            return .none
+        }
+        let timeMoving = moving && (lastTime.map { time > $0 + 0.01 } ?? false)
+        guard everFrames, timeMoving, let since = lastFrameAt else {
+            if !moving { lastFrameAt = now }
+            return .none
+        }
+        guard now - since >= Self.frozenAfter else { return .none }
+        if let c = lastCureAt, now - c < Self.cureWait { return .none }
+        lastCureAt = now
+        cures += 1
+        lastFrameAt = now
+        switch cures {
+        case 1: return .restartAndSeek
+        case 2: return .reopen
+        default: return .giveUp
+        }
+    }
+}
+
+// MARK: - Pause / resume sound
+
+/// After pause then play, about a second played with no sound (QBB2-9 on his phone). Causes: the app never set an
+/// audio session for films (so iOS deactivated it on pause and resume waited for it), and VLC's iOS audio output
+/// throws away its buffered sound on pause. The cure: a movie playback session that is kept active while paused
+/// (re-activated shortly after VLC deactivates it), and the resume starts the sound and picture together.
+public enum PauseSound {
+    /// When to re-activate the session after a pause (VLC turns it off from its own thread).
+    public static let keepAliveDelays: [Double] = [0.15, 0.6, 1.5]
+}
+
+// MARK: - Natural end
+
+/// Natural end of a film once the time is past the last seconds (a network file stops a little before its length).
+public enum FilmEnd {
+    public static func reached(time: Double, duration: Double) -> Bool {
+        PlaybackEnd.isNaturalEnd(time: time, duration: duration)
+    }
+}
+
+// MARK: - Black bars inside the picture (item 41)
+
+/// Bars that are part of the video itself (a wide film saved in a 16:9 frame). From the brightness of each row of a
+/// small picture of a frame (0...255), the rows at the top and bottom that are near black are counted. Returns the
+/// share of the height that is real picture (1 = no bars), only when both bars are clear and about equal.
+public enum BlackBars {
+    public static func contentShare(rowLuma: [Double], threshold: Double = 22) -> Double? {
+        let n = rowLuma.count
+        guard n >= 20 else { return nil }
+        var top = 0
+        while top < n / 2, rowLuma[top] <= threshold { top += 1 }
+        var bottom = 0
+        while bottom < n / 2, rowLuma[n - 1 - bottom] <= threshold { bottom += 1 }
+        let t = Double(top) / Double(n), b = Double(bottom) / Double(n)
+        // Thin edges are not bars; very uneven ones are a dark scene, not bars.
+        guard t >= 0.04, b >= 0.04, abs(t - b) <= 0.03, t + b < 0.5 else { return nil }
+        return 1 - t - b
+    }
+}

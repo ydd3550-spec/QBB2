@@ -370,10 +370,10 @@ final class StreamRankingTests: XCTestCase {
         XCTAssertEqual(StreamRanker.audio(of: s("Movie 1080p Dubbed"), original: nil), .dubbed)
     }
 
-    func testRankPutsOriginalFirstAndDropsDubbed() {
+    func testRankPutsOriginalFirstAndDubbedLast() {
         let list = [s("Movie 1080p 🇮🇹 Dubbed", 1), s("Movie 2160p", 2), s("Movie 1080p MULTI", 3),
                     s("Movie.1080p.ENG", 4), s("Movie 720p Hindi", 5)]
-        XCTAssertEqual(StreamRanker.rank(list, original: "en").map(\.url.lastPathComponent), ["4.mkv", "2.mkv", "3.mkv"])
+        XCTAssertEqual(StreamRanker.rank(list, original: "en").map(\.url.lastPathComponent), ["4.mkv", "2.mkv", "3.mkv", "1.mkv", "5.mkv"])
     }
 
     func testDubbedStayOnlyWhenNothingElse() {
@@ -547,8 +547,8 @@ final class ResumeStoreTests: XCTestCase {
         XCTAssertEqual(key.id, "movie-27205")
         store.save(key, position: 600, duration: 6000, at: Date(timeIntervalSince1970: 100))
         XCTAssertEqual(store.resume(key), 600)
-        store.save(key, position: 20, duration: 6000, at: Date(timeIntervalSince1970: 200))
-        XCTAssertNil(store.resume(key), "under 30 s starts from the beginning")
+        store.save(key, position: 8, duration: 6000, at: Date(timeIntervalSince1970: 200))
+        XCTAssertNil(store.resume(key), "under 10 s starts from the beginning")
         store.save(key, position: 5600, duration: 6000, at: Date(timeIntervalSince1970: 300))
         XCTAssertNil(store.resume(key), "92% counts as watched")
         XCTAssertTrue(store.isFinished(key))

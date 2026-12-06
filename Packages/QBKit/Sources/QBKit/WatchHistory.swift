@@ -17,7 +17,7 @@ public struct WatchHistory: Codable, Hashable, Sendable {
         public var marked: Bool
 
         public var key: PlaybackKey { PlaybackKey(tmdbID: item.tmdbID, kind: item.kind, season: season, episode: episode) }
-        public var finished: Bool { marked || (duration > 0 && position >= duration * 0.92) }
+        public var finished: Bool { marked || ResumePolicy.finished(position: position, duration: duration) }
         public var progress: Double { duration > 0 ? min(1, max(0, position / duration)) : 0 }
         public var remaining: Double { max(0, duration - position) }
     }
@@ -39,7 +39,7 @@ public struct WatchHistory: Codable, Hashable, Sendable {
             entries[i].duration = duration
             entries[i].updated = date
             // Watching it again from the start takes it back to متابعة المشاهدة.
-            if entries[i].marked && duration > 0 && position < duration * 0.92 && position >= ResumeStore.minimum {
+            if entries[i].marked && duration > 0 && !ResumePolicy.finished(position: position, duration: duration) && position >= ResumeStore.minimum {
                 entries[i].marked = false
             }
         } else {
@@ -79,7 +79,7 @@ public struct WatchHistory: Codable, Hashable, Sendable {
         entries.removeAll { $0.item.id == item.id && $0.season == nil && $0.marked && $0.position == 0 && $0.duration == 0 }
         for i in entries.indices where entries[i].item.id == item.id {
             entries[i].marked = false
-            if entries[i].duration > 0, entries[i].position >= entries[i].duration * 0.92 {
+            if ResumePolicy.finished(position: entries[i].position, duration: entries[i].duration) {
                 entries[i].position = 0
             }
         }

@@ -1,0 +1,240 @@
+import Foundation
+
+// QBB2-10: one clean list of sources for playing and for downloading. Grouped by picture quality (4K, 1080p, 720p,
+// lower), the best one first and marked, one clean row per file (quality, size, language, add-on name; never the
+// raw release title), duplicates and links already known to be dead left out.
+
+/// Picture tier of a source.
+public enum SourceTier: Int, Comparable, CaseIterable, Sendable {
+    case uhd = 0, fhd, hd, low
+
+    public static func < (a: SourceTier, b: SourceTier) -> Bool { a.rawValue < b.rawValue }
+
+    public static func of(_ quality: Int?) -> SourceTier {
+        switch quality ?? 0 {
+        case 2000...: .uhd
+        case 1000..<2000: .fhd
+        case 700..<1000: .hd
+        default: .low
+        }
+    }
+
+    /// "4K", "1080p", "720p"; the lower group's name is given by the app (in his language).
+    public var label: String? {
+        switch self {
+        case .uhd: "4K"
+        case .fhd: "1080p"
+        case .hd: "720p"
+        case .low: nil
+        }
+    }
+}
+
+/// One row of the list.
+public struct SourceRow: Hashable, Sendable, Identifiable {
+    public var id: String { stream.id }
+    public let stream: AddonStream
+    public let tier: SourceTier
+    /// "4K", "1080p", "720p", "480p", or nil when the add-on does not say.
+    public let qualityLabel: String?
+    /// File size in bytes, when the add-on says it.
+    public let size: Int64?
+    /// Audio languages read from the add-on's words (ISO 639-1), in a fixed order; empty when it says nothing.
+    public let languages: [String]
+    /// More than one sound track (MULTI / Dual).
+    public let multiAudio: Bool
+    /// The add-on it came from.
+    public var addonName: String { stream.addonName }
+    /// The best one to pick (marked in the list).
+    public var best = false
+
+    public var url: URL { stream.url }
+}
+
+public struct SourceGroup: Hashable, Sendable, Identifiable {
+    public var id: Int { tier.rawValue }
+    public let tier: SourceTier
+    public var rows: [SourceRow]
+}
+
+public enum SourceList {
+    /// Size the add-on wrote ("💾 2.3 GB", "Size: 700MB", "1.4 GiB"), in bytes.
+    public static func size(of s: AddonStream) -> Int64? {
+        if let v = s.videoSize, v > 0 { return v }
+        let text = s.name + " " + s.title
+        let pattern = #"(\d+(?:[.,]\d+)?)\s*(TB|TiB|GB|GiB|MB|MiB)\b"#
+        guard let re = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return nil }
+        let ns = text as NSString
+        var best: Int64?
+        for m in re.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+            let num = Double(ns.substring(with: m.range(at: 1)).replacingOccurrences(of: ",", with: ".")) ?? 0
+            let unit = ns.substring(with: m.range(at: 2)).uppercased()
+            let mult: Double
+            switch unit {
+            case "TB", "TIB": mult = 1_099_511_627_776
+            case "GB", "GIB": mult = 1_073_741_824
+            default: mult = 1_048_576
+            }
+            let v = Int64(num * mult)
+            // The file's own size is the largest figure (some add-ons also write a per-episode or pack size).
+            if v > 0 && v < 400 * 1_073_741_824 { best = max(best ?? 0, v) }
+        }
+        return best
+    }
+
+    public static func row(_ s: AddonStream) -> SourceRow {
+        let reading = LanguageTags.read(s.label)
+        let order = ["ar", "en", "ja", "ko", "fr", "es", "de", "it", "tr", "hi", "ru", "pt", "zh"]
+        let langs = reading.languages.sorted { a, b in
+            let ia = order.firstIndex(of: a) ?? 99, ib = order.firstIndex(of: b) ?? 99
+            return ia != ib ? ia < ib : a < b
+        }
+        let q = s.quality
+        return SourceRow(stream: s, tier: SourceTier.of(q), qualityLabel: q.map { SourceBatches.qualityLabel($0) },
+                         size: size(of: s), languages: langs, multiAudio: reading.multi || langs.count > 1)
+    }
+
+    /// The same file offered twice (two add-ons, or the same add-on twice): same link; or the same file name; or
+    /// the same quality and the same size (to the megabyte) from the same host.
+    static func dedupeKey(_ r: SourceRow) -> [String] {
+        var keys = [r.url.absoluteString]
+        let name = r.url.lastPathComponent.lowercased()
+        if name.count >= 12, name.contains(".") { keys.append("n:" + name + ":\(r.size.map { $0 / 1_048_576 } ?? -1)") }
+        if let size = r.size { keys.append("s:\(r.tier.rawValue):\(size / 1_048_576):\(r.url.host ?? "")") }
+        return keys
+    }
+
+    /// Ranked rows (the player's try order: original language first, fast hosts, quality), duplicates and the
+    /// `removed` links (known dead before any try: expired, a web page instead of a video) left out.
+    public static func rows(_ streams: [AddonStream], original: String?, removed: Set<URL> = []) -> [SourceRow] {
+        var seen = Set<String>()
+        var out: [SourceRow] = []
+        for s in StreamRanker.rank(streams, original: original) where !removed.contains(s.url) {
+            let r = row(s)
+            let keys = dedupeKey(r)
+            if keys.contains(where: { seen.contains($0) }) { continue }
+            keys.forEach { seen.insert($0) }
+            out.append(r)
+        }
+        return out
+    }
+
+    /// The best row for his data setting: the first ranked one, but with "balanced" no 4K when a 1080p exists, and
+    /// with "saver" the smallest 720p-or-lower file when one exists (else the smallest file).
+    public static func best(_ rows: [SourceRow], profile: DataProfile = .best) -> SourceRow? {
+        guard let first = rows.first else { return nil }
+        switch profile {
+        case .best:
+            return first
+        case .balanced:
+            return rows.first { $0.tier >= .fhd } ?? first
+        case .saver:
+            let small = rows.filter { $0.tier >= .hd }
+            let pool = small.isEmpty ? rows : small
+            let sized = pool.filter { $0.size != nil }
+            if let s = sized.min(by: { $0.size! < $1.size! }) { return s }
+            return pool.first
+        }
+    }
+
+    /// Groups 4K, 1080p, 720p, lower (only groups that have rows), each in rank order, with the best one marked.
+    public static func groups(_ rows: [SourceRow], profile: DataProfile = .best) -> [SourceGroup] {
+        let pick = best(rows, profile: profile)?.id
+        var groups: [SourceGroup] = []
+        for t in SourceTier.allCases {
+            var list = rows.filter { $0.tier == t }
+            guard !list.isEmpty else { continue }
+            for i in list.indices where list[i].id == pick { list[i].best = true }
+            groups.append(SourceGroup(tier: t, rows: list))
+        }
+        return groups
+    }
+
+    /// The order the player tries links in for his data setting: the profile's best first, then the rank order.
+    public static func tryOrder(_ rows: [SourceRow], profile: DataProfile) -> [SourceRow] {
+        guard profile != .best, let b = best(rows, profile: profile) else { return rows }
+        var list = rows.filter { $0.id != b.id }
+        if profile == .saver {
+            // Smaller files first among the rest too (keeping rank order inside one size class).
+            list = list.enumerated().sorted { a, c in
+                let ta = a.element.tier >= .hd, tc = c.element.tier >= .hd
+                if ta != tc { return ta }
+                return a.offset < c.offset
+            }.map(\.element)
+        } else {
+            list = list.enumerated().sorted { a, c in
+                let ua = a.element.tier == .uhd, uc = c.element.tier == .uhd
+                if ua != uc { return !ua }
+                return a.offset < c.offset
+            }.map(\.element)
+        }
+        return [b] + list
+    }
+}
+
+/// Why a source did not play, in a few words (shown dimmed in its row).
+public enum SourceFailure: String, Codable, Sendable {
+    /// The link's time ran out (signed links).
+    case expired
+    /// The link answers with a web page or an error, not a video.
+    case notVideo
+    /// The server refused (403/404/410/5xx).
+    case refused
+    /// Nothing came in time.
+    case slow
+    /// It opened but stopped / the file is damaged.
+    case broken
+}
+
+// MARK: - Sound language (item 27: dubs are kept and shown)
+
+/// The sound language he prefers (Settings): the film's own, or an Arabic or Turkish dub when a source has one.
+public enum AudioPreference: String, Codable, CaseIterable, Sendable {
+    case original, arabic, turkish
+
+    /// ISO 639-1 of the dub, nil for the original.
+    public var code: String? {
+        switch self {
+        case .original: nil
+        case .arabic: "ar"
+        case .turkish: "tr"
+        }
+    }
+
+    /// The language the player ranks and picks by: the dub he wants, else the film's own.
+    public func target(original: String?) -> String? { code ?? original }
+}
+
+/// What a source's sound is, for its row: the film's own, a dub in one language, several, or unknown.
+public enum SourceAudio: Equatable, Sendable {
+    case original, dub(String), multi, unknown
+
+    public static func of(_ row: SourceRow, original: String?) -> SourceAudio {
+        let langs = row.languages
+        let o = original?.lowercased()
+        if row.multiAudio && langs.count > 1 { return .multi }
+        if let o, langs.contains(o) { return .original }
+        let reading = LanguageTags.read(row.stream.label)
+        if let first = langs.first, (o == nil || first != o) {
+            return reading.dub || o != nil ? .dub(first) : .unknown
+        }
+        if reading.multi { return .multi }
+        return .unknown
+    }
+}
+
+extension AudioTrackPicker {
+    /// The track in the language he prefers (a dub), else the original-language track; `.keep` when the file says
+    /// nothing either way.
+    public static func pick(names: [String], ids: [Int32], original: String?, preferred: AudioPreference) -> Choice {
+        if let code = preferred.code {
+            for (name, id) in zip(names, ids) where id >= 0 && LanguageTags.read(name).languages.contains(code) {
+                return .pick(id)
+            }
+        }
+        let r = pick(names: names, ids: ids, original: original)
+        // A dub he asked for that this file does not have is not "missing": the original is fine.
+        if preferred.code != nil, r == .missing { return .keep }
+        return r
+    }
+}
