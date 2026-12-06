@@ -627,7 +627,9 @@ final class VLCEngine: PlayerEngine {
         guard started else { return }
         let box = Unchecked(player)
         let v = Unchecked(draw)
+        let link = url
         Self.stopping += 1
+        if let link { Self.stoppingLinks[link, default: 0] += 1 }
         // stop() can block for seconds on a dead connection: never on the main thread.
         commands.async {
             box.value.stop()
@@ -635,12 +637,20 @@ final class VLCEngine: PlayerEngine {
             DispatchQueue.main.async {
                 v.value.removeFromSuperview()
                 VLCEngine.stopping = max(0, VLCEngine.stopping - 1)
+                if let link, let n = VLCEngine.stoppingLinks[link] {
+                    if n <= 1 { VLCEngine.stoppingLinks[link] = nil } else { VLCEngine.stoppingLinks[link] = n - 1 }
+                }
             }
         }
     }
 
     /// VLC copies still closing their connection.
     nonisolated(unsafe) static var stopping = 0
+    /// QBB2-14: the links those copies are closing (how many copies per link). Changed on the main thread only.
+    nonisolated(unsafe) static var stoppingLinks: [URL: Int] = [:]
+
+    /// QBB2-14: true while an older VLC copy is still closing this very link.
+    static func isStopping(_ link: URL) -> Bool { (stoppingLinks[link] ?? 0) > 0 }
 
     func captureFrame() async -> UIImage? {
         guard started, !shut, frames > 0, parkedVideo == nil else { return nil }

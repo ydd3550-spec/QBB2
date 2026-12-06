@@ -508,8 +508,9 @@ final class PlayerController: ObservableObject {
     /// `missing` true when every sound track is labeled in another language than the one wanted.
     private func open(_ stream: AddonStream, at start: Double, timeout: TimeInterval, byUser: Bool = false) async -> (engine: PlayerEngine, missing: Bool)? {
         // Wait (briefly) for an older VLC copy closing the same link, so it is never opened twice at once.
+        // QBB2-14: only that link waits (was: any VLC copy closing any link held every open up to 3 s).
         var waited = 0
-        while VLCEngine.stopping > 0, waited < 30, !closed, !Task.isCancelled { try? await Task.sleep(nanoseconds: 100_000_000); waited += 1 }
+        while VLCEngine.isStopping(stream.url), waited < 30, !closed, !Task.isCancelled { try? await Task.sleep(nanoseconds: 100_000_000); waited += 1 }
         let choice = EngineChoice.pick(url: stream.url, nativeFailed: nativeFailed.contains(stream.url))
         let e: PlayerEngine = choice == .native ? NativeEngine() : VLCEngine()
         var playURL = stream.url
