@@ -79,7 +79,6 @@ struct MyBoxView: View {
                 }
                 .animation(Motion.open, value: items.map(\.id))
                 .animation(Motion.open, value: continuing.map(\.id))
-                .noBounce()
             }
             .scrollIndicators(.hidden)
             .scrollsToTopOnReselect(.mybox)
@@ -107,7 +106,6 @@ struct MyBoxView: View {
                     }
                 }
                 .padding(.horizontal, Theme.pad)
-                .noBounce()
             }
             .scrollIndicators(.hidden)
             .frame(height: ContinueCard.height)
@@ -131,7 +129,6 @@ struct MyBoxView: View {
                     }
                 }
                 .padding(.horizontal, Theme.pad)
-                .noBounce()
             }
             .scrollIndicators(.hidden)
             .frame(height: 168)

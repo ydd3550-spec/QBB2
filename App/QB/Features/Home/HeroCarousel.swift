@@ -55,8 +55,8 @@ struct HeroCarousel: View {
                     }
                 } else {
                     let item = model.hero[index]
-                    // The picture and its shading are one layer (Home no longer bounces or pulls to refresh, so it
-                    // never stretches; the stretch below only guards a page that is pulled past its top).
+                    // The picture and its shading are one layer. Home has no pull to refresh; since QBB2-14 it bounces
+                    // again at its top, and the stretch below fills the space a pull opens above the hero.
                     // Scrolling up moves it with the page (no parallax: a picture sliding out under its own shading
                     // left a hard-edged dim copy below the hero).
                     ZStack {

@@ -2,8 +2,8 @@ import SwiftUI
 import QBKit
 
 /// Home: header with pills, full-bleed hero, اقتراحات لك (Picks for you) + moods, then rows in his order.
-/// The header hides while scrolling down and returns at the top. No pull to refresh and no bounce (his rule since
-/// QBB2-9: pages stay still at their edges; Home refreshes quietly on its own).
+/// The header hides while scrolling down and returns at the top. No pull to refresh (Home refreshes quietly on its
+/// own). QBB2-14: the natural iPhone rubber-band bounce is back at the edges (it was off since QBB2-9).
 struct HomeView: View {
     @EnvironmentObject private var app: AppState
     @AppStorage("homeFeed") private var feedRaw = HomeFeed.all.rawValue
@@ -97,7 +97,6 @@ struct HomeView: View {
                     .accessibilityAddTraits(feed == f ? .isSelected : [])
                 }
             }
-            .noBounce()
             .padding(.horizontal, Theme.pad)
         }
         .scrollIndicators(.hidden)
@@ -172,7 +171,6 @@ struct GenrePanel: View {
                             }
                         }
                     }
-                    .noBounce()
                     .padding(.horizontal, Theme.pad)
                     .padding(.top, 12)
                     TabBarSpacer()
@@ -283,7 +281,6 @@ private struct FeedPage: View {
                 TabBarSpacer()
             }
             .animation(Motion.snappy, value: mood)
-            .noBounce()
         }
         .onChange(of: mood) { _, m in
             model.moodSpec = m.map { HomeFeed.moodRow($0, kind: feed.moodKind) }
@@ -330,7 +327,6 @@ private struct FeedPage: View {
                             }
                         }
                     }
-                    .noBounce()
                     .padding(.horizontal, Theme.pad)
                 }
                 .scrollIndicators(.hidden)

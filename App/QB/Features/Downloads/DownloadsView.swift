@@ -36,7 +36,6 @@ struct DownloadsView: View {
                 }
                 TabBarSpacer()
             }
-            .noBounce()
         }
         .scrollIndicators(.hidden)
         .scrollsToTopOnReselect(.downloads)

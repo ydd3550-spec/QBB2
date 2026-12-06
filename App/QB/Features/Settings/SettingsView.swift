@@ -205,7 +205,6 @@ struct SettingsView: View {
                 }
                 .padding(.horizontal, Theme.pad)
                 .padding(.top, 8)
-                .noBounce()
             }
             .scrollIndicators(.hidden)
         }

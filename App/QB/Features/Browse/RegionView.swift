@@ -258,7 +258,6 @@ private struct RegionGrid: View {
                     TabBarSpacer()
                 }
                 .padding(.top, 4)
-                .noBounce()
             }
             .scrollIndicators(.hidden)
         }

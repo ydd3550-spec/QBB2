@@ -421,17 +421,17 @@ final class QBUITests: XCTestCase {
         sleep(1)
         shot("home-end")
 
-        // QBB2-9: no pull to refresh and no bounce. Pulling down at the top does nothing: the page stays still,
-        // no refresh spinner, the hero keeps its place at the very top.
+        // QBB2-14: still no pull to refresh, but Home bounces again (natural iPhone rubber band, off since QBB2-9).
+        // A pull at the top stretches and springs back: once let go, the hero is back at the very top, no spinner.
         scrollToTop()
         let heroTop = el("hero.art").frame.minY
         let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
         let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9))
         from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.3)
-        shot("home-pull-does-nothing")
-        XCTAssertFalse(el("refresh.indicator").exists, "no pull to refresh on Home")
-        XCTAssertEqual(el("hero.art").frame.minY, heroTop, accuracy: 2, "Home does not bounce down when pulled")
         sleep(1)
+        shot("home-pull-bounces-back")
+        XCTAssertFalse(el("refresh.indicator").exists, "no pull to refresh on Home")
+        XCTAssertEqual(el("hero.art").frame.minY, heroTop, accuracy: 2, "Home bounces back to its top after a pull")
 
         // Settings sheet.
         tap("home.settings")

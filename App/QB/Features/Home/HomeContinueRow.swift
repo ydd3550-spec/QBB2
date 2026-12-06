@@ -24,7 +24,6 @@ struct HomeContinueRow: View {
                         }
                     }
                     .padding(.horizontal, Theme.pad)
-                    .noBounce()
                 }
                 .scrollIndicators(.hidden)
                 .frame(height: ContinueCard.height)

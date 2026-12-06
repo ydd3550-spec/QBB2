@@ -159,7 +159,6 @@ struct ExternalPlayersPage: View {
                     }
                 }
                 .padding(.horizontal, Theme.pad)
-                .noBounce()
             }
             .scrollIndicators(.hidden)
         }
