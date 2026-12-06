@@ -11,6 +11,8 @@ struct GalleryViewer: View {
     @State private var dragY: CGFloat = 0
     @State private var zoomed = false
     @State private var chrome = true
+    /// QBB2-15: set while a flicked photo flies off (the backdrop fades out with it).
+    @State private var leaving = false
 
     init(request: GalleryRequest) {
         self.request = request
@@ -18,7 +20,7 @@ struct GalleryViewer: View {
     }
 
     var body: some View {
-        let fade = 1 - min(0.7, Double(abs(dragY)) / 500)
+        let fade = leaving ? 0 : 1 - min(0.7, Double(abs(dragY)) / 500)
         ZStack {
             Color.black.opacity(fade).ignoresSafeArea()
             TabView(selection: $index) {
@@ -71,14 +73,34 @@ struct GalleryViewer: View {
                 dragY = v.translation.height
             }
             .onEnded { v in
-                guard !zoomed else { return }
+                guard !zoomed, !leaving else { return }
+                let speed = Double(v.velocity.height)
                 if abs(dragY) > 120 || abs(v.predictedEndTranslation.height) > 420 {
                     Haptics.press()
-                    dismiss()
-                } else {
-                    withAnimation(Motion.snappy) { dragY = 0 }
+                    flyAway(speed: speed, predicted: Double(v.predictedEndTranslation.height))
+                } else if dragY != 0 {
+                    // QBB2-15: back to the middle from the finger's speed (still moving away = negative).
+                    let rel = FlingMotion.relativeVelocity(-speed * (dragY > 0 ? 1 : -1), distance: Double(dragY))
+                    withAnimation(Motion.reduceMotion ? Motion.fade : .interpolatingSpring(Self.settle, initialVelocity: rel)) { dragY = 0 }
                 }
             }
+    }
+
+    private static let settle = Spring(duration: 0.3, bounce: 0)
+
+    /// QBB2-15: the photo keeps going the way (and at the speed) it was flicked, off the screen, and only then does
+    /// the viewer close (it used to start the system's slide from the drag position, the jump on dismiss).
+    private func flyAway(speed: Double, predicted: Double) {
+        if Motion.reduceMotion || dragY == 0 { dismiss(); return }
+        leaving = true
+        let target = FlingMotion.exitTarget(current: Double(dragY), predicted: predicted, offscreen: 1200)
+        let toward = speed * (target >= 0 ? 1 : -1)
+        let rel = FlingMotion.relativeVelocity(max(0, toward), distance: target - Double(dragY))
+        withAnimation(.interpolatingSpring(Self.settle, initialVelocity: rel), completionCriteria: .logicallyComplete) {
+            dragY = CGFloat(target)
+        } completion: {
+            dismiss()
+        }
     }
 }
 

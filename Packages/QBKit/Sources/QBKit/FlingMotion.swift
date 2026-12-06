@@ -12,6 +12,17 @@ public enum FlingMotion {
         let v = pointsPerSecond / abs(distance)
         return min(limit, max(-limit, v))
     }
+
+    /// QBB2-15: where a view flicked away should end up (signed, in points): past `offscreen` in the direction it
+    /// was going (the projected end first, then where it is now), or further if the flick projects further.
+    /// 0 when there is no direction at all.
+    public static func exitTarget(current: Double, predicted: Double, offscreen: Double) -> Double {
+        let p = predicted.isFinite ? predicted : 0
+        let c = current.isFinite ? current : 0
+        let dir: Double = p != 0 ? (p > 0 ? 1 : -1) : (c > 0 ? 1 : (c < 0 ? -1 : 0))
+        guard dir != 0 else { return 0 }
+        return dir * max(abs(offscreen), abs(p), abs(c))
+    }
 }
 
 /// QBB2-15: the player's progress bar drag. A touch that starts on (or near) the knob grabs it where it is, so the

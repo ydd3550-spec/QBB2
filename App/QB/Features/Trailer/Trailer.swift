@@ -502,21 +502,33 @@ struct TrailerModal: View {
             .onEnded { v in
                 guard !closing else { return }
                 let projected = v.predictedEndTranslation.height
+                let speed = Double(v.velocity.height)
                 if drag > 120 || projected > 320 {
-                    close()
+                    close(flick: speed, projected: Double(projected))
                 } else {
-                    withAnimation(.interpolatingSpring(mass: 1, stiffness: 520, damping: 42)) { drag = 0 }
+                    // QBB2-15: springs back from the finger's speed (still moving down = away from the rest spot).
+                    let rel = FlingMotion.relativeVelocity(-speed, distance: Double(drag))
+                    withAnimation(.interpolatingSpring(mass: 1, stiffness: 520, damping: 42, initialVelocity: rel)) { drag = 0 }
                 }
             }
     }
 
-    private func close() {
+    /// `flick`: the finger's downward speed when the swipe closed it (nil for the X, a tap outside, a failed load).
+    private func close(flick: Double? = nil, projected: Double = 0) {
         guard !closing else { return }
         closing = true
         Haptics.press()
         engine.setPlaying(false)
         if full { Orientation.set(.portrait) }
-        let anim: Animation = Motion.reduceMotion ? .easeIn(duration: 0.15) : .interpolatingSpring(mass: 1, stiffness: 900, damping: 60)
+        let reduce = Motion.reduceMotion
+        // QBB2-15: a swipe that closes it lets the window keep going down at the finger's speed while it fades
+        // (it used to stop where the finger let go).
+        if let flick, !reduce, drag > 0 {
+            let target = FlingMotion.exitTarget(current: Double(drag), predicted: max(projected, Double(drag)), offscreen: Double(drag) + 240)
+            let rel = FlingMotion.relativeVelocity(max(0, flick), distance: target - Double(drag))
+            withAnimation(.interpolatingSpring(mass: 1, stiffness: 900, damping: 60, initialVelocity: rel)) { drag = CGFloat(target) }
+        }
+        let anim: Animation = reduce ? .easeIn(duration: 0.15) : .interpolatingSpring(mass: 1, stiffness: 900, damping: 60)
         withAnimation(anim, completionCriteria: .logicallyComplete) {
             progress = 0
             full = false

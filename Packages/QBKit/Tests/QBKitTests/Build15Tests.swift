@@ -90,3 +90,29 @@ final class Build15ScrubTests: XCTestCase {
         XCTAssertTrue(ScrubDrag.isCancelled(verticalTravel: -120))
     }
 }
+
+/// QBB2-15 item 4: a flicked photo / trailer keeps going the way it was thrown.
+final class Build15FlingTests: XCTestCase {
+    func testFlickDownGoesOffScreenDown() {
+        XCTAssertEqual(FlingMotion.exitTarget(current: 150, predicted: 600, offscreen: 1200), 1200)
+    }
+
+    func testFlickUpGoesOffScreenUp() {
+        XCTAssertEqual(FlingMotion.exitTarget(current: -130, predicted: -500, offscreen: 1200), -1200)
+    }
+
+    func testAStrongFlickGoesAsFarAsItProjects() {
+        XCTAssertEqual(FlingMotion.exitTarget(current: 200, predicted: 1800, offscreen: 1200), 1800)
+    }
+
+    func testNoProjectionUsesWhereItIs() {
+        XCTAssertEqual(FlingMotion.exitTarget(current: -140, predicted: 0, offscreen: 900), -900)
+        XCTAssertEqual(FlingMotion.exitTarget(current: 0, predicted: 0, offscreen: 900), 0)
+        XCTAssertEqual(FlingMotion.exitTarget(current: .nan, predicted: .infinity, offscreen: 900), 0)
+    }
+
+    func testReleaseSpeedIsCarriedTowardTheExit() {
+        // 150 → 1200 is 1050 pt; a 2100 pt/s flick starts the spring at 2 distances per second.
+        XCTAssertEqual(FlingMotion.relativeVelocity(2100, distance: 1050), 2, accuracy: 0.0001)
+    }
+}
