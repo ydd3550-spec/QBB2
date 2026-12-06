@@ -7,7 +7,10 @@ import QBKit
 /// add-ons and the suggested ones), history, version.
 struct SettingsPanel: View {
     @EnvironmentObject private var app: AppState
-    @State private var shown = false
+    /// QBB2-13: the language just changed (the whole app is rebuilt for it): the panel is back at once, already
+    /// open, instead of sliding in again (like RootView.didLaunch for the launch animation).
+    static var reopenInstantly = false
+    @State private var shown = SettingsPanel.reopenInstantly
     @State private var drag: CGFloat = 0
     @Environment(\.layoutDirection) private var direction
 
@@ -36,6 +39,11 @@ struct SettingsPanel: View {
         }
         .ignoresSafeArea(.keyboard)
         .onAppear {
+            if SettingsPanel.reopenInstantly {
+                SettingsPanel.reopenInstantly = false
+                shown = true
+                return
+            }
             withAnimation(Motion.reduceMotion ? Motion.fade : Motion.smoothOut(0.32)) { shown = true }
         }
         .accessibilityAddTraits(.isModal)
@@ -72,6 +80,18 @@ struct SettingsView: View {
 
     @ObservedObject private var prefs = PlaybackPrefs.shared
 
+    /// QBB2-13: the new language is applied without animation (the whole app is rebuilt for it; inside the segment's
+    /// animation every screen cross-faded, a visible hitch), and Settings stays open over the rebuilt app.
+    private var languageChoice: Binding<AppLanguage> {
+        Binding(get: { app.language }, set: { lang in
+            guard lang != app.language else { return }
+            SettingsPanel.reopenInstantly = true
+            var t = Transaction()
+            t.disablesAnimations = true
+            withTransaction(t) { app.language = lang }
+        })
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
@@ -88,7 +108,7 @@ struct SettingsView: View {
                 VStack(alignment: .leading, spacing: 22) {
                     group(L("عام")) {
                         row(icon: "globe", title: L("اللغة")) {
-                            Segmented(options: AppLanguage.allCases, title: { $0.nativeName }, selection: $app.language, idPrefix: "settings.lang")
+                            Segmented(options: AppLanguage.allCases, title: { $0.nativeName }, selection: languageChoice, idPrefix: "settings.lang")
                                 .frame(width: 180)
                         }
                     }
