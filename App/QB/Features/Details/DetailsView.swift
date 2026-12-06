@@ -112,6 +112,9 @@ private struct DetailsContent: View {
             Task { @MainActor in openMs = ms }
         }
         .task { await model.load() }
+        // The 4K check: starts once it knows what to ask (a series waits for its seasons), runs off the main
+        // thread, and is cancelled when the page closes.
+        .task(id: model.uhdTargetID) { await model.checkUHD() }
         .sheet(isPresented: Binding(get: { pickDownload != nil }, set: { if !$0 { pickDownload = nil } })) {
             if let t = pickDownload {
                 DownloadPicker(item: item, season: t.season, episode: t.episode, episodeName: t.name) { pickDownload = nil }
@@ -202,8 +205,15 @@ private struct DetailsContent: View {
                     ForEach(Array(chips.enumerated()), id: \.offset) { i, c in
                         InfoChip(text: c.text, icon: c.icon, strong: c.strong, index: i)
                     }
+                    // QBB2-10: 4K, last on the line, only when one of his add-ons has it. It sits below the
+                    // buttons, so nothing above it moves; with no 4K there is no gap.
+                    if model.has4K {
+                        UHDBadge()
+                            .transition(.opacity)
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .animation(Motion.fade, value: model.has4K)
             }
             if let genres = model.details?.genres, !genres.isEmpty {
                 FlowLayout(spacing: 8) {
@@ -675,6 +685,26 @@ private struct DetailsContent: View {
                 .padding(.horizontal, Theme.pad)
             }
         }
+    }
+}
+
+/// The small 4K badge (as on Apple TV and Netflix): white letters in a thin white outline on black, continuous
+/// corners, as tall as the line's text. Black and white only.
+private struct UHDBadge: View {
+    var body: some View {
+        Text(verbatim: "4K")
+            .font(.system(size: 11, weight: .heavy))
+            .foregroundStyle(Color.white)
+            .padding(.horizontal, 6)
+            .frame(height: 18)
+            .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(Color.white.opacity(0.9), lineWidth: 1))
+            .environment(\.layoutDirection, .leftToRight)
+            // Centred on the 28pt chips of the same line (the line places items at the top).
+            .frame(height: 28)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(L("متوفر بدقة 4K"))
+            .accessibilityIdentifier("details.uhd")
     }
 }
 
