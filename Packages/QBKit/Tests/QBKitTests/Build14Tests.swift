@@ -1,0 +1,91 @@
+import Foundation
+import XCTest
+@testable import QBKit
+
+/// QBB2-14: the subtitle sync's refine step finds each nearest line start by halving instead of a full scan; the
+/// answers must be exactly the old ones.
+final class SubtitleSyncSpeedTests: XCTestCase {
+    /// A small repeatable generator (the same numbers every run).
+    struct Seeded {
+        var state: UInt64
+        mutating func next() -> UInt64 {
+            state = state &* 6364136223846793005 &+ 1442695040888963407
+            return state >> 33
+        }
+        mutating func unit() -> Double { Double(next() % 1_000_000) / 1_000_000 }
+    }
+
+    func testNearestMatchesTheFullScanIncludingTiesAndDuplicates() {
+        var r = Seeded(state: 42)
+        for round in 0..<400 {
+            let n = Int(r.next() % 40)
+            // Quarter-second steps make exact ties and repeated values common.
+            var list = (0..<n).map { _ in Double(r.next() % 200) * 0.25 }
+            list.sort()
+            for _ in 0..<30 {
+                let x = Double(r.next() % 220) * 0.125 - 1
+                let old = list.min(by: { abs($0 - x) < abs($1 - x) })
+                XCTAssertEqual(SubtitleSync.nearest(list, to: x), old, "round \(round) x \(x) in \(list)")
+            }
+        }
+        XCTAssertNil(SubtitleSync.nearest([], to: 3))
+        XCTAssertEqual(SubtitleSync.nearest([1, 3], to: 2), 1, "a tie takes the lower one, as before")
+    }
+
+    /// The old alignScored, verbatim (refine by full scan), to compare against.
+    private func oldAlignScored(_ a: [Double], to b: [Double], range: Double = 30, step: Double = 0.05) -> (offset: Double, score: Double)? {
+        guard a.count >= 4, b.count >= 4 else { return nil }
+        let sa = a.sorted(), sb = b.sorted()
+        func score(_ shift: Double) -> Int {
+            var n = 0, j = 0
+            for t in sb {
+                let x = t + shift
+                while j < sa.count && sa[j] < x - 0.3 { j += 1 }
+                if j < sa.count && abs(sa[j] - x) <= 0.3 { n += 1 }
+            }
+            return n
+        }
+        var bestShift = 0.0, bestScore = -1, second = -1
+        var shift = -range
+        var scores: [(Double, Int)] = []
+        while shift <= range + 1e-9 {
+            let s = score(shift)
+            scores.append((shift, s))
+            if s > bestScore { bestScore = s; bestShift = shift }
+            shift += step
+        }
+        for (sh, s) in scores where abs(sh - bestShift) > 1.0 { second = max(second, s) }
+        let needed = max(3, Int(Double(min(sa.count, sb.count)) * 0.25))
+        guard bestScore >= needed, Double(bestScore) >= Double(max(second, 1)) * 1.5 else { return nil }
+        let fit = Double(bestScore) / Double(max(1, min(sa.count, sb.count)))
+        var diffs: [Double] = []
+        for t in sb {
+            let x = t + bestShift
+            if let m = sa.min(by: { abs($0 - x) < abs($1 - x) }), abs(m - x) <= 0.3 { diffs.append(m - t) }
+        }
+        guard !diffs.isEmpty else { return (bestShift, fit) }
+        return ((diffs.reduce(0, +) / Double(diffs.count) * 100).rounded() / 100, fit)
+    }
+
+    func testAlignScoredGivesTheOldAnswers() {
+        var r = Seeded(state: 7)
+        var compared = 0
+        for _ in 0..<60 {
+            // A film's line starts, and a second file of the same dialogue shifted, with a little jitter, some
+            // lines missing and some extra.
+            var t = 0.0
+            var a: [Double] = []
+            for _ in 0..<(40 + Int(r.next() % 160)) { t += 1 + r.unit() * 4; a.append(t) }
+            let shift = (r.unit() - 0.5) * 40
+            var b: [Double] = []
+            for x in a where r.unit() > 0.15 { b.append(x - shift + (r.unit() - 0.5) * 0.2) }
+            for _ in 0..<Int(r.next() % 8) { b.append(r.unit() * t) }
+            let old = oldAlignScored(a, to: b)
+            let new = SubtitleSync.alignScored(a, to: b)
+            XCTAssertEqual(old?.offset, new?.offset)
+            XCTAssertEqual(old?.score, new?.score)
+            if old != nil { compared += 1 }
+        }
+        XCTAssertGreaterThan(compared, 30, "most cases really line up (the refine step is exercised)")
+    }
+}
