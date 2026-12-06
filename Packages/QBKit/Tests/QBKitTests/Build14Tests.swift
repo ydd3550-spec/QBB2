@@ -120,3 +120,66 @@ final class SearchRankSpeedTests: XCTestCase {
         XCTAssertEqual(SmartSearch.rank([], query: "dune"), [])
     }
 }
+
+/// QBB2-14: the download link search checks links several at a time but still takes the best-ranked live one.
+final class OrderedProbeTests: XCTestCase {
+    actor Counter {
+        var running = 0, peak = 0, started: [Int] = []
+        func begin(_ i: Int) { running += 1; peak = max(peak, running); started.append(i) }
+        func end() { running -= 1 }
+    }
+
+    /// 10 links, the first 8 slow (dead or timing out), 9th and 10th alive: the 9th is chosen (rank order, not
+    /// the first to answer), and the whole check takes about two rounds, not ten.
+    func testBestRankedAliveWinsAndChecksOverlap() async {
+        let alive: Set<Int> = [8, 9]
+        let counter = Counter()
+        let start = Date()
+        let pick = await OrderedProbe.firstPassing(count: 10, limit: 6) { i in
+            await counter.begin(i)
+            // The live 10th answers first of all; the dead ones are slow.
+            let ms: UInt64 = i == 9 ? 5 : (alive.contains(i) ? 60 : 150)
+            try? await Task.sleep(nanoseconds: ms * 1_000_000)
+            await counter.end()
+            return alive.contains(i)
+        }
+        let took = Date().timeIntervalSince(start)
+        XCTAssertEqual(pick, 8)
+        let peak = await counter.peak
+        XCTAssertLessThanOrEqual(peak, 6, "never more than the limit at once")
+        XCTAssertGreaterThan(peak, 1, "checks really overlap")
+        XCTAssertLessThan(took, 1.0, "about two rounds (one at a time: 8 × 150 ms + 60 ms ≈ 1.3 s)")
+    }
+
+    /// Same answer as checking one after another, for every pattern of live links.
+    func testSameAnswerAsOneByOne() async {
+        for mask in 0..<(1 << 7) {
+            let alive = (0..<7).filter { mask & (1 << $0) != 0 }
+            let expected = alive.first
+            let pick = await OrderedProbe.firstPassing(count: 7, limit: 3) { i in
+                try? await Task.sleep(nanoseconds: UInt64((7 - i) * 200_000))
+                return alive.contains(i)
+            }
+            XCTAssertEqual(pick, expected, "alive \(alive)")
+        }
+    }
+
+    func testNoneAliveOrEmpty() async {
+        let none = await OrderedProbe.firstPassing(count: 5, limit: 2) { _ in false }
+        XCTAssertNil(none)
+        let empty = await OrderedProbe.firstPassing(count: 0, limit: 4) { _ in true }
+        XCTAssertNil(empty)
+    }
+
+    /// The first link alive: answered without waiting for the slow ones behind it (they are cancelled).
+    func testEarlyAnswerCancelsTheRest() async {
+        let start = Date()
+        let pick = await OrderedProbe.firstPassing(count: 6, limit: 6) { i in
+            if i == 0 { return true }
+            try? await Task.sleep(nanoseconds: 3_000_000_000)   // ends early when cancelled
+            return false
+        }
+        XCTAssertEqual(pick, 0)
+        XCTAssertLessThan(Date().timeIntervalSince(start), 1.0)
+    }
+}
