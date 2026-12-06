@@ -84,6 +84,14 @@ final class PlayerController: ObservableObject {
     @Published private(set) var ended = false
     @Published private(set) var cropping = false
     @Published private(set) var tryLog: [String] = []
+    /// QBB2-14: what the preparing screen says. The link being tried now (nil between tries), a word on its step
+    /// (a torrent being readied on the debrid service), how many add-ons were asked, and how many answered.
+    @Published private(set) var attempt: AddonStream?
+    @Published private(set) var attemptNote: String?
+    @Published private(set) var addonsAsked = 0
+    @Published private(set) var answeredCount = 0
+    /// QBB2-14: "مصدر ثاني" on the preparing screen: the link being tried is let go now and the next one starts.
+    private var skipRequested = false
 
     let request: PlaybackRequest
     /// Holds the engines' views: the playing one on top, a replacement under it during a switch.
@@ -110,7 +118,6 @@ final class PlayerController: ObservableObject {
     private var closed = false
     private var round = 0
     private var addonsDone = false
-    private var answeredCount = 0
     private var probes: [URL: Probe] = [:]
     private var probeInfo: [URL: (size: Int64?, type: String?)] = [:]
     /// QBB2-14: where a link finally leads after its redirects (read once: by the quick check, or for a debrid link
@@ -249,6 +256,9 @@ final class PlayerController: ObservableObject {
         userTookOver = false
         answeredCount = 0
         addonsDone = false
+        attempt = nil
+        attemptNote = nil
+        addonsAsked = jobs.count
         let total = jobs.count
         let client = PlaybackServices.addonClient
         fetchTask?.cancel()
@@ -291,7 +301,11 @@ final class PlayerController: ObservableObject {
             tried.insert(s.url)
             sourceNumber = tried.count
             guard lock.beginSwitch(token, tried.count == 1 ? .preparing : .languageMismatch) else { break }
-            let outcome = await open(s, at: start, timeout: limit)
+            attempt = s
+            attemptNote = nil
+            let outcome = await open(s, at: start, timeout: limit, skippable: true)
+            attempt = nil
+            attemptNote = nil
             lock.endSwitch(token)
             // A 4K link that timed out: the other 4K links go to the end (the likeliest to time out too).
             if outcome == nil, failures[s.url] == .slow, SourceTier.of(s.quality) == .uhd, !demotedTiers.contains(.uhd) {
@@ -534,7 +548,9 @@ final class PlayerController: ObservableObject {
 
     /// Opens one link under the current picture, muted. Returns the engine once it shows real frames, with
     /// `missing` true when every sound track is labeled in another language than the one wanted.
-    private func open(_ stream: AddonStream, at start: Double, timeout: TimeInterval, byUser: Bool = false) async -> (engine: PlayerEngine, missing: Bool)? {
+    private func open(_ stream: AddonStream, at start: Double, timeout: TimeInterval, byUser: Bool = false,
+                      skippable: Bool = false) async -> (engine: PlayerEngine, missing: Bool)? {
+        if skippable { skipRequested = false }
         // Wait (briefly) for an older VLC copy closing the same link, so it is never opened twice at once.
         var waited = 0
         while VLCEngine.stopping > 0, waited < 30, !closed, !Task.isCancelled { try? await Task.sleep(nanoseconds: 100_000_000); waited += 1 }
@@ -570,6 +586,7 @@ final class PlayerController: ObservableObject {
         var end = "timeout"
         while Date() < deadline {
             if closed || Task.isCancelled || (userTookOver && !byUser) { end = "cancelled"; break }
+            if skippable && skipRequested { end = "skipped"; break }
             if case .some(.dead) = probes[stream.url] { end = "dead-check"; break }
             if case .failed(let why) = e.state {
                 end = why
@@ -586,7 +603,8 @@ final class PlayerController: ObservableObject {
                     nativeFailed.insert(stream.url)
                     discard(e)
                     note(stream.url, "native failed: \(why), VLC")
-                    return await open(stream, at: start, timeout: max(8, deadline.timeIntervalSinceNow), byUser: byUser)
+                    return await open(stream, at: start, timeout: max(8, deadline.timeIntervalSinceNow), byUser: byUser,
+                                      skippable: skippable)
                 }
                 break
             }
@@ -609,7 +627,7 @@ final class PlayerController: ObservableObject {
             try? await Task.sleep(nanoseconds: 80_000_000)
         }
         note(stream.url, String(format: "%@ %.1fs", end, Date().timeIntervalSince(began)))
-        if end != "cancelled" {
+        if end != "cancelled" && end != "skipped" {
             // No connection: the link is not blamed (it is tried again when the network is back).
             if !NetPath.shared.online { tried.remove(stream.url) }
             else { failures[stream.url] = end == "timeout" ? .slow : (end == "dead-check" ? (failures[stream.url] ?? .refused) : .broken) }
@@ -617,6 +635,14 @@ final class PlayerController: ObservableObject {
         discard(e)
         if let c = cached { StreamCache.shared.close(c) }
         return nil
+    }
+
+    /// QBB2-14: "مصدر ثاني" while preparing: the link being tried now is let go (not marked as failed) and the next
+    /// one starts at once. Does nothing mid-film or when he picked a link himself.
+    func skipCurrentAttempt() {
+        guard attempt != nil, !userTookOver, phase == .checking else { return }
+        skipRequested = true
+        Haptics.tick()
     }
 
     /// QBB2-14: one session for following a debrid link (the service may take a few seconds to answer).
@@ -634,6 +660,8 @@ final class PlayerController: ObservableObject {
     private func resolveOrigin(_ stream: AddonStream, timeout: TimeInterval) async -> URL? {
         if let r = resolvedURLs[stream.url] { return r }
         guard LinkCheck.isDebridResolve(stream.url) else { return stream.url }
+        attemptNote = L("يجهّز التورنت عبر %@…", LinkCheck.debridService(of: stream.url) ?? "Debrid")
+        defer { attemptNote = nil }
         let h = await LinkCheck.readHead(url: stream.url, headers: stream.headers, session: Self.resolveSession,
                                          timeout: min(12, max(3, timeout)))
         guard !closed, !Task.isCancelled else { return nil }

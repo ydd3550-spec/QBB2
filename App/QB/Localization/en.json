@@ -282,5 +282,11 @@
   "شغّل المدبلج العربي أول": "Play Arabic dub first",
   "متوفر بدقة 4K": "Available in 4K",
   "ترجم": "Translate",
-  "النص الأصلي": "Show original"
+  "النص الأصلي": "Show original",
+  "يجرب المصدر %@ من %@": "Trying source %@ of %@",
+  "يدوّر بالإضافات %@/%@": "Searching add-ons %@/%@",
+  "لقى %@ رابط": "Found %@ links",
+  "تورنت عبر %@": "Torrent via %@",
+  "رابط مباشر": "Direct link",
+  "يجهّز التورنت عبر %@…": "Preparing the torrent via %@…"
 }

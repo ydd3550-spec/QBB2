@@ -328,6 +328,17 @@ extension LinkCheck {
         return debridNames.contains { rest.hasPrefix($0 + "/") }
     }
 
+    /// The debrid service a resolve link names, as the service writes its name ("Real-Debrid"); nil for other links.
+    public static func debridService(of url: URL) -> String? {
+        let p = url.path.lowercased()
+        guard isDebridResolve(url), let r = p.range(of: "/resolve/") else { return nil }
+        let rest = p[r.upperBound...]
+        let names = ["realdebrid": "Real-Debrid", "alldebrid": "AllDebrid", "premiumize": "Premiumize",
+                     "debridlink": "Debrid-Link", "torbox": "TorBox", "easydebrid": "EasyDebrid", "offcloud": "Offcloud",
+                     "putio": "Put.io"]
+        return debridNames.first { rest.hasPrefix($0 + "/") }.flatMap { names[$0] }
+    }
+
     /// A torrent link of the app's own (magnet), played through his debrid service.
     public static func isMagnet(_ url: URL) -> Bool { url.scheme?.lowercased() == "magnet" }
 

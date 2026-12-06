@@ -18,6 +18,8 @@ struct PreparingView: View {
     /// تبديل المصدر fades in about 2 s after the screen opens, one second after the pill says which source loads
     /// (its space is kept from the start).
     @State private var changeShown = false
+    /// QBB2-14: "مصدر ثاني" (skip the link being tried) shows after 15 s of preparing.
+    @State private var skipShown = false
 
     private var details: MediaDetails? { request.details }
     /// Mid-film switch (item 14b): the film's own picture, a clear bar, and the source being opened.
@@ -196,6 +198,29 @@ struct PreparingView: View {
         return L("جارٍ تحميل %@", "\(q) · \(t.addonName)")
     }
 
+    /// QBB2-14: the step the preparing is at, in plain words: the add-ons answering, the links found, then the one
+    /// being tried (its number, quality, add-on and kind). Empty for the first moment (the pill says "preparing").
+    private var statusLine: String {
+        if let s = player.attempt {
+            let head = L("يجرب المصدر %@ من %@", "\(max(1, player.sourceNumber))", "\(max(player.sourceNumber, player.found))")
+            if let note = player.attemptNote { return head + " · " + note }
+            let q = s.quality.map { $0 >= 2000 ? "4K" : "\($0)p" } ?? L("جودة غير معروفة")
+            return [head, q, s.addonName, Self.kind(s.url)].joined(separator: " · ")
+        }
+        guard player.phase == .searching || player.phase == .checking else { return "" }
+        if player.addonsAsked > 0, player.answeredCount < player.addonsAsked {
+            return L("يدوّر بالإضافات %@/%@", "\(player.answeredCount)", "\(player.addonsAsked)")
+        }
+        if player.found > 0 { return L("لقى %@ رابط", "\(player.found)") }
+        return ""
+    }
+
+    /// "تورنت عبر Real-Debrid" for a torrent played through a debrid service, else "رابط مباشر".
+    static func kind(_ url: URL) -> String {
+        if LinkCheck.isTorrent(url) { return L("تورنت عبر %@", LinkCheck.debridService(of: url) ?? "Debrid") }
+        return L("رابط مباشر")
+    }
+
     private var progressBlock: some View {
         VStack(spacing: 12) {
             if switching || player.switchTarget != nil {
@@ -216,36 +241,72 @@ struct PreparingView: View {
                 }
             } else {
                 LoadingLine(width: 176)
-                SourcePill(number: player.sourceNumber)
+                SourcePill(number: player.sourceNumber, status: statusLine)
             }
             // Always laid out (opacity only), so nothing above it shifts when it appears.
-            Button {
-                Haptics.press()
-                onOtherSource()
-            } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "rectangle.on.rectangle")
-                        .font(.system(size: 13, weight: .semibold))
-                    Text(L("تبديل المصدر"))
-                        .font(.system(size: 14, weight: .semibold))
-                        .lineLimit(1)
+            HStack(spacing: 8) {
+                Button {
+                    Haptics.press()
+                    onOtherSource()
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "rectangle.on.rectangle")
+                            .font(.system(size: 13, weight: .semibold))
+                        Text(L("تبديل المصدر"))
+                            .font(.system(size: 14, weight: .semibold))
+                            .lineLimit(1)
+                    }
+                    .foregroundStyle(Color.white)
+                    .padding(.horizontal, 16)
+                    .frame(height: 36)
+                    .background(SiteGlass(shape: Capsule()))
+                    .contentShape(Capsule())
                 }
-                .foregroundStyle(Color.white)
-                .padding(.horizontal, 16)
-                .frame(height: 36)
-                .background(SiteGlass(shape: Capsule()))
-                .contentShape(Capsule())
+                .buttonStyle(FlatPressStyle())
+                .opacity(changeShown && !switching ? 1 : 0)
+                .allowsHitTesting(changeShown && !switching)
+                .accessibilityHidden(!changeShown)
+                .accessibilityIdentifier("prepare.changeSource")
+                .task {
+                    try? await Task.sleep(nanoseconds: 2_000_000_000)
+                    withAnimation(.easeOut(duration: 0.2)) { changeShown = true }
+                }
+                // QBB2-14: after 15 s, "مصدر ثاني" lets go of the link being tried and starts the next one (laid
+                // out from the start too, opacity only).
+                Button {
+                    Haptics.press()
+                    player.skipCurrentAttempt()
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "forward.end.fill")
+                            .font(.system(size: 13, weight: .semibold))
+                        Text(L("مصدر ثاني"))
+                            .font(.system(size: 14, weight: .semibold))
+                            .lineLimit(1)
+                    }
+                    .foregroundStyle(Color.white)
+                    .padding(.horizontal, 16)
+                    .frame(height: 36)
+                    .background(SiteGlass(shape: Capsule()))
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(FlatPressStyle())
+                .opacity(skipVisible ? 1 : 0)
+                .allowsHitTesting(skipVisible)
+                .accessibilityHidden(!skipVisible)
+                .accessibilityIdentifier("prepare.nextSource")
             }
-            .buttonStyle(FlatPressStyle())
-            .opacity(changeShown && !switching ? 1 : 0)
-            .allowsHitTesting(changeShown && !switching)
-            .accessibilityHidden(!changeShown)
-            .accessibilityIdentifier("prepare.changeSource")
+            .animation(.easeOut(duration: 0.2), value: skipVisible)
             .task {
-                try? await Task.sleep(nanoseconds: 2_000_000_000)
-                withAnimation(.easeOut(duration: 0.2)) { changeShown = true }
+                try? await Task.sleep(nanoseconds: 15_000_000_000)
+                guard !Task.isCancelled else { return }
+                skipShown = true
             }
         }
+    }
+
+    private var skipVisible: Bool {
+        skipShown && !switching && player.switchTarget == nil && player.phase == .checking && player.attempt != nil
     }
 
     // MARK: calm ending when nothing can play
@@ -336,10 +397,13 @@ private struct KenBurnsImage: View {
 /// opened now: 1, then 2...). Fixed height; its width eases to the new words, nothing else moves.
 private struct SourcePill: View {
     let number: Int
+    /// QBB2-14: the step in words (add-ons, links found, the link being tried); empty = the old wording.
+    var status: String = ""
     @State private var loading = false
 
     private var words: String {
-        loading ? L("جارٍ التحميل من المصدر %@...", "\(max(1, number))") : L("جارٍ تجهيز البث...")
+        if !status.isEmpty { return status }
+        return loading ? L("جارٍ التحميل من المصدر %@...", "\(max(1, number))") : L("جارٍ تجهيز البث...")
     }
 
     var body: some View {
@@ -356,7 +420,9 @@ private struct SourcePill: View {
                 .foregroundStyle(Theme.text)
                 .monospacedDigit()
                 .lineLimit(1)
-                .fixedSize()
+                .minimumScaleFactor(0.8)
+                .truncationMode(.middle)
+                .fixedSize(horizontal: status.isEmpty, vertical: false)
                 .contentTransition(.opacity)
         }
         .padding(.horizontal, 14)

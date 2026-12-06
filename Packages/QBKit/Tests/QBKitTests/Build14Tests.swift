@@ -34,6 +34,9 @@ final class Build14SourceTests: XCTestCase {
             "https://real-debrid.com/d/ABC",
         ]
         for u in no { XCTAssertFalse(LinkCheck.isDebridResolve(URL(string: u)!), u) }
+        XCTAssertEqual(LinkCheck.debridService(of: URL(string: yes[0])!), "Real-Debrid")
+        XCTAssertEqual(LinkCheck.debridService(of: URL(string: yes[1])!), "TorBox")
+        XCTAssertNil(LinkCheck.debridService(of: URL(string: no[0])!))
         XCTAssertTrue(LinkCheck.isMagnet(URL(string: "magnet:?xt=urn:btih:abcdef")!))
         XCTAssertTrue(LinkCheck.isTorrent(URL(string: "magnet:?xt=urn:btih:abcdef")!))
         XCTAssertFalse(LinkCheck.isTorrent(URL(string: "https://cdn.example.com/a.mp4")!))
