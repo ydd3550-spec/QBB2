@@ -289,14 +289,41 @@ final class CachedStream: NSObject, URLSessionDataDelegate, @unchecked Sendable 
     }
 
     /// Bytes stored without a gap after the player's position, in seconds of film.
+    /// QBB2-14: read by the player's 4-a-second tick on the main thread without waiting for the cache's queue (that
+    /// queue also writes every packet to disk and runs every network report, so `q.sync` here could hold the main
+    /// thread through a disk or network burst). The tick gets the last value worked out on the queue and asks for a
+    /// fresh one, so it is at most one tick old.
     var aheadStored: Double? {
-        q.sync {
-            guard let rate = filmRate, rate > 0 else { return nil }
-            return Double(plan.contiguous(from: play, have: have, partial: partial)) / rate
-        }
+        stats.lock()
+        let value = aheadShared
+        let ask = !aheadAsked
+        if ask { aheadAsked = true }
+        stats.unlock()
+        if ask { q.async { [weak self] in self?.refreshAhead() } }
+        return value
     }
 
-    var fetchedBytes: Int64 { q.sync { fetched } }
+    /// Cache queue only.
+    private func refreshAhead() {
+        var value: Double?
+        if let rate = filmRate, rate > 0 { value = Double(plan.contiguous(from: play, have: have, partial: partial)) / rate }
+        stats.lock()
+        aheadShared = value
+        aheadAsked = false
+        stats.unlock()
+    }
+
+    /// QBB2-14: kept beside `fetched` under a small lock (was `q.sync` from the main thread).
+    var fetchedBytes: Int64 {
+        stats.lock()
+        defer { stats.unlock() }
+        return fetchedShared
+    }
+
+    private let stats = NSLock()
+    private var fetchedShared: Int64 = 0
+    private var aheadShared: Double?
+    private var aheadAsked = false
 
     // MARK: fetching
 
@@ -387,6 +414,9 @@ final class CachedStream: NSObject, URLSessionDataDelegate, @unchecked Sendable 
         handles[c]?.write(data)
         partial[c, default: 0] += Int64(data.count)
         fetched += Int64(data.count)
+        stats.lock()
+        fetchedShared = fetched
+        stats.unlock()
         wake()
     }
 
