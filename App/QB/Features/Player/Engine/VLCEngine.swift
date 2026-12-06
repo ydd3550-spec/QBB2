@@ -102,6 +102,9 @@ final class VLCEngine: PlayerEngine {
 
     private var url: URL?
     private var headers: [String: String] = [:]
+    /// QBB2-15: the sound languages VLC opens the file on (set before `load`), so the first frame already plays the
+    /// wanted track and the pick at the first frame does not switch tracks (that switch gave 1–2 s of silence).
+    var startAudioLanguages: [String] = []
     private var maxHeight: Int?
     private var started = false
     private var shut = false
@@ -182,6 +185,7 @@ final class VLCEngine: PlayerEngine {
         }
         if start >= 1 { media.addOption(":start-time=\(String(format: "%.2f", start))") }
         media.addOption(":network-caching=\(Self.cachingMs)")
+        if let lang = StartAudioLanguages.vlcOption(startAudioLanguages) { media.addOption(lang) }
         media.addOption(":http-reconnect")
         // Hardware decoding (VideoToolbox) first, software only for what the hardware cannot do. QBB2-9 never asked
         // for it; 4K HEVC 10-bit then fell back to software on some files, the picture ran behind the sound and the
@@ -503,7 +507,8 @@ final class VLCEngine: PlayerEngine {
                     self.commands.async {
                         let p = box.value
                         if restore {
-                            if keepAudio >= 0 { p.currentAudioTrackIndex = keepAudio }
+                            // QBB2-15: not set again when VLC already plays it (a needless switch mutes for a moment).
+                            if keepAudio >= 0, p.currentAudioTrackIndex != keepAudio { p.currentAudioTrackIndex = keepAudio }
                             if keepSub >= 0 { p.currentVideoSubTitleIndex = keepSub }
                         }
                         if pause { p.pause() }

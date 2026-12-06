@@ -292,3 +292,30 @@ public enum ArabicDubFirst {
     /// The sound preference the track pick uses: Arabic when the switch is on, else his usual choice.
     public static func preference(_ base: AudioPreference, on: Bool) -> AudioPreference { on ? .arabic : base }
 }
+
+// MARK: - QBB2-15: the sound track chosen before the film starts
+
+/// The languages VLC is asked for when it opens a file (`:audio-language=`), in the same order the track pick
+/// after the first frame uses: the dub he prefers, then the film's own language. VLC then starts on that track
+/// itself, so the pick at the first frame finds it already playing and does not switch tracks (a switch restarts
+/// VLC's sound and gave 1–2 s of silence at the start). When the file has no such track VLC starts as before and
+/// the pick still switches, so nothing is lost.
+public enum StartAudioLanguages {
+    public static func codes(original: String?, preferred: AudioPreference) -> [String] {
+        var out: [String] = []
+        func add(_ raw: String?) {
+            guard var c = raw?.lowercased().trimmingCharacters(in: .whitespaces), !c.isEmpty else { return }
+            if c == "cn" { c = "zh" }   // the same mapping as AudioTrackPicker
+            guard (2...3).contains(c.count), c.allSatisfy({ $0 >= "a" && $0 <= "z" }), !out.contains(c) else { return }
+            out.append(c)
+        }
+        add(preferred.code)
+        add(original)
+        return out
+    }
+
+    /// The VLC media option, nil when there is nothing to ask for.
+    public static func vlcOption(_ codes: [String]) -> String? {
+        codes.isEmpty ? nil : ":audio-language=" + codes.joined(separator: ",")
+    }
+}

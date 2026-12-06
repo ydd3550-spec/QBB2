@@ -192,6 +192,11 @@ final class PlayerController: ObservableObject {
         return ArabicDubFirst.preference(PlaybackPrefs.shared.audio, on: PlaybackPrefs.shared.arabicDubFirst)
     }
 
+    /// QBB2-15: the languages VLC opens a file on, in the pick's order (dub he prefers, then the film's own).
+    private var startAudioLanguages: [String] {
+        StartAudioLanguages.codes(original: request.item.originalLanguage, preferred: audioPreference)
+    }
+
     /// The Settings switch "شغّل المدبلج العربي أول", unless he chose a sound language for this title himself.
     private var arabicDubFirst: Bool {
         PlaybackPrefs.shared.arabicDubFirst && PlaybackPrefs.shared.titles.choice(titleKind, titleID)?.audioLanguage == nil
@@ -587,7 +592,12 @@ final class PlayerController: ObservableObject {
         let openTimeout = max(3, tryEnd.timeIntervalSinceNow)
         // The engine is picked by the add-on's own link (its file name), as before.
         let choice = EngineChoice.pick(url: stream.url, nativeFailed: nativeFailed.contains(stream.url))
-        let e: PlayerEngine = choice == .native ? NativeEngine() : VLCEngine()
+        let e: PlayerEngine
+        if choice == .native { e = NativeEngine() } else {
+            let vlc = VLCEngine()
+            vlc.startAudioLanguages = startAudioLanguages
+            e = vlc
+        }
         // AVPlayer keeps following the add-on's link itself (as before); the cache (VLC) reads the file's host.
         var playURL = choice == .native && !LinkCheck.isTorrent(stream.url) ? stream.url : origin
         var cached: CachedStream?
@@ -759,6 +769,7 @@ final class PlayerController: ObservableObject {
 
     private func openDirect(_ stream: AddonStream, origin: URL, at start: Double, timeout: TimeInterval, byUser: Bool) async -> (engine: PlayerEngine, missing: Bool)? {
         let e = VLCEngine()
+        e.startAudioLanguages = startAudioLanguages
         let v = e.view
         v.frame = container.bounds
         container.insertSubview(v, at: 0)
