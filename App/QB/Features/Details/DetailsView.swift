@@ -32,8 +32,9 @@ private struct DetailsContent: View {
     @State private var downloadShakes = 0
     /// The film or episode whose download file he is picking (the list of files, item 11).
     @State private var pickDownload: (season: Int?, episode: Int?, name: String?)?
-    @ObservedObject private var history = HistoryStore.shared
-    @ObservedObject private var downloads = DownloadManager.shared
+    /// QBB2-14: read here, watched only by the play row (DetailsPlayRow): a download's progress (twice a second)
+    /// and the watch history (every 5 s while a film plays) rebuilt every open title page, for any title.
+    private var downloads: DownloadManager { .shared }
     /// False when the page opened with its full data in hand (prefetched): everything is drawn in the first frame
     /// and rides up with the card, with no entrance animations running after it has landed. True when the data
     /// comes later, so what arrives then still reveals.
@@ -245,32 +246,15 @@ private struct DetailsContent: View {
 
     private var actions: some View {
         let saved = library.contains(item)
-        let target = playTarget
         return VStack(spacing: 12) {
             if let release = upcomingRelease {
                 // Not in cinemas yet: a calm label in the Play button's place and size (no Play, no red).
                 CinemaSoonLabel(date: release.date, daysLeft: release.days)
                     .accessibilityIdentifier("details.cinemaSoon")
             } else {
-                HStack(spacing: 12) {
-                    PrimaryButton(title: playTitle(target), icon: "play.fill") {
-                        play(season: target.season, episode: target.episode, name: target.name)
-                    }
-                    .accessibilityIdentifier("details.play")
-                    WatchedButton(watched: history.isWatched(item)) { history.toggleWatched(item) }
-                        .accessibilityIdentifier("details.watched")
-                    DownloadButton(record: downloads.record(for: downloadKey(target)), shakes: downloadShakes) {
-                        download(target)
-                    }
-                    .contextMenu {
-                        if let r = downloads.record(for: downloadKey(target)), r.state != .done {
-                            Button(role: .destructive) { downloads.cancel(r.id) } label: {
-                                Label(L("إلغاء التنزيل"), systemImage: "xmark")
-                            }
-                        }
-                    }
-                    .accessibilityIdentifier("details.download")
-                }
+                DetailsPlayRow(model: model, downloadShakes: downloadShakes,
+                               onPlay: { t in play(season: t.season, episode: t.episode, name: t.name) },
+                               onDownload: { t in download(t) })
             }
             HStack(spacing: 12) {
                 BoxButton(saved: saved) { app.toggleLibrary(item) }
@@ -335,40 +319,6 @@ private struct DetailsContent: View {
         let days = cal.dateComponents([.day], from: today, to: cal.startOfDay(for: day)).day ?? 0
         guard days > 0, let text = Format.longDate(raw) else { return nil }
         return (text, days)
-    }
-
-    /// Film: no episode. Series: the episode he played last (the next one when he finished it), else the first.
-    private var playTarget: (season: Int?, episode: Int?, name: String?) {
-        guard item.kind == .tv else { return (nil, nil, nil) }
-        let store = PlaybackServices.resume
-        if let last = store.lastEpisode(tvID: item.tmdbID), let s = last.season, let e = last.episode {
-            if store.isFinished(last) {
-                if let eps = model.episodes[s], eps.contains(where: { $0.number == e + 1 }) {
-                    return (s, e + 1, episodeName(s, e + 1))
-                }
-                if model.details?.seasons.contains(where: { $0.number == s + 1 }) == true {
-                    return (s + 1, 1, episodeName(s + 1, 1))
-                }
-            }
-            return (s, e, episodeName(s, e))
-        }
-        let seasons = model.details?.seasons ?? []
-        let first = seasons.first(where: { $0.number > 0 })?.number ?? seasons.first?.number ?? 1
-        return (first, 1, episodeName(first, 1))
-    }
-
-    private func episodeName(_ s: Int, _ e: Int) -> String? {
-        model.episodes[s]?.first(where: { $0.number == e })?.name
-    }
-
-    private func playTitle(_ t: (season: Int?, episode: Int?, name: String?)) -> String {
-        let key = PlaybackKey(tmdbID: item.tmdbID, kind: item.kind, season: t.season, episode: t.episode)
-        let resume = PlaybackServices.resume.resume(key)
-        if item.kind == .tv, let s = t.season, let e = t.episode {
-            return resume != nil ? L("متابعة م%@ ح%@", "\(s)", "\(e)") : L("تشغيل م%@ ح%@", "\(s)", "\(e)")
-        }
-        if let r = resume { return L("متابعة %@", PlaybackServices.clock(r)) }
-        return L("تشغيل")
     }
 
     private func play(season: Int?, episode: Int?, name: String?) {
@@ -842,5 +792,79 @@ struct CinemaSoonLabel: View {
         .siteGlass(12)
         .accessibilityElement(children: .combine)
         .accessibilityValue("\(daysLeft)")
+    }
+}
+
+/// QBB2-14: Play, شاهدته and the download button: the only part of the title page that follows the watch history and
+/// the downloads, so their updates rebuild this row and not the whole page. Same buttons, identifiers and actions.
+private struct DetailsPlayRow: View {
+    @ObservedObject var model: DetailsModel
+    let downloadShakes: Int
+    let onPlay: ((season: Int?, episode: Int?, name: String?)) -> Void
+    let onDownload: ((season: Int?, episode: Int?, name: String?)) -> Void
+    @ObservedObject private var history = HistoryStore.shared
+    @ObservedObject private var downloads = DownloadManager.shared
+
+    private var item: MediaItem { model.details?.item ?? model.item }
+
+    var body: some View {
+        let target = playTarget
+        HStack(spacing: 12) {
+            PrimaryButton(title: playTitle(target), icon: "play.fill") {
+                onPlay(target)
+            }
+            .accessibilityIdentifier("details.play")
+            WatchedButton(watched: history.isWatched(item)) { history.toggleWatched(item) }
+                .accessibilityIdentifier("details.watched")
+            DownloadButton(record: downloads.record(for: downloadKey(target)), shakes: downloadShakes) {
+                onDownload(target)
+            }
+            .contextMenu {
+                if let r = downloads.record(for: downloadKey(target)), r.state != .done {
+                    Button(role: .destructive) { downloads.cancel(r.id) } label: {
+                        Label(L("إلغاء التنزيل"), systemImage: "xmark")
+                    }
+                }
+            }
+            .accessibilityIdentifier("details.download")
+        }
+    }
+
+    private func downloadKey(_ t: (season: Int?, episode: Int?, name: String?)) -> PlaybackKey {
+        PlaybackKey(tmdbID: item.tmdbID, kind: item.kind, season: t.season, episode: t.episode)
+    }
+
+    /// Film: no episode. Series: the episode he played last (the next one when he finished it), else the first.
+    private var playTarget: (season: Int?, episode: Int?, name: String?) {
+        guard item.kind == .tv else { return (nil, nil, nil) }
+        let store = PlaybackServices.resume
+        if let last = store.lastEpisode(tvID: item.tmdbID), let s = last.season, let e = last.episode {
+            if store.isFinished(last) {
+                if let eps = model.episodes[s], eps.contains(where: { $0.number == e + 1 }) {
+                    return (s, e + 1, episodeName(s, e + 1))
+                }
+                if model.details?.seasons.contains(where: { $0.number == s + 1 }) == true {
+                    return (s + 1, 1, episodeName(s + 1, 1))
+                }
+            }
+            return (s, e, episodeName(s, e))
+        }
+        let seasons = model.details?.seasons ?? []
+        let first = seasons.first(where: { $0.number > 0 })?.number ?? seasons.first?.number ?? 1
+        return (first, 1, episodeName(first, 1))
+    }
+
+    private func episodeName(_ s: Int, _ e: Int) -> String? {
+        model.episodes[s]?.first(where: { $0.number == e })?.name
+    }
+
+    private func playTitle(_ t: (season: Int?, episode: Int?, name: String?)) -> String {
+        let key = PlaybackKey(tmdbID: item.tmdbID, kind: item.kind, season: t.season, episode: t.episode)
+        let resume = PlaybackServices.resume.resume(key)
+        if item.kind == .tv, let s = t.season, let e = t.episode {
+            return resume != nil ? L("متابعة م%@ ح%@", "\(s)", "\(e)") : L("تشغيل م%@ ح%@", "\(s)", "\(e)")
+        }
+        if let r = resume { return L("متابعة %@", PlaybackServices.clock(r)) }
+        return L("تشغيل")
     }
 }
