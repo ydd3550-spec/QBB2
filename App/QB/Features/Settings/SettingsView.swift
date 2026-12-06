@@ -1,4 +1,5 @@
 import SwiftUI
+import QBKit
 
 /// Settings: its own page (QBB2-10 item 30), opened from the gear on Home. It slides in from the side like any page
 /// and has a back chevron; a swipe from the edge also goes back. Same groups as old QB's settings page, in the new
