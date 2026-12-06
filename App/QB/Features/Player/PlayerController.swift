@@ -528,7 +528,6 @@ final class PlayerController: ObservableObject {
                                            aheadSeconds: ReadAhead.seconds(profile: PlaybackPrefs.shared.data, lowData: NetPath.shared.lowData)) {
             playURL = c.url
             cached = c.stream
-            pendingCacheURL = c.url
         }
         let v = e.view
         v.frame = container.bounds
@@ -572,7 +571,9 @@ final class PlayerController: ObservableObject {
                 case .keep: break
                 }
                 quality = stream.quality
-                if let c = cached { self.pendingCache = c }
+                // QBB2-13: the stream belongs to this engine only (was one shared slot that a later open could
+                // hand to another engine, or leave open when this engine was thrown away).
+                if let c = cached { engineCaches[ObjectIdentifier(e)] = (c, playURL) }
                 return (engine: e, missing: missing)
             }
             try? await Task.sleep(nanoseconds: 80_000_000)
@@ -588,9 +589,9 @@ final class PlayerController: ObservableObject {
         return nil
     }
 
-    /// The cache's stream for the engine being opened, handed to `install` with it.
-    private var pendingCache: CachedStream?
-    private var pendingCacheURL: URL?
+    /// The cache's stream (and its local link) of each engine opened but not installed yet, handed to `install`
+    /// with that engine, or closed when the engine is thrown away (QBB2-13).
+    private var engineCaches: [ObjectIdentifier: (stream: CachedStream, url: URL)] = [:]
 
     private func openDirect(_ stream: AddonStream, at start: Double, timeout: TimeInterval, byUser: Bool) async -> (engine: PlayerEngine, missing: Bool)? {
         let e = VLCEngine()
@@ -604,7 +605,6 @@ final class PlayerController: ObservableObject {
             if e.state.isFailed { break }
             if e.hasPicture, e.state == .playing || e.state == .paused {
                 quality = stream.quality
-                pendingCache = nil
                 return (engine: e, missing: false)
             }
             try? await Task.sleep(nanoseconds: 80_000_000)
@@ -624,6 +624,10 @@ final class PlayerController: ObservableObject {
     private func discard(_ e: PlayerEngine) {
         e.onChange = nil
         e.shutdown()
+        // An engine thrown away before it was installed (a fallback, a losing candidate): its stream stops too.
+        if let c = engineCaches.removeValue(forKey: ObjectIdentifier(e)), c.stream !== cache {
+            StreamCache.shared.close(c.stream)
+        }
     }
 
     /// Puts an engine on top; the old one (if any) goes away after it.
@@ -633,10 +637,9 @@ final class PlayerController: ObservableObject {
         container.bringSubviewToFront(e.view)
         engine = e
         engineOrigin = url
-        cache = pendingCache
-        cacheURL = pendingCache == nil ? nil : pendingCacheURL
-        pendingCache = nil
-        pendingCacheURL = nil
+        let mine = engineCaches.removeValue(forKey: ObjectIdentifier(e))
+        cache = mine?.stream
+        cacheURL = mine?.url
         currentURL = url ?? currentURL
         if let u = url { failures[u] = nil }
         meter.reset()
