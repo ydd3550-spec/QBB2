@@ -8,7 +8,8 @@ struct CardLink<Label: View>: View {
     let source: String
     let identifier: String?
     let label: () -> Label
-    @EnvironmentObject private var app: AppState
+    // No @EnvironmentObject AppState here: every card on screen observed it, so any app-wide change (a tab, the
+    // player, a sheet) redrew every card at once and taps felt late. The app is read without observing.
     @Environment(\.present) private var present
 
     init(item: MediaItem, source: String, identifier: String? = nil, @ViewBuilder label: @escaping () -> Label) {
@@ -26,7 +27,7 @@ struct CardLink<Label: View>: View {
         }
         .buttonStyle(CardPressStyle())
         .modifier(CardMenu(item: item))
-        .onAppear { DetailsPrefetcher.shared.appeared(item, tmdb: app.tmdb) }
+        .onAppear { if let app = AppState.current { DetailsPrefetcher.shared.appeared(item, tmdb: app.tmdb) } }
         .onDisappear { DetailsPrefetcher.shared.disappeared(item) }
         .accessibilityIdentifier(identifier ?? "card.\(item.id)")
     }
@@ -35,21 +36,21 @@ struct CardLink<Label: View>: View {
 /// Long-press peek: a rich preview card and three quick actions.
 struct CardMenu: ViewModifier {
     let item: MediaItem
-    @EnvironmentObject private var app: AppState
     @EnvironmentObject private var library: LibraryStore
+    private var app: AppState? { AppState.current }
 
     func body(content: Content) -> some View {
         let saved = library.contains(item)
-        let genres = item.genreIDs.prefix(2).compactMap { app.genreNames[$0] }.joined(separator: " · ")
+        let genres = item.genreIDs.prefix(2).compactMap { app?.genreNames[$0] }.joined(separator: " · ")
         return content.contextMenu {
             Button {
                 Haptics.confirm()
-                app.toggleLibrary(item)
+                library.toggle(item)
             } label: {
                 Label(saved ? L("أزل من صندوقي") : L("أضف لصندوقي"), systemImage: saved ? "checkmark" : "plus")
             }
             Button {
-                Task { let ok = await app.playTrailer(item); if !ok { Haptics.error() } }
+                Task { let ok = await app?.playTrailer(item) ?? false; if !ok { Haptics.error() } }
             } label: {
                 Label(L("شاهد الإعلان"), systemImage: "play.rectangle.fill")
             }

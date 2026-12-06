@@ -29,6 +29,10 @@ final class HistoryStore: ObservableObject {
         if let data = try? Data(contentsOf: file), let saved = try? JSONDecoder().decode(WatchHistory.self, from: data) {
             history = saved
         }
+        NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil,
+                                               queue: .main) { _ in
+            MainActor.assumeIsolated { HistoryStore.shared.flushToDisk() }
+        }
     }
 
     func record(_ item: MediaItem, season: Int?, episode: Int?, episodeName: String?, position: Double, duration: Double, flush: Bool) {
@@ -61,14 +65,14 @@ final class HistoryStore: ObservableObject {
         save(now: true)
     }
 
+    /// Written off the main thread, strictly in order (a tap on شاهدته or × never waits for the disk).
+    private lazy var writer = OrderedFileWriter(url: file, label: "qb.history")
+
     private func save(now: Bool) {
         pendingSave?.cancel()
         let snapshot = history
-        let file = self.file
-        let write = {
-            try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-            if let data = try? JSONEncoder().encode(snapshot) { try? data.write(to: file, options: .atomic) }
-        }
+        let w = writer
+        let write = { if let data = try? JSONEncoder().encode(snapshot) { w.write(data) } }
         if now {
             write()
         } else {
@@ -79,6 +83,9 @@ final class HistoryStore: ObservableObject {
             }
         }
     }
+
+    /// Everything asked for is on disk (app going to the background).
+    func flushToDisk() { writer.flush() }
 }
 
 // MARK: - Subtitle look and language

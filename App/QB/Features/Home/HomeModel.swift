@@ -70,9 +70,20 @@ final class HomeModel: ObservableObject {
 
     func attach(_ memory: SearchMemory) { self.memory = memory }
 
+    /// The cached list a row showed before its own load answered, read once per row: the body asks for the state on
+    /// every redraw, and reading the disk cache and decoding JSON there ran on the main thread while scrolling.
+    private var peeked: [String: [MediaItem]] = [:]
+    private var peekMissed: Set<String> = []
+
     func state(_ spec: RowSpec) -> RowState {
         if let s = rows[spec.id] { return s }
-        if let cached = tmdb.cachedItems(spec.endpoint, kind: spec.kind), !cached.isEmpty { return .loaded(cached) }
+        if let p = peeked[spec.id] { return .loaded(p) }
+        if peekMissed.contains(spec.id) { return .loading }
+        if let cached = tmdb.cachedItems(spec.endpoint, kind: spec.kind), !cached.isEmpty {
+            peeked[spec.id] = cached
+            return .loaded(cached)
+        }
+        peekMissed.insert(spec.id)
         return .loading
     }
 
@@ -194,6 +205,12 @@ final class HomeModel: ObservableObject {
                     }
                 }
             } catch {
+                // A row that scrolled away (or a page rebuilt by a language switch) cancels its load: it must load
+                // again when it comes back, never stay empty or show an error (item 23: rows vanished in English).
+                if Task.isCancelled || error is CancellationError || (error as? URLError)?.code == .cancelled {
+                    started.remove(spec.id)
+                    return
+                }
                 if case .some(.loaded) = rows[spec.id] {} else { rows[spec.id] = .failed(Services.message(error)) }
             }
         }

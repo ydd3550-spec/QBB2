@@ -696,8 +696,17 @@ final class QBUITests: XCTestCase {
         wait("sources.empty", 10)
         XCTAssertTrue(el("sources.emptyAdd").exists, "empty state offers a button to add a source")
         shot("sources-empty")
+        // QBB2-10: official lists and subtitles are suggested (one tap to add); never a playback source.
+        XCTAssertTrue(scrollTo("sources.suggested.0").exists, "suggested add-ons listed")
         tap("sources.back")
         XCTAssertTrue(gone("sources.screen"), "back closes the sources page")
+        // QBB2-10: Settings → المشغّل opens the outside players page; the app's own player is first and chosen.
+        scrollTo("settings.player").tap()
+        wait("players.page", 10)
+        XCTAssertTrue(el("players.internal").exists, "app player listed first")
+        shot("players-page")
+        tap("players.back")
+        _ = gone("players.page", 5)
         tap("settings.close")
         _ = gone("settings.sheet", 5)
 

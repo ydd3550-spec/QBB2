@@ -63,6 +63,9 @@ final class AppState: ObservableObject {
     let searchMemory = SearchMemory()
     let addons = AddonsStore()
 
+    /// The one app state, for views that only read it now and then and must not redraw on every change.
+    static weak var current: AppState?
+
     init() {
         if ProcessInfo.processInfo.arguments.contains("-QBUITestReset") {
             for k in ["tab", "homeFeed", "myboxFilter", "recentSearches"] { UserDefaults.standard.removeObject(forKey: k) }
@@ -83,6 +86,7 @@ final class AppState: ObservableObject {
             SubtitlePrefs.shared.reset()
         }
         loadGenreNamesFromCache()
+        AppState.current = self
     }
 
     func reselect(_ t: AppTab) {
