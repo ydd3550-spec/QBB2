@@ -126,19 +126,24 @@ enum SpeechListener {
                 qb_speech_capture(u, o, url.isFileURL ? 1 : 0, Int32(rate), out, Int32(capacity), starts, state.ptr, start, seconds, 20)
             }
         }
-        guard n > rate / 2 else { return nil }
+        let got = SpeechSamples.readable(reported: Int(n), capacity: capacity)
+        guard SpeechSamples.isUsable(count: got, rate: rate) else { return nil }
         let count = min(Int(qb_speech_capture_estimates_count(state.ptr)), 4096)
         let est = Array(UnsafeBufferPointer(start: starts, count: max(0, count))).filter { $0.isFinite && abs($0 - start) < 5 }
         let begin = est.isEmpty ? start : est.sorted()[est.count / 2]
-        return Captured(samples: Array(UnsafeBufferPointer(start: out, count: Int(n))), start: begin)
+        return Captured(samples: Array(UnsafeBufferPointer(start: out, count: got)), start: begin)
     }
 
     private static func recognize(_ samples: [Float], rate: Double, startsAt: Double, recognizer: SFSpeechRecognizer) async -> [HeardWord] {
-        guard let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: rate, channels: 1, interleaved: false),
+        // QBB2-15: an empty (or too short) capture is skipped, never copied through a nil base address.
+        guard SpeechSamples.isUsable(count: samples.count, rate: Int(rate)),
+              let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: rate, channels: 1, interleaved: false),
               let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(samples.count)) else { return [] }
         buffer.frameLength = AVAudioFrameCount(samples.count)
         if let ch = buffer.floatChannelData?[0] {
-            samples.withUnsafeBufferPointer { src in ch.update(from: src.baseAddress!, count: samples.count) }
+            samples.withUnsafeBufferPointer { src in
+                if let base = src.baseAddress { ch.update(from: base, count: src.count) }
+            }
         }
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.requiresOnDeviceRecognition = true
