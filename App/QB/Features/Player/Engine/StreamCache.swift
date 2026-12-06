@@ -191,6 +191,12 @@ final class CachedStream: NSObject, URLSessionDataDelegate, @unchecked Sendable 
     private var readers: [ObjectIdentifier: Int64] = [:]
     private var play: Int64 = 0
     private var allowParallel = true
+    /// QBB2-13: tries whose answer was refused (not 206) once the size is known; refusals per piece; pieces waiting
+    /// out their back-off (not asked again meanwhile); when the last refusal came (system uptime).
+    private var rejected = Set<Int>()
+    private var rejects: [Int: Int] = [:]
+    private var cooling = Set<Int>()
+    private var lastReject: Double = 0
     /// Bytes per second of film (from the size and the length when the player knows it).
     var filmRate: Double? { didSet { q.async { self.schedule() } } }
     var aheadSeconds: Double { didSet { q.async { self.schedule() } } }
@@ -266,7 +272,7 @@ final class CachedStream: NSObject, URLSessionDataDelegate, @unchecked Sendable 
         if closed || failed { then(); return }
         waiters.add(offset: offset, alive: alive, run: then)
         let c = plan.chunk(at: offset)
-        if tasks.values.first(where: { taskChunk[$0.taskIdentifier] == c }) == nil, !have.contains(c) {
+        if tasks.values.first(where: { taskChunk[$0.taskIdentifier] == c }) == nil, !have.contains(c), !cooling.contains(c) {
             // Needed now (a seek): fetched first, even past the connection limit.
             fetch(c)
         }
@@ -314,7 +320,7 @@ final class CachedStream: NSObject, URLSessionDataDelegate, @unchecked Sendable 
             closeHandle(c)
             partial[c] = nil
         }
-        let busy = Set(taskChunk.values)
+        let busy = Set(taskChunk.values).union(cooling)
         let limit = ReadAhead.connections(allowed: allowParallel, starting: have.isEmpty) - tasks.count
         for c in plan.next(play: play, ahead: ahead, have: have, fetching: busy, limit: max(0, limit)) { fetch(c) }
     }
@@ -365,9 +371,14 @@ final class CachedStream: NSObject, URLSessionDataDelegate, @unchecked Sendable 
             // The host ignores piece requests (or refuses the link): the player reads it directly instead.
             failed = true
             flushWaiters()
-        } else if status == 429 || status == 403 || status == 503 {
-            // Too many connections for this host: one at a time from now on (retried by didComplete).
-            allowParallel = false
+        } else if size > 0 {
+            // QBB2-13: refused piece: asked again by didComplete after a short wait, a few times only.
+            rejected.insert(dataTask.taskIdentifier)
+            lastReject = ProcessInfo.processInfo.systemUptime
+            if status == 429 || status == 403 || status == 503 {
+                // Maybe too many connections for this host: one at a time until it has been calm for a while.
+                allowParallel = false
+            }
         }
     }
 
@@ -380,6 +391,7 @@ final class CachedStream: NSObject, URLSessionDataDelegate, @unchecked Sendable 
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        let wasRejected = rejected.remove(task.taskIdentifier) != nil
         guard let c = taskChunk[task.taskIdentifier] else { return }
         tasks[task.taskIdentifier] = nil
         taskChunk[task.taskIdentifier] = nil
@@ -389,12 +401,35 @@ final class CachedStream: NSObject, URLSessionDataDelegate, @unchecked Sendable 
             partial[c] = nil
             have.insert(c)
             retries[c] = nil
+            rejects[c] = nil
+            if !allowParallel, RejectBackoff.parallelAgain(lastReject: lastReject, now: ProcessInfo.processInfo.systemUptime) {
+                allowParallel = true
+            }
             wake()
             schedule()
             return
         }
         partial[c] = nil
         guard !closed, !failed else { wake(); return }
+        if wasRejected {
+            // QBB2-13: refused: wait 0.5 s, 1 s, 2 s before asking again; refused once more after that, the stream
+            // fails so the player's own recovery takes over (no endless loop toward a host that says no).
+            let n = (rejects[c] ?? 0) + 1
+            rejects[c] = n
+            guard let wait = RejectBackoff.delay(afterRejects: n) else {
+                failed = true
+                flushWaiters()
+                return
+            }
+            cooling.insert(c)
+            q.asyncAfter(deadline: .now() + wait) { [weak self] in
+                guard let self, !self.closed else { return }
+                self.cooling.remove(c)
+                self.schedule()
+                if !self.waiters.isEmpty { self.wake() }
+            }
+            return
+        }
         if (error as? URLError)?.code == .cancelled { schedule(); return }
         // A network drop: try the piece again calmly (every 2 s, for as long as the film is open).
         retries[c, default: 0] += 1

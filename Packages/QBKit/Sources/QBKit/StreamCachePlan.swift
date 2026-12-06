@@ -95,6 +95,28 @@ public enum ReadAhead {
     }
 }
 
+/// QBB2-13: a piece the host refused (403, 404, 429, 5xx... after the size is known). Before, it was asked again at
+/// once with no wait and no limit (a tight loop toward a host that keeps refusing, e.g. a link tied to the old IP
+/// after a Wi-Fi/cellular switch), and one refusal kept the film on a single connection for good.
+public enum RejectBackoff {
+    /// Tries again after a refusal: 3 at most.
+    public static let maxRetries = 3
+
+    /// The wait before asking again after the `rejects`-th refusal of the same piece (0.5 s, 1 s, 2 s); nil when the
+    /// piece has been refused more than `maxRetries` times (the stream then fails, and the player's own recovery runs).
+    public static func delay(afterRejects rejects: Int) -> Double? {
+        guard rejects >= 1, rejects <= maxRetries else { return nil }
+        return 0.5 * Double(1 << (rejects - 1))
+    }
+
+    /// Several connections are allowed again once no piece was refused for this long (seconds).
+    public static let calmSeconds: Double = 30
+
+    public static func parallelAgain(lastReject: Double, now: Double) -> Bool {
+        now - lastReject >= calmSeconds
+    }
+}
+
 /// The few HTTP words the inside server needs.
 public enum MiniHTTP {
     /// "bytes=100-" → 100...size-1, "bytes=100-199" → 100...199, "bytes=-500" → last 500. Nil when absent (the whole
