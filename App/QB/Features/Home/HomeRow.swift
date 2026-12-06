@@ -217,6 +217,7 @@ struct HomeRow: View {
                         }
                         .buttonStyle(CardPressStyle(haptic: false))
                         .tapHaptic()
+                        .zoomSource(.platform(p))
                         .accessibilityLabel(p.name)
                         .accessibilityIdentifier("platform.\(i)")
                     }
@@ -246,6 +247,7 @@ struct HomeRow: View {
                         }
                         .buttonStyle(ColorOnPressStyle(haptic: false))
                         .tapHaptic()
+                        .zoomSource(.genre(id: g.id, name: g.name, kind: kind))
                         .accessibilityIdentifier("genre.\(spec.id).\(i)")
                     }
                 }

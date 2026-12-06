@@ -224,6 +224,8 @@ struct CardSheet: View {
 private struct CardPage: View, Equatable {
     let route: Route
     let isTop: Bool
+    /// QBB2-15: tiles zoom into the pages they push inside the card (the genre panel).
+    @Namespace private var zoom
 
     static func == (a: CardPage, b: CardPage) -> Bool { a.route == b.route && a.isTop == b.isTop }
 
@@ -231,8 +233,9 @@ private struct CardPage: View, Equatable {
         NavigationStack {
             RouteView(route: route)
                 .toolbar(.hidden, for: .navigationBar)
-                .navigationDestination(for: Route.self) { r in RouteView(route: r) }
+                .navigationDestination(for: Route.self) { r in RouteView(route: r).zoomDestination(r) }
         }
+        .environment(\.zoomNamespace, zoom)
         .environment(\.cardIsTop, isTop)
         .environment(\.inCard, true)
     }

@@ -225,6 +225,8 @@ private struct TabRoot: View {
     let tab: AppTab
     @EnvironmentObject private var app: AppState
     @State private var path = NavigationPath()
+    /// QBB2-15: tiles zoom into the pages they push (genre, platform, region).
+    @Namespace private var zoom
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -238,8 +240,10 @@ private struct TabRoot: View {
             }
             .navigationDestination(for: Route.self) { route in
                 RouteView(route: route)
+                    .zoomDestination(route)
             }
         }
+        .environment(\.zoomNamespace, zoom)
         .onChange(of: app.rootSignal[tab] ?? 0) { _, _ in
             if !path.isEmpty {
                 path = NavigationPath()

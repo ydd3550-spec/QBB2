@@ -59,3 +59,12 @@ public struct ScrubDrag: Equatable, Sendable {
         dy.isFinite && abs(dy) > cancelDistance
     }
 }
+
+/// QBB2-15: the id that ties a tile to the page it opens for the zoom transition (genre, platform and region
+/// tiles → their pushed page). Films and series of the same genre or region get different ids (both rows can be
+/// on Home at once, and one id must never be on screen twice).
+public enum ZoomTransitionID {
+    public static func genre(_ id: Int, kind: MediaKind) -> String { "zoom.genre.\(id).\(kind.rawValue)" }
+    public static func platform(_ id: Int) -> String { "zoom.platform.\(id)" }
+    public static func region(_ raw: String, kind: MediaKind) -> String { "zoom.region.\(raw).\(kind.rawValue)" }
+}

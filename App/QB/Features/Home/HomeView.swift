@@ -168,6 +168,7 @@ struct GenrePanel: View {
                                 }
                                 .buttonStyle(ColorOnPressStyle(haptic: false))
                                 .tapHaptic()
+                                .zoomSource(r)
                                 .accessibilityIdentifier("genre.panel.\(i)")
                             }
                         }
@@ -219,6 +220,8 @@ private struct FeedPages: View {
                         .opacity(f == selected ? 1 : 0)
                         .allowsHitTesting(f == selected)
                         .accessibilityHidden(f != selected)
+                        // QBB2-15: tiles on a hidden feed never answer a zoom (ZoomRoute).
+                        .environment(\.zoomScope, f == selected ? "" : "off.\(f)")
                 }
             }
         }

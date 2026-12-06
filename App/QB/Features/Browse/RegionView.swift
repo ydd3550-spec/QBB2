@@ -36,6 +36,7 @@ struct RegionTiles: View {
             }
             .buttonStyle(ColorOnPressStyle(haptic: false))
             .tapHaptic()
+            .zoomSource(.region(r, kind: k))
             .accessibilityIdentifier("\(idPrefix).\(r.rawValue)")
         }
     }

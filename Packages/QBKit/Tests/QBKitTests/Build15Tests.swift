@@ -144,3 +144,18 @@ final class Build15ReconnectTests: XCTestCase {
         XCTAssertFalse(ImageRetry.shouldRetry(hasURL: false, lastLoadFailed: true))
     }
 }
+
+/// QBB2-15 item 8: zoom ids tie one tile to one page; films and series never share one.
+final class Build15ZoomTests: XCTestCase {
+    func testIDsAreDistinctPerKindAndPerKindOfTile() {
+        let ids = [ZoomTransitionID.genre(18, kind: .movie), ZoomTransitionID.genre(18, kind: .tv),
+                   ZoomTransitionID.platform(18), ZoomTransitionID.region("turkish", kind: .movie),
+                   ZoomTransitionID.region("turkish", kind: .tv)]
+        XCTAssertEqual(Set(ids).count, ids.count)
+    }
+
+    func testSameTileSameID() {
+        XCTAssertEqual(ZoomTransitionID.genre(28, kind: .movie), ZoomTransitionID.genre(28, kind: .movie))
+        XCTAssertEqual(ZoomTransitionID.platform(8), "zoom.platform.8")
+    }
+}
