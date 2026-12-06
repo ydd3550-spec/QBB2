@@ -262,7 +262,8 @@ struct SettingsView: View {
             }
             control()
             if let detail {
-                Text(detail).font(Typo.caption()).foregroundStyle(Theme.text3).fixedSize(horizontal: false, vertical: true)
+                Text(detail).readingFont(12, weight: .semibold, relativeTo: .caption).foregroundStyle(Theme.text3)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(14)

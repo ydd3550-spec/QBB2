@@ -392,7 +392,8 @@ struct ResultRow: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(item.title).font(Typo.rowTitle()).foregroundStyle(Theme.text).lineLimit(2)
                         .multilineTextAlignment(.leading)
-                    Text(MetaLine.short(item)).font(Typo.secondary()).foregroundStyle(Theme.text2).lineLimit(1)
+                    Text(MetaLine.short(item)).readingFont(13, weight: .medium, relativeTo: .subheadline)
+                        .foregroundStyle(Theme.text2).lineLimit(1)
                 }
                 Spacer(minLength: 8)
                 Image(systemName: "chevron.forward")

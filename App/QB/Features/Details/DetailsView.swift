@@ -361,10 +361,10 @@ private struct DetailsContent: View {
         let text = Format.digits(model.details?.overview ?? item.overview)
         return VStack(alignment: .leading, spacing: 8) {
             if let tagline = model.details?.tagline, !tagline.isEmpty {
-                Text(tagline).font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.text).italic()
+                Text(tagline).readingFont(14, weight: .semibold, relativeTo: .subheadline).foregroundStyle(Theme.text).italic()
             }
             if text.isEmpty {
-                Text(L("ما فيه قصة مكتوبة لهذا العمل بعد")).font(Typo.body()).foregroundStyle(Theme.text3)
+                Text(L("ما فيه قصة مكتوبة لهذا العمل بعد")).readingFont(15).foregroundStyle(Theme.text3)
             } else {
                 // QBB2-11 item 6: a translate button under the story when it is in another language than the app.
                 TranslatableParagraph(text: text, lineLimit: storyExpanded ? nil : 4, hasAccessory: text.count > 180) {
@@ -388,7 +388,7 @@ private struct DetailsContent: View {
                     Text(item.kind == .movie ? L("إخراج:") : L("صناعة:")).foregroundStyle(Theme.text3)
                     Text(people.joined(separator: "، ")).foregroundStyle(Theme.text2).lineLimit(2)
                 }
-                .font(Typo.secondary())
+                .readingFont(13, weight: .medium, relativeTo: .subheadline)
                 .padding(.top, 4)
             }
         }

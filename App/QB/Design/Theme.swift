@@ -109,7 +109,28 @@ enum Typo {
     static func mono(_ size: CGFloat) -> Font { .system(size: size, weight: .semibold, design: .monospaced) }
 }
 
+/// QBB2-15: reading text (stories, biographies, descriptions, list sub-lines, Settings notes) follows the phone's
+/// text size. At the default size it is exactly the fixed size it was; larger sizes grow it, up to the app's cap
+/// (`.dynamicTypeSize(...DynamicTypeSize.xxLarge)` on the root). Buttons, chips, the tab bar and the player keep
+/// their fixed sizes (their heights are fixed).
+struct ReadingFont: ViewModifier {
+    @ScaledMetric private var size: CGFloat
+    private let weight: Font.Weight
+
+    init(size: CGFloat, weight: Font.Weight, relativeTo style: Font.TextStyle) {
+        _size = ScaledMetric(wrappedValue: size, relativeTo: style)
+        self.weight = weight
+    }
+
+    func body(content: Content) -> some View { content.font(.system(size: size, weight: weight)) }
+}
+
 extension View {
+    /// QBB2-15: a fixed-size font that grows with the phone's text size (reading text only; see ReadingFont).
+    func readingFont(_ size: CGFloat, weight: Font.Weight = .regular, relativeTo style: Font.TextStyle = .body) -> some View {
+        modifier(ReadingFont(size: size, weight: weight, relativeTo: style))
+    }
+
     /// Fine border + soft shadow: depth without blur.
     func cardDepth(_ radius: CGFloat) -> some View {
         self

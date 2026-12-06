@@ -165,7 +165,8 @@ private struct TranslateButtonCore: View {
 /// Re-made when the text changes (give it `.id(text)`).
 struct TranslatableParagraph<Accessory: View>: View {
     let text: String
-    var font: Font = .system(size: 15)
+    /// nil = the 15 pt reading font that grows with the phone's text size (QBB2-15).
+    var font: Font? = nil
     var lineSpacing: CGFloat = 4
     var color: Color = Theme.text
     var lineLimit: Int?
@@ -173,8 +174,9 @@ struct TranslatableParagraph<Accessory: View>: View {
     var hasAccessory = false
     @ViewBuilder var accessory: () -> Accessory
     @StateObject private var model: TextTranslation
+    @ScaledMetric(relativeTo: .body) private var readingSize: CGFloat = 15
 
-    init(text: String, font: Font = .system(size: 15), lineSpacing: CGFloat = 4, color: Color = Theme.text,
+    init(text: String, font: Font? = nil, lineSpacing: CGFloat = 4, color: Color = Theme.text,
          lineLimit: Int? = nil, hasAccessory: Bool = false, @ViewBuilder accessory: @escaping () -> Accessory) {
         self.text = text
         self.font = font
@@ -188,7 +190,8 @@ struct TranslatableParagraph<Accessory: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            TranslatedText(model: model, font: font, lineSpacing: lineSpacing, color: color, lineLimit: lineLimit)
+            TranslatedText(model: model, font: font ?? .system(size: readingSize), lineSpacing: lineSpacing, color: color,
+                           lineLimit: lineLimit)
             if hasAccessory || model.offered {
                 HStack(spacing: 10) {
                     accessory()
