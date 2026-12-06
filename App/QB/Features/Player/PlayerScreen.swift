@@ -297,13 +297,12 @@ struct PlayerScreen: View {
         }
     }
 
+    /// QBB2-14: close holds one corner and the fill button the other (mirror images, both 40 pt), with the network
+    /// readout just inside it; one 44 pt line, so the 32 pt pill centres on the buttons. The list hides the whole bar.
     private var topBar: some View {
         HStack(spacing: 12) {
             PlayerRoundButton(icon: "xmark", size: 40, label: L("إغلاق")) { close() }
                 .accessibilityIdentifier("player.close")
-                .opacity(listOpen ? 0 : 1)
-                .allowsHitTesting(!listOpen)
-                .accessibilityHidden(listOpen)
             VStack(alignment: .leading, spacing: 2) {
                 Text(request.item.title)
                     .font(.system(size: 17, weight: .bold))
@@ -316,22 +315,25 @@ struct PlayerScreen: View {
                         .lineLimit(1)
                 }
             }
-            .opacity(listOpen ? 0 : 1)
             Spacer(minLength: 12)
-            // QBB2-13: fill the screen (edges cut, no black bars) or fit the whole picture.
-            PlayerRoundButton(icon: prefs.fillScreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
-                              size: 40, label: prefs.fillScreen ? L("ملاءمة الشاشة") : L("ملء الشاشة")) {
-                player.setFill(!prefs.fillScreen)
-                scheduleHide()
+            HStack(spacing: 8) {
+                NetworkPill(speed: player.netSpeed, ahead: player.netAhead, warn: player.stallSoon) { player.refresh() }
+                // QBB2-13: fill the screen (edges cut, no black bars) or fit the whole picture. Dim until the
+                // film's first frame shows (the controller moves to .playing on it; .switching keeps the old one).
+                PlayerRoundButton(icon: prefs.fillScreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+                                  size: 40, label: prefs.fillScreen ? L("ملاءمة الشاشة") : L("ملء الشاشة")) {
+                    player.setFill(!prefs.fillScreen)
+                    scheduleHide()
+                }
+                .accessibilityIdentifier("player.fill")
+                .accessibilityValue(prefs.fillScreen ? "fill" : "fit")
+                .opacity(player.phase == .playing || player.phase == .switching ? 1 : 0.4)
             }
-            .contentTransition(.symbolEffect(.replace))
-            .accessibilityIdentifier("player.fill")
-            .accessibilityValue(prefs.fillScreen ? "fill" : "fit")
-            .opacity(listOpen ? 0 : 1)
-            .allowsHitTesting(!listOpen)
-            NetworkPill(speed: player.netSpeed, ahead: player.netAhead, warn: player.stallSoon) { player.refresh() }
-                .opacity(listOpen ? 0 : 1)
         }
+        .frame(height: 44)
+        .opacity(listOpen ? 0 : 1)
+        .allowsHitTesting(!listOpen)
+        .accessibilityHidden(listOpen)
     }
 
     /// The subtitle, sound and sources buttons, on the time bar's line (always in the same place: they never move).
