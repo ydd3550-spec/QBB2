@@ -54,3 +54,39 @@ final class Build15StartAudioTests: XCTestCase {
         XCTAssertEqual(StartAudioLanguages.codes(original: "en", preferred: .arabic).first, "ar")
     }
 }
+
+/// QBB2-15 item 3: the progress bar grabs the knob where it is and can be cancelled.
+final class Build15ScrubTests: XCTestCase {
+    func testTouchNearTheKnobDoesNotJump() {
+        // Knob at 40% of 300 pt = 120 pt; finger lands at 132 pt.
+        let d = ScrubDrag(startX: 132, fraction: 0.4, width: 300)
+        XCTAssertTrue(d.grabbedKnob)
+        XCTAssertEqual(d.fraction(atX: 132), 0.4, accuracy: 0.0001)
+    }
+
+    func testGrabbedKnobFollowsTheFingerOneToOne() {
+        let d = ScrubDrag(startX: 110, fraction: 0.4, width: 300)
+        XCTAssertEqual(d.fraction(atX: 140), 0.5, accuracy: 0.0001)   // +30 pt = +10%
+        XCTAssertEqual(d.fraction(atX: 80), 0.3, accuracy: 0.0001)
+    }
+
+    func testTouchAwayFromTheKnobStillSeeksThere() {
+        let d = ScrubDrag(startX: 270, fraction: 0.1, width: 300)
+        XCTAssertFalse(d.grabbedKnob)
+        XCTAssertEqual(d.fraction(atX: 270), 0.9, accuracy: 0.0001)
+    }
+
+    func testClampedToTheBar() {
+        let d = ScrubDrag(startX: 290, fraction: 0.98, width: 300)
+        XCTAssertEqual(d.fraction(atX: 400), 1)
+        XCTAssertEqual(d.fraction(atX: -200), 0)
+        XCTAssertEqual(ScrubDrag(startX: 10, fraction: .nan, width: 0).fraction(atX: 5), 0)
+    }
+
+    func testFarOffTheBarCancels() {
+        XCTAssertFalse(ScrubDrag.isCancelled(verticalTravel: 40))
+        XCTAssertFalse(ScrubDrag.isCancelled(verticalTravel: -80))
+        XCTAssertTrue(ScrubDrag.isCancelled(verticalTravel: 81))
+        XCTAssertTrue(ScrubDrag.isCancelled(verticalTravel: -120))
+    }
+}

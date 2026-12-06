@@ -1177,6 +1177,9 @@ struct Scrubber: View {
     let duration: Double
     @Binding var scrub: Double?
     let commit: (Double) -> Void
+    /// QBB2-15: the current drag (grab relative to the knob) and whether it was cancelled by sliding off the bar.
+    @State private var drag: ScrubDrag?
+    @State private var dragCancelled = false
 
     var body: some View {
         let shown = scrub ?? time
@@ -1213,13 +1216,24 @@ struct Scrubber: View {
                 .gesture(
                     DragGesture(minimumDistance: 0)
                         .onChanged { v in
-                            guard duration > 0, w > 0 else { return }
-                            if scrub == nil { Haptics.tick() }
-                            scrub = min(1, max(0, v.location.x / w)) * duration
+                            guard duration > 0, w > 0, !dragCancelled else { return }
+                            // QBB2-15: finger far above or below the bar → the drag is dropped, nothing is seeked.
+                            if ScrubDrag.isCancelled(verticalTravel: Double(v.translation.height)) {
+                                if scrub != nil { Haptics.tick() }
+                                dragCancelled = true
+                                drag = nil
+                                scrub = nil
+                                return
+                            }
+                            let d = drag ?? ScrubDrag(startX: Double(v.startLocation.x), fraction: Double(frac), width: Double(w))
+                            if drag == nil { drag = d; Haptics.tick() }
+                            scrub = d.fraction(atX: Double(v.location.x)) * duration
                         }
                         .onEnded { _ in
-                            if let s = scrub { commit(s) }
+                            if !dragCancelled, let s = scrub { commit(s) }
                             scrub = nil
+                            drag = nil
+                            dragCancelled = false
                         }
                 )
                 .animation(Motion.snappy, value: active)

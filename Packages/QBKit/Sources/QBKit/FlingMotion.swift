@@ -13,3 +13,38 @@ public enum FlingMotion {
         return min(limit, max(-limit, v))
     }
 }
+
+/// QBB2-15: the player's progress bar drag. A touch that starts on (or near) the knob grabs it where it is, so the
+/// film does not jump to the finger; the bar then follows the finger's movement one to one (no speed, no
+/// acceleration: a precise seek). A touch elsewhere on the bar still seeks to that point, as before. Sliding the
+/// finger far above or below the bar cancels the drag (nothing is seeked).
+public struct ScrubDrag: Equatable, Sendable {
+    /// How close to the knob's centre a touch grabs it.
+    public static let grabRadius: Double = 22
+    /// How far off the bar (up or down) the finger may go before the drag is cancelled.
+    public static let cancelDistance: Double = 80
+
+    /// Added to the finger's x so the knob stays under the same spot of the finger.
+    public let offset: Double
+    public let width: Double
+
+    /// `fraction` is where the knob is now (0...1), `startX` where the finger came down.
+    public init(startX: Double, fraction: Double, width: Double) {
+        self.width = width
+        let knob = min(1, max(0, fraction.isFinite ? fraction : 0)) * width
+        offset = abs(startX - knob) <= Self.grabRadius ? knob - startX : 0
+    }
+
+    public var grabbedKnob: Bool { offset != 0 }
+
+    /// The bar's position (0...1) for the finger at `x`.
+    public func fraction(atX x: Double) -> Double {
+        guard width > 0, x.isFinite else { return 0 }
+        return min(1, max(0, (x + offset) / width))
+    }
+
+    /// True once the finger has left the bar by more than `cancelDistance` up or down.
+    public static func isCancelled(verticalTravel dy: Double) -> Bool {
+        dy.isFinite && abs(dy) > cancelDistance
+    }
+}
