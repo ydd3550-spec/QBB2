@@ -13,7 +13,7 @@ public enum LanguageTags {
         "ger": "de", "german": "de", "deu": "de", "deutsch": "de",
         "por": "pt", "portuguese": "pt", "dublado": "pt", "ptbr": "pt",
         "tur": "tr", "turkish": "tr", "turkce": "tr", "trdublaj": "tr", "تركي": "tr", "التركية": "tr",
-        "kor": "ko", "korean": "ko",
+        "kor": "ko", "korean": "ko", "한국어": "ko",
         "jpn": "ja", "japanese": "ja", "jap": "ja",
         "ara": "ar", "arabic": "ar", "arab": "ar", "العربية": "ar", "عربي": "ar",
         "eng": "en", "english": "en",
@@ -150,7 +150,8 @@ public enum AudioTrackPicker {
     }
 
     public static func pick(names: [String], ids: [Int32], original: String?) -> Choice {
-        guard let o = original?.lowercased(), !o.isEmpty else { return .keep }
+        guard var o = original?.lowercased(), !o.isEmpty else { return .keep }
+        if o == "cn" { o = "zh" }   // TMDB gives Cantonese films "cn"; tracks are read as zh
         var labeled = 0
         for (name, id) in zip(names, ids) where id >= 0 {
             let langs = LanguageTags.read(name).languages

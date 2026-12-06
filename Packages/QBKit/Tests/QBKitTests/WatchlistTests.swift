@@ -75,3 +75,10 @@ final class SuggestedAddonsTests: XCTestCase {
         XCTAssertEqual(SuggestedAddons.missing(in: []).count, 2)
     }
 }
+
+final class AudioLanguageExtraTests: XCTestCase {
+    func testCantoneseCodeMatchesChineseTrackAndHangulWordIsKorean() {
+        XCTAssertEqual(AudioTrackPicker.pick(names: ["Track 1 - [English]", "Track 2 - [Chinese]"], ids: [1, 2], original: "cn"), .pick(2))
+        XCTAssertTrue(LanguageTags.read("Film 1080p 한국어").languages.contains("ko"))
+    }
+}
