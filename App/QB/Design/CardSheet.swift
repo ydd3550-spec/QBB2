@@ -165,7 +165,9 @@ struct CardSheet: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .onAppear {
-            withAnimation(reduce ? Motion.fade : Motion.smoothOut(0.28)) { shown = true }
+            // QBB2-14 (feel): a spring with no bounce (same pace as before): a drag that catches the card while it
+            // is still rising takes over smoothly, keeping the card's speed.
+            withAnimation(reduce ? Motion.fade : Self.rise) { shown = true }
         }
     }
 
@@ -177,14 +179,21 @@ struct CardSheet: View {
                                       topTrailingRadius: top, style: .continuous)
     }
 
-    /// Let go: close when pulled far or flicked down, otherwise spring back to the top.
+    /// QBB2-14 (feel): no-bounce springs (the card never overshoots), close to the old timing curves in pace.
+    private static let rise = Animation.spring(duration: 0.3, bounce: 0)
+    private static let settle = Spring(duration: 0.3, bounce: 0)
+
+    /// Let go: close when pulled far or flicked down, otherwise spring back to the top. Either way the motion starts
+    /// at the finger's speed (QBB2-14 feel: no stop at release).
     private func end(_ velocity: CGFloat) {
         guard drag > 0 else { return }
         let projected = drag + max(0, velocity) * 0.2
         if drag > 150 || projected > height * 0.32 || velocity > 1100 {
-            close()
+            close(velocity: velocity)
         } else {
-            withAnimation(Motion.reduceMotion ? Motion.fade : .spring(response: 0.24, dampingFraction: 1)) { drag = 0 }
+            // Going back up: a finger still moving down starts the spring moving away from the top (negative).
+            let v = FlingMotion.relativeVelocity(-Double(velocity), distance: Double(drag))
+            withAnimation(Motion.reduceMotion ? Motion.fade : .interpolatingSpring(Self.settle, initialVelocity: v)) { drag = 0 }
         }
     }
 
@@ -193,12 +202,16 @@ struct CardSheet: View {
         { close() }
     }
 
-    private func close() {
+    /// `velocity`: the finger's downward speed at release (0 for the close button, a tap above the card, escape).
+    private func close(velocity: CGFloat = 0) {
         guard !closing, depth == 0 else { return }
         closing = true
         Haptics.press()
         let reduce = Motion.reduceMotion
-        withAnimation(reduce ? Motion.fade : Motion.smoothOut(0.26), completionCriteria: .logicallyComplete) {
+        let remaining = Double(height + topGap - drag)
+        let v = FlingMotion.relativeVelocity(Double(max(0, velocity)), distance: remaining)
+        let anim: Animation = reduce ? Motion.fade : .interpolatingSpring(Self.settle, initialVelocity: v)
+        withAnimation(anim, completionCriteria: .logicallyComplete) {
             if reduce { shown = false } else { drag = height + topGap }
         } completion: {
             onClosed()

@@ -29,10 +29,13 @@ struct SettingsPanel: View {
                         }
                         .onEnded { v in
                             let x = direction == .rightToLeft ? -v.predictedEndTranslation.width : v.predictedEndTranslation.width
+                            // QBB2-14 (feel): the finger's speed toward the edge carries into the motion that follows.
+                            let speed = direction == .rightToLeft ? -v.velocity.width : v.velocity.width
                             if drag > 90 || (drag > 0 && x > 240) {
-                                close()
+                                close(velocity: speed, remaining: geo.size.width - drag)
                             } else {
-                                withAnimation(.spring(response: 0.3, dampingFraction: 1)) { drag = 0 }
+                                let back = FlingMotion.relativeVelocity(-Double(speed), distance: Double(drag))
+                                withAnimation(Motion.reduceMotion ? Motion.fade : .interpolatingSpring(Self.settle, initialVelocity: back)) { drag = 0 }
                             }
                         }
                 )
@@ -44,14 +47,21 @@ struct SettingsPanel: View {
                 shown = true
                 return
             }
-            withAnimation(Motion.reduceMotion ? Motion.fade : Motion.smoothOut(0.32)) { shown = true }
+            // QBB2-14 (feel): a no-bounce spring (same pace): an edge swipe that catches it mid-way takes over smoothly.
+            withAnimation(Motion.reduceMotion ? Motion.fade : .spring(duration: 0.32, bounce: 0)) { shown = true }
         }
         .accessibilityAddTraits(.isModal)
         .accessibilityAction(.escape) { close() }
     }
 
-    private func close() {
-        withAnimation(Motion.reduceMotion ? Motion.fade : Motion.smoothOut(0.26), completionCriteria: .logicallyComplete) {
+    private static let settle = Spring(duration: 0.28, bounce: 0)
+
+    /// `velocity`: the finger's speed toward the edge at release (0 from the back button or escape); `remaining`:
+    /// how far the page still has to go.
+    private func close(velocity: CGFloat = 0, remaining: CGFloat = 0) {
+        let v = FlingMotion.relativeVelocity(Double(max(0, velocity)), distance: Double(remaining))
+        withAnimation(Motion.reduceMotion ? Motion.fade : .interpolatingSpring(Self.settle, initialVelocity: v),
+                      completionCriteria: .logicallyComplete) {
             shown = false
             drag = 0
         } completion: {
