@@ -217,6 +217,7 @@ struct PreparingView: View {
 
     /// "تورنت عبر Real-Debrid" for a torrent played through a debrid service, else "رابط مباشر".
     static func kind(_ url: URL) -> String {
+        if LinkCheck.isMagnet(url) { return L("تورنت عبر %@", DebridStore.shared.active?.service.name ?? "Debrid") }
         if LinkCheck.isTorrent(url) { return L("تورنت عبر %@", LinkCheck.debridService(of: url) ?? "Debrid") }
         return L("رابط مباشر")
     }

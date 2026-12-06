@@ -33,6 +33,8 @@ struct SourcesScreen: View {
                     } else {
                         listSection
                     }
+                    // QBB2-14: his debrid services (torrents played through them).
+                    DebridServicesSection()
                     suggestedSection
                     Color.clear.frame(height: 24)
                 }

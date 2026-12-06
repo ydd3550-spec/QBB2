@@ -261,6 +261,8 @@ final class PlayerController: ObservableObject {
         addonsAsked = jobs.count
         let total = jobs.count
         let client = PlaybackServices.addonClient
+        // QBB2-14: torrent results only when he connected a debrid service (they are played through it).
+        let torrents = DebridStore.shared.active != nil
         fetchTask?.cancel()
         round += 1
         let thisRound = round
@@ -269,7 +271,7 @@ final class PlayerController: ObservableObject {
                 for (addon, sid) in jobs {
                     // Each add-on has its own 10 s: one slow or broken add-on never holds the others (item 29).
                     group.addTask {
-                        let s = (try? await client.streams(addon, type: type, id: sid, timeout: 10)) ?? []
+                        let s = (try? await client.streams(addon, type: type, id: sid, timeout: 10, torrents: torrents)) ?? []
                         return (addon.manifest.name, s)
                     }
                 }
@@ -308,7 +310,9 @@ final class PlayerController: ObservableObject {
             attemptNote = nil
             lock.endSwitch(token)
             // A 4K link that timed out: the other 4K links go to the end (the likeliest to time out too).
-            if outcome == nil, failures[s.url] == .slow, SourceTier.of(s.quality) == .uhd, !demotedTiers.contains(.uhd) {
+            // (A torrent the debrid service did not have ready says nothing about the other 4K links.)
+            if outcome == nil, failures[s.url] == .slow, !LinkCheck.isMagnet(s.url), SourceTier.of(s.quality) == .uhd,
+               !demotedTiers.contains(.uhd) {
                 demotedTiers.insert(.uhd)
                 candidates = SourceList.demote(candidates, tiers: demotedTiers, keep: tried)
                 note(s.url, "4K slow: other 4K links moved last")
@@ -550,13 +554,16 @@ final class PlayerController: ObservableObject {
     /// `missing` true when every sound track is labeled in another language than the one wanted.
     private func open(_ stream: AddonStream, at start: Double, timeout: TimeInterval, byUser: Bool = false,
                       skippable: Bool = false) async -> (engine: PlayerEngine, missing: Bool)? {
-        if skippable { skipRequested = false }
+        // A new try starts with no "مصدر ثاني" pending (one pressed for the link before never stops this one).
+        skipRequested = false
         // Wait (briefly) for an older VLC copy closing the same link, so it is never opened twice at once.
         var waited = 0
         while VLCEngine.stopping > 0, waited < 30, !closed, !Task.isCancelled { try? await Task.sleep(nanoseconds: 100_000_000); waited += 1 }
         // QBB2-14: the link the file is really read from (a debrid link followed once; a redirect the check saw).
         let tryEnd = Date().addingTimeInterval(timeout)
         guard let origin = await resolveOrigin(stream, timeout: timeout) else {
+            // "مصدر ثاني" while a torrent was being readied: let go, not blamed.
+            if skippable && skipRequested { note(stream.url, "skipped"); return nil }
             if !closed, !Task.isCancelled, NetPath.shared.online, failures[stream.url] == nil { failures[stream.url] = .broken }
             return nil
         }
@@ -659,6 +666,7 @@ final class PlayerController: ObservableObject {
     /// Other links: the redirect the quick check saw, else the link itself. nil = this link can't be played now.
     private func resolveOrigin(_ stream: AddonStream, timeout: TimeInterval) async -> URL? {
         if let r = resolvedURLs[stream.url] { return r }
+        if LinkCheck.isMagnet(stream.url) { return await resolveTorrent(stream, timeout: timeout) }
         guard LinkCheck.isDebridResolve(stream.url) else { return stream.url }
         attemptNote = L("يجهّز التورنت عبر %@…", LinkCheck.debridService(of: stream.url) ?? "Debrid")
         defer { attemptNote = nil }
@@ -685,6 +693,48 @@ final class PlayerController: ObservableObject {
         probeInfo[stream.url] = (h.size, h.contentType)
         return final
     }
+
+    /// QBB2-14: a torrent result (the app's own magnet) is handed to his debrid service only now, when it is tried:
+    /// the service gets it, the file is picked, and a plain link comes back within this try's time. A torrent the
+    /// service does not have ready (not cached) is let go and the next link starts. "مصدر ثاني" stops the wait.
+    private func resolveTorrent(_ stream: AddonStream, timeout: TimeInterval) async -> URL? {
+        guard let active = DebridStore.shared.active else {
+            note(stream.url, "torrent: no debrid service")
+            failures[stream.url] = .refused
+            return nil
+        }
+        let service = active.service
+        attemptNote = L("يجهّز التورنت عبر %@…", service.name)
+        defer { attemptNote = nil }
+        // A little time is kept for the player to open the link the service gives.
+        let deadline = Date().addingTimeInterval(max(3, timeout - 4))
+        let outcome = await DebridStore.shared.resolver.resolve(
+            service, key: active.key, magnet: stream.url, fileIndex: stream.fileIndex, fileName: stream.fileName,
+            season: request.season, episode: request.episode, deadline: deadline,
+            stop: { [weak self] in
+                guard let me = self else { return true }
+                return await me.torrentWaitOver()
+            })
+        guard !closed, !Task.isCancelled else { return nil }
+        switch outcome {
+        case .ready(let url):
+            note(stream.url, "torrent via \(service.name): ready")
+            resolvedURLs[stream.url] = url
+            return url
+        case .notReady:
+            if skipRequested { return nil }
+            note(stream.url, "torrent via \(service.name): not ready")
+            failures[stream.url] = .slow
+            return nil
+        case .failed(let why):
+            note(stream.url, "torrent: \(why)")
+            failures[stream.url] = .refused
+            return nil
+        }
+    }
+
+    /// The torrent wait ends: the player closed or he pressed "مصدر ثاني".
+    private func torrentWaitOver() -> Bool { closed || skipRequested }
 
     /// The cache's stream (and its local link) of each engine opened but not installed yet, handed to `install`
     /// with that engine, or closed when the engine is thrown away (QBB2-13).

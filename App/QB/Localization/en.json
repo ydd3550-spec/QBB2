@@ -288,5 +288,16 @@
   "لقى %@ رابط": "Found %@ links",
   "تورنت عبر %@": "Torrent via %@",
   "رابط مباشر": "Direct link",
-  "يجهّز التورنت عبر %@…": "Preparing the torrent via %@…"
+  "يجهّز التورنت عبر %@…": "Preparing the torrent via %@…",
+  "أين أجد مفتاحي؟": "Where do I find my key?",
+  "اتصال": "Connect",
+  "اضغط مرة ثانية لقطع الاتصال": "Tap again to disconnect",
+  "الصق مفتاح الـ API هنا": "Paste your API key here",
+  "المفتاح غير صحيح": "Wrong key",
+  "خدمات البث": "Streaming services",
+  "غير متصل": "Not connected",
+  "قطع الاتصال": "Disconnect",
+  "ما وصلنا للخدمة، جرّب بعد شوي": "Couldn't reach the service, try again shortly",
+  "متصل": "Connected",
+  "مع خدمة متصلة يشغّل التطبيق روابط التورنت من إضافاتك عبرها، الجاهز منها فقط.": "With a service connected, the app plays your add-ons' torrent links through it (ready ones only)."
 }
