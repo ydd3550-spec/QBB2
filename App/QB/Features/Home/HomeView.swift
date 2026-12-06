@@ -247,9 +247,10 @@ private struct FeedPage: View {
     @EnvironmentObject private var memory: SearchMemory
     @EnvironmentObject private var app: AppState
     @State private var mood: Mood?
-    @State private var atTop = true
     @State private var width: CGFloat = 393
-    @State private var scrolling = false
+    /// QBB2-14: whether the hero is on screen and whether the page is moving live in a small object that only the
+    /// hero watches (held, not watched, here), so the start and end of every scroll no longer rebuild the page.
+    @State private var scroll = FeedScroll()
 
     init(feed: HomeFeed, tmdb: TMDBClient, saved: [MediaItem], active: Bool, headerVisible: Binding<Bool>) {
         self.feed = feed
@@ -261,7 +262,7 @@ private struct FeedPage: View {
     var body: some View {
         ScrollView(.vertical) {
             LazyVStack(alignment: .leading, spacing: Theme.rowGap) {
-                HeroCarousel(model: model, active: active && app.tab == .home, onScreen: atTop, scrolling: scrolling)
+                FeedHero(model: model, active: active && app.tab == .home, scroll: scroll)
                 picksRow
                     .padding(.top, -16)
                 if feed == .all {
@@ -297,14 +298,14 @@ private struct FeedPage: View {
             let top = y < 60
             if top != headerVisible { headerVisible = top }
             let heroVisible = y < 260
-            if heroVisible != atTop { atTop = heroVisible }
+            if heroVisible != scroll.heroOnScreen { scroll.heroOnScreen = heroVisible }
             // The hero's picture (not yet its black fade) still fills the space under the status bar.
             HomeChrome.shared.setHeroUnderBar(y < width * HeroCarousel.aspect - 150)
         }
         .onScrollPhaseChange { _, new in
             guard active else { return }
             let moving = new != .idle
-            if moving != scrolling { scrolling = moving }
+            if moving != scroll.moving { scroll.moving = moving }
         }
         .task {
             model.attach(memory)
@@ -360,6 +361,24 @@ private struct FeedPage: View {
         }
         .buttonStyle(PressStyle())
         .accessibilityIdentifier("surprise.button")
+    }
+}
+
+/// QBB2-14: one feed page's scroll state, watched only by its hero.
+@MainActor
+private final class FeedScroll: ObservableObject {
+    @Published var heroOnScreen = true
+    @Published var moving = false
+}
+
+/// QBB2-14: the hero, the only part of the page that follows the scroll state (the same values it got before).
+private struct FeedHero: View {
+    let model: HomeModel
+    let active: Bool
+    @ObservedObject var scroll: FeedScroll
+
+    var body: some View {
+        HeroCarousel(model: model, active: active, onScreen: scroll.heroOnScreen, scrolling: scroll.moving)
     }
 }
 
