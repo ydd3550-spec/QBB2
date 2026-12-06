@@ -50,6 +50,7 @@ struct SearchView: View {
             }
         }
         .scrollIndicators(.hidden)
+        .scrollsToTopOnReselect(.search)
         .scrollDismissesKeyboard(.immediately)
         .background(Theme.bg.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)

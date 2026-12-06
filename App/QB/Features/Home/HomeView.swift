@@ -289,6 +289,7 @@ private struct FeedPage: View {
             model.moodSpec = m.map { HomeFeed.moodRow($0, kind: feed.moodKind) }
         }
         .scrollIndicators(.hidden)
+        .scrollsToTopOnReselect(.home, enabled: active)
         .ignoresSafeArea(edges: .top)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .onScrollGeometryChange(for: CGFloat.self) { geo in

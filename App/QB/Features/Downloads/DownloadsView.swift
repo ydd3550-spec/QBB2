@@ -39,6 +39,7 @@ struct DownloadsView: View {
             .noBounce()
         }
         .scrollIndicators(.hidden)
+        .scrollsToTopOnReselect(.downloads)
         .background(Theme.bg.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         .screenID("downloads")

@@ -82,6 +82,7 @@ struct MyBoxView: View {
                 .noBounce()
             }
             .scrollIndicators(.hidden)
+            .scrollsToTopOnReselect(.mybox)
         }
         .background(Theme.bg.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)

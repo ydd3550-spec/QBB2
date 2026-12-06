@@ -241,7 +241,12 @@ private struct TabRoot: View {
             }
         }
         .onChange(of: app.rootSignal[tab] ?? 0) { _, _ in
-            if !path.isEmpty { path = NavigationPath() }
+            if !path.isEmpty {
+                path = NavigationPath()
+            } else {
+                // QBB2-14 (feel): already on the tab's first page: a second tap on the tab glides it to the top.
+                NotificationCenter.default.post(name: .qbScrollToTop, object: nil, userInfo: ["tab": tab.rawValue])
+            }
         }
         .onChange(of: app.pendingRoute) { _, p in
             guard let p, p.tab == tab else { return }
@@ -312,6 +317,36 @@ struct QTabBar: View {
             .overlay(alignment: .top) { Rectangle().fill(Color.white.opacity(0.10)).frame(height: 0.5) }
             .ignoresSafeArea(edges: .bottom)
         }
+    }
+}
+
+// MARK: - Tap the tab again: back to the top (QBB2-14 feel)
+
+extension Notification.Name {
+    /// Posted with userInfo["tab"] = AppTab.rawValue when the selected tab is tapped while on its first page.
+    static let qbScrollToTop = Notification.Name("qb.scrollToTop")
+}
+
+/// Put on a tab's main scroll view: a second tap on its tab (already on its first page) scrolls it to the top, the
+/// iPhone way. `enabled` false (a hidden Home feed) ignores it. Nothing else about the scroll view changes.
+private struct ScrollsToTopOnReselect: ViewModifier {
+    let tab: AppTab
+    let enabled: Bool
+    @State private var position = ScrollPosition(edge: .top)
+
+    func body(content: Content) -> some View {
+        content
+            .scrollPosition($position)
+            .onReceive(NotificationCenter.default.publisher(for: .qbScrollToTop)) { note in
+                guard enabled, (note.userInfo?["tab"] as? String) == tab.rawValue else { return }
+                withAnimation(Motion.reduceMotion ? Motion.fade : Motion.open) { position.scrollTo(edge: .top) }
+            }
+    }
+}
+
+extension View {
+    func scrollsToTopOnReselect(_ tab: AppTab, enabled: Bool = true) -> some View {
+        modifier(ScrollsToTopOnReselect(tab: tab, enabled: enabled))
     }
 }
 
