@@ -137,6 +137,9 @@ final class PlaybackPrefs: ObservableObject {
     @Published var externalPlayer: String { didSet { UserDefaults.standard.set(externalPlayer, forKey: "playback.external") } }
     /// "شغّل المدبلج العربي أول": Arabic-dub sources and Arabic tracks are picked first before playback (off by default).
     @Published var arabicDubFirst: Bool { didSet { UserDefaults.standard.set(arabicDubFirst, forKey: "playback.arabicDubFirst") } }
+    /// QBB2-14: "إخفاء روابط التورنت": the player leaves out torrent links (through a debrid service) and add-ons'
+    /// debrid resolve links (off by default).
+    @Published var hideTorrent: Bool { didSet { UserDefaults.standard.set(hideTorrent, forKey: "playback.hideTorrent") } }
     /// Per film / series: subtitle language, his timing change, sound language (item 25).
     @Published private(set) var titles: TitleChoices
 
@@ -148,6 +151,7 @@ final class PlaybackPrefs: ObservableObject {
         fillScreen = UserDefaults.standard.bool(forKey: "playback.fill")
         externalPlayer = UserDefaults.standard.string(forKey: "playback.external") ?? ""
         arabicDubFirst = UserDefaults.standard.bool(forKey: "playback.arabicDubFirst")
+        hideTorrent = UserDefaults.standard.bool(forKey: "playback.hideTorrent")
         if let d = UserDefaults.standard.data(forKey: "playback.titles"), let t = try? JSONDecoder().decode(TitleChoices.self, from: d) {
             titles = t
         } else {
@@ -170,6 +174,7 @@ final class PlaybackPrefs: ObservableObject {
         fillScreen = false
         externalPlayer = ""
         arabicDubFirst = false
+        hideTorrent = false
         titles = TitleChoices()
         UserDefaults.standard.removeObject(forKey: "playback.titles")
     }

@@ -126,6 +126,11 @@ struct SettingsView: View {
                                 .accessibilityIdentifier("settings.arabicDubFirst")
                         }
                         divider
+                        row(icon: "eye.slash", title: L("إخفاء روابط التورنت")) {
+                            QSwitch(on: prefs.hideTorrent) { prefs.hideTorrent.toggle() }
+                                .accessibilityIdentifier("settings.hideTorrent")
+                        }
+                        divider
                         Button { app.showPlayers = true } label: {
                             row(icon: "play.rectangle", title: L("المشغّل")) {
                                 HStack(spacing: 8) {

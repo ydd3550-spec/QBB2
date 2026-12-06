@@ -262,7 +262,7 @@ final class PlayerController: ObservableObject {
         let total = jobs.count
         let client = PlaybackServices.addonClient
         // QBB2-14: torrent results only when he connected a debrid service (they are played through it).
-        let torrents = DebridStore.shared.active != nil
+        let torrents = DebridStore.shared.active != nil && !PlaybackPrefs.shared.hideTorrent
         fetchTask?.cancel()
         round += 1
         let thisRound = round
@@ -427,7 +427,9 @@ final class PlayerController: ObservableObject {
         addonsDone = true
     }
 
-    private func received(_ name: String, _ streams: [AddonStream], done: Int, of total: Int) {
+    private func received(_ name: String, _ incoming: [AddonStream], done: Int, of total: Int) {
+        // QBB2-14: "إخفاء روابط التورنت": torrent results and debrid resolve links are left out entirely.
+        let streams = PlaybackPrefs.shared.hideTorrent ? incoming.filter { !LinkCheck.isTorrent($0.url) } : incoming
         collected += streams
         if let id = streams.first?.addonID, !addonOrder.contains(id) { addonOrder.append(id) }
         // Arabic dub first only changes the try order before the film starts (never switches a playing film).

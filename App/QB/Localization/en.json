@@ -299,5 +299,6 @@
   "قطع الاتصال": "Disconnect",
   "ما وصلنا للخدمة، جرّب بعد شوي": "Couldn't reach the service, try again shortly",
   "متصل": "Connected",
-  "مع خدمة متصلة يشغّل التطبيق روابط التورنت من إضافاتك عبرها، الجاهز منها فقط.": "With a service connected, the app plays your add-ons' torrent links through it (ready ones only)."
+  "مع خدمة متصلة يشغّل التطبيق روابط التورنت من إضافاتك عبرها، الجاهز منها فقط.": "With a service connected, the app plays your add-ons' torrent links through it (ready ones only).",
+  "إخفاء روابط التورنت": "Hide torrent links"
 }
