@@ -420,7 +420,7 @@ private struct PlatformPage: View {
         .padding(.horizontal, Theme.pad)
         .frame(height: 48)
         .background {
-            Theme.bg.opacity(Double(fold) * 0.96)
+            Theme.bg.opacity(Double(fold))
                 .ignoresSafeArea(edges: .top)
                 .overlay(alignment: .bottom) { Rectangle().fill(Theme.hairline).frame(height: Theme.hair).opacity(Double(fold)) }
         }

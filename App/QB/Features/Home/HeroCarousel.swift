@@ -194,22 +194,17 @@ struct HeroCarousel: View {
         } else if art != nil || model.heroArtDone {
             // No poster at all: the backdrop is shown whole (fit), centred on black.
             RemoteImage(path: item.backdropPath, kind: .backdrop, width: w, height: w * 9 / 16, mode: .fit, quality: Self.artQuality)
-                .frame(width: w, height: h)
-                .padding(.bottom, h * 0.25)
+                .frame(width: w, height: h * 0.75)
+                .frame(width: w, height: h, alignment: .top)
         } else {
             Color.black.frame(width: w, height: h)
         }
     }
 
-    /// Top: one light, thin shade so the clock and the title stay readable without darkening the art. Bottom: one
-    /// continuous fade into the black page (no band, no seam).
+    /// Bottom: one continuous fade into the black page (no band, no seam).
     private var scrims: some View {
         VStack(spacing: 0) {
-            LinearGradient(stops: [.init(color: .black.opacity(0.42), location: 0),
-                                   .init(color: .black.opacity(0.18), location: 0.45),
-                                   .init(color: .black.opacity(0), location: 1)],
-                           startPoint: .top, endPoint: .bottom)
-                .frame(height: 112)
+            // QBB2-19: no top shade - the art shows at full brightness up to its top edge.
             Spacer()
             LinearGradient(stops: [.init(color: .clear, location: 0),
                                    .init(color: .black.opacity(0.7), location: 0.45),
