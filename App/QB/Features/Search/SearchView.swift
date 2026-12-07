@@ -31,11 +31,10 @@ struct SearchView: View {
     private var trimmed: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
+        GeometryReader { geo in
         ScrollView(.vertical) {
             VStack(alignment: .leading, spacing: 16) {
-                Text(L("بحث")).font(.system(size: 28, weight: .heavy)).foregroundStyle(Theme.text)
-                    .padding(.horizontal, Theme.pad)
-                    .padding(.top, 8)
+                header
                 field
                 // One letter is not a search yet (it showed "nothing found"): suggestions stay until two letters.
                 if SmartSearch.fold(trimmed).count < 2 {
@@ -44,12 +43,13 @@ struct SearchView: View {
                     Segmented(options: SearchFilter.allCases, title: { $0.title }, selection: $filter, idPrefix: "search.filter")
                         .padding(.horizontal, Theme.pad)
                     if filter == .all, !people.isEmpty { peopleRow }
-                    resultsList
+                    resultsList(col: floor((geo.size.width - Theme.pad * 2 - CGFloat(16)) / CGFloat(3)))
                 }
                 TabBarSpacer()
             }
         }
         .scrollIndicators(.hidden)
+        }
         .scrollsToTopOnReselect(.search)
         .scrollDismissesKeyboard(.immediately)
         .background(Theme.bg.ignoresSafeArea())
@@ -57,6 +57,31 @@ struct SearchView: View {
         .task(id: trimmed) { await search(trimmed) }
         .task { await loadSuggested() }
         .screenID("search")
+    }
+
+    // MARK: header (QBB2-19, TryBox): the title at the leading side; the downloads shortcut and the logo at the other.
+
+    private var header: some View {
+        HStack(spacing: 6) {
+            PageTitle(text: L("بحث"))
+            Spacer(minLength: 0)
+            Button {
+                Haptics.tick()
+                app.tab = .downloads
+            } label: {
+                Image(systemName: "arrow.down.to.line")
+                    .font(.system(size: 19, weight: .semibold))
+                    .foregroundStyle(Theme.text)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(FlatPressStyle(haptic: false))
+            .accessibilityLabel(L("التنزيلات"))
+            .accessibilityIdentifier("search.downloads")
+            QLogoMark(progress: 1, size: 28).accessibilityHidden(true)
+        }
+        .padding(.horizontal, Theme.pad)
+        .padding(.top, 4)
     }
 
     // MARK: field
@@ -94,9 +119,9 @@ struct SearchView: View {
         .padding(.horizontal, 14)
         .frame(height: 44)
         // QBB2-17 (TryBox): a plain grey field.
-        .background(Color(white: 0.15), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .background(Theme.Site.surface2, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
-            .strokeBorder(focused ? Color.white.opacity(0.35) : Color.clear, lineWidth: 1))
+            .strokeBorder(focused ? Color.white.opacity(0.35) : Color.white.opacity(0.06), lineWidth: Theme.hair))
         .animation(Motion.quickFade, value: focused)
         .padding(.horizontal, Theme.pad)
     }
@@ -124,9 +149,9 @@ struct SearchView: View {
         if !suggested.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 SectionHeader(title: L("مسلسلات وأفلام مقترحة"))
-                LazyVStack(spacing: 12) {
+                LazyVStack(spacing: 10) {
                     ForEach(Array(suggested.prefix(12).enumerated()), id: \.element.id) { i, item in
-                        ResultRow(item: item, identifier: "search.suggested.\(i)").riseIn(i)
+                        ResultRow(item: item, identifier: "search.suggested.\(i)", showsMeta: false).riseIn(i)
                     }
                 }
                 .padding(.horizontal, Theme.pad)
@@ -171,30 +196,32 @@ struct SearchView: View {
         filter == .all ? results : results.filter { $0.kind.rawValue == filter.rawValue }
     }
 
+    /// QBB2-19 (TryBox): results are a three-column poster grid (the suggestions above stay a list).
+    private func grid(_ items: [MediaItem], col: CGFloat) -> some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.fixed(col), spacing: 8), count: 3), alignment: .leading, spacing: 12) {
+            ForEach(Array(items.enumerated()), id: \.element.id) { i, item in
+                CardLink(item: item, source: "search|\(item.id)", identifier: "search.result.\(i)") {
+                    PosterCard(item: item, width: col)
+                }
+            }
+        }
+        .padding(.horizontal, Theme.pad)
+    }
+
     @ViewBuilder
-    private var resultsList: some View {
+    private func resultsList(col: CGFloat) -> some View {
         let list = filtered
         let extra = local.filter { s in !results.contains { $0.id == s.id } && (filter == .all || s.kind.rawValue == filter.rawValue) }
         if list.isEmpty && searching {
             if extra.isEmpty {
-                VStack(spacing: 12) {
-                    ForEach(0..<4, id: \.self) { _ in
-                        HStack(spacing: 12) {
-                            SkeletonBox(width: 132, height: 74, radius: 12)
-                            VStack(alignment: .leading, spacing: 8) {
-                                SkeletonBox(width: 150, height: 12, radius: 4)
-                                SkeletonBox(width: 90, height: 10, radius: 4)
-                            }
-                            Spacer()
-                        }
+                LazyVGrid(columns: Array(repeating: GridItem(.fixed(col), spacing: 8), count: 3), alignment: .leading, spacing: 12) {
+                    ForEach(0..<9, id: \.self) { _ in
+                        SkeletonBox(width: col, height: (col * 1.5).rounded(), radius: Theme.Radius.poster)
                     }
                 }
                 .padding(.horizontal, Theme.pad)
             } else {
-                LazyVStack(spacing: 12) {
-                    ForEach(Array(extra.enumerated()), id: \.element.id) { i, item in ResultRow(item: item, identifier: "search.result.\(i)") }
-                }
-                .padding(.horizontal, Theme.pad)
+                grid(extra, col: col)
             }
         } else if let error, list.isEmpty {
             ErrorRetry(message: error) { Task { await search(trimmed, force: true) } }
@@ -202,12 +229,7 @@ struct SearchView: View {
             // A typo the server did not match: the forgiving local matches are the results (no "nothing found").
             VStack(alignment: .leading, spacing: Theme.headerGap) {
                 SectionHeader(title: L("يمكن تقصد"))
-                LazyVStack(spacing: 12) {
-                    ForEach(Array(extra.enumerated()), id: \.element.id) { i, item in
-                        ResultRow(item: item, identifier: "search.result.\(i)")
-                    }
-                }
-                .padding(.horizontal, Theme.pad)
+                grid(extra, col: col)
             }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("search.didyoumean")
@@ -216,11 +238,8 @@ struct SearchView: View {
                 .accessibilityIdentifier("search.noresults")
                 .padding(.top, 8)
         } else {
-            LazyVStack(spacing: 12) {
-                ForEach(Array(list.enumerated()), id: \.element.id) { i, item in ResultRow(item: item, identifier: "search.result.\(i)") }
-            }
-            .padding(.horizontal, Theme.pad)
-            .animation(Motion.quickFade, value: list.map(\.id))
+            grid(list, col: col)
+                .animation(Motion.quickFade, value: list.map(\.id))
         }
     }
 
@@ -377,32 +396,48 @@ private struct PersonChip: View {
     }
 }
 
-/// Result row (QBB2-17, TryBox): a wide thumbnail, the title with a short meta line, and a play circle at the far
-/// side. Opens Details as a card sheet.
+/// Result row (QBB2-19, TryBox): a wide 16:9 thumbnail with the title's logo on it, the title, and a white play
+/// circle at the far side. Opens Details as a card sheet.
 struct ResultRow: View {
     let item: MediaItem
     var identifier: String? = nil
+    var showsMeta = true
+
+    private static let thumbW: CGFloat = 138
+    private static let thumbH: CGFloat = 78
 
     var body: some View {
         CardLink(item: item, source: "search|\(item.id)", identifier: identifier) {
-            HStack(spacing: 12) {
-                RemoteImage(path: item.backdropPath ?? item.posterPath, kind: item.backdropPath == nil ? .poster : .backdrop, width: 120, height: 68)
-                    .frame(width: 120, height: 68)
+            HStack(spacing: 14) {
+                RemoteImage(path: item.backdropPath ?? item.posterPath, kind: item.backdropPath == nil ? .poster : .backdrop,
+                            width: Self.thumbW, height: Self.thumbH)
+                    .frame(width: Self.thumbW, height: Self.thumbH)
                     .background(Theme.placeholder)
-                    .overlay { if item.backdropPath == nil && item.posterPath == nil { TitleFallback(title: item.title, year: item.year) } }
-                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .overlay {
+                        if item.backdropPath == nil && item.posterPath == nil {
+                            TitleFallback(title: item.title, year: item.year)
+                        } else if item.backdropPath != nil {
+                            TitleLogo(item: item, width: CGFloat(80), height: CGFloat(30))
+                                .padding(6)
+                        }
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Theme.hairline, lineWidth: Theme.hair))
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(item.title).font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(2)
+                    Text(item.title).font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(2)
                         .multilineTextAlignment(.leading)
-                    Text(MetaLine.short(item)).readingFont(12, weight: .medium, relativeTo: .footnote)
-                        .foregroundStyle(Theme.text3).lineLimit(1)
+                    if showsMeta {
+                        Text(MetaLine.short(item)).readingFont(12, weight: .medium, relativeTo: .footnote)
+                            .foregroundStyle(Theme.text3).lineLimit(1)
+                    }
                 }
                 Spacer(minLength: 8)
                 Image(systemName: "play.fill")
-                    .font(.system(size: 11, weight: .bold))
+                    .font(.system(size: 13, weight: .bold))
                     .foregroundStyle(Theme.text)
-                    .frame(width: 32, height: 32)
-                    .overlay(Circle().strokeBorder(Color.white.opacity(0.85), lineWidth: 1.2))
+                    .offset(x: 1)
+                    .frame(width: 36, height: 36)
+                    .overlay(Circle().strokeBorder(Color.white, lineWidth: 1.5))
             }
             .contentShape(Rectangle())
         }
