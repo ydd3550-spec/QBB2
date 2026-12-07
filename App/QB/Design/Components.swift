@@ -41,23 +41,35 @@ struct Segmented<T: Hashable>: View {
     @Binding var selection: T
     var idPrefix: String = "segment"
     @Namespace private var ns
+    /// QBB2-19 (Liquid Glass UI Tabs): on iOS 26 the white capsule lets go while it travels - a clear glass lens
+    /// slides across, magnifying the label under it - and settles white again on the new segment.
+    @StateObject private var lens = LensTravel()
 
     var body: some View {
         HStack(spacing: 4) {
             ForEach(Array(options.enumerated()), id: \.offset) { i, value in
+                let on: Bool = selection == value
+                let white: Bool = on && !lens.moving
                 Button {
                     guard selection != value else { return }
                     Haptics.tick()
-                    withAnimation(Motion.snappy) { selection = value }
+                    lens.kick()
+                    withAnimation(lens.moving ? GlassMotion.lens : Motion.snappy) { selection = value }
                 } label: {
                     Text(title(value))
                         .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(selection == value ? Color.black : Color.white)
+                        .foregroundStyle(white ? Color.black : Color.white)
+                        .lensMagnified(on && lens.moving)
                         .frame(maxWidth: .infinity)
                         .frame(height: 36)
                         .background {
-                            if selection == value {
-                                Capsule().fill(Color.white).matchedGeometryEffect(id: "seg", in: ns)
+                            if on {
+                                Capsule().fill(Color.white).opacity(white ? 1 : 0).matchedGeometryEffect(id: "seg", in: ns)
+                            }
+                        }
+                        .overlay {
+                            if on {
+                                GlassLens(shape: Capsule(), on: lens.moving).matchedGeometryEffect(id: "lens", in: ns)
                             }
                         }
                         // QBB2-14 (feel): the tap area covers the whole control (its 4 pt rim and the gaps between

@@ -11,6 +11,12 @@ struct HomeView: View {
     /// QBB2-19: the التصنيفات drop-down is open.
     @State private var showCategories = false
     @Namespace private var pillNS
+    /// QBB2-19 (Liquid Glass UI Tabs): the chip selection travels as a clear lens on iOS 26.
+    @StateObject private var lens = LensTravel()
+    /// QBB2-19 (Liquid Glass UI Menu): where the التصنيفات chip and its list are, in the header's space, so the list
+    /// grows out of the chip and folds back into it.
+    @State private var chipFrame: CGRect = .zero
+    @State private var menuFrame: CGRect = .zero
 
     private var feed: HomeFeed { HomeFeed(rawValue: feedRaw) ?? .all }
 
@@ -87,22 +93,28 @@ struct HomeView: View {
         .animation(Motion.fade, value: headerVisible)
         .overlay(alignment: .bottomTrailing) {
             if showCategories {
-                CategoriesMenu(selectedFeed: feed, pickFeed: { f in
+                CategoriesMenu(selectedFeed: feed, morph: pillNS, pickFeed: { f in
                     Haptics.tick()
+                    lens.kick()
                     withAnimation(Motion.snappy) { feedRaw = (feed == f ? HomeFeed.all : f).rawValue }
                     closeCategories()
                 }, close: { closeCategories() })
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("homeHeader")) } action: { menuFrame = $0 }
                 // The list hangs from under the chips, at the chip's side (the left in Arabic).
                 .alignmentGuide(.bottom) { d in d[.top] - 6 }
                 .padding(.trailing, Theme.pad)
-                .transition(.scale(scale: 0.92, anchor: .topTrailing).combined(with: .opacity))
+                // QBB2-19: it pours out of the chip (the edge facing it leads) and folds back into it.
+                .transition(.pourOut(from: menuAnchor))
             }
         }
+        .coordinateSpace(.named("homeHeader"))
+        // iOS 26: the chip's glass and the list's glass are one body, so the chip morphs into the list.
+        .glassMorphGroup(spacing: CGFloat(8))
     }
 
     private func closeCategories() {
         guard showCategories else { return }
-        withAnimation(.spring(response: 0.28, dampingFraction: 0.9)) { showCategories = false }
+        withAnimation(GlassMotion.fold) { showCategories = false }
     }
 
     /// الكل first, then أفلام / مسلسلات / عربي, التصنيفات ▾ and the other pages (QBB2-19 order). A tap on the
@@ -121,21 +133,29 @@ struct HomeView: View {
                 let menuFeed = CategoriesMenu.menuFeeds.contains(feed)
                 Button {
                     Haptics.tick()
-                    withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) { showCategories.toggle() }
+                    withAnimation(showCategories ? GlassMotion.fold : GlassMotion.pour) { showCategories.toggle() }
                 } label: {
-                    CategoryPill(title: menuFeed ? feed.title : L("التصنيفات"), selected: menuFeed, menu: true, drawsSelection: false)
+                    CategoryPill(title: menuFeed ? feed.title : L("التصنيفات"), selected: menuFeed && !lens.moving, menu: true, drawsSelection: false)
+                        .lensMagnified(menuFeed && lens.moving)
                         .background {
                             if menuFeed {
                                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                                     .fill(Color.white)
+                                    .opacity(lens.moving ? 0 : 1)
                                     .padding(.vertical, 4)
                                     .matchedGeometryEffect(id: "pill", in: pillNS)
                             }
                         }
+                        .overlay { lensCarrier(menuFeed) }
+                        // iOS 26: the chip's own glass, the body the list grows out of; while the list is out the
+                        // chip has let go of it (and its label fades, as the web kit's menu button does).
+                        .modifier(CategoryChipGlass(open: showCategories, ns: pillNS))
+                        .opacity(showCategories && GlassMotion.hasGlass ? 0.3 : 1)
                 }
                 .buttonStyle(JellyPressStyle(haptic: false))
                 .accessibilityIdentifier("pill.categories")
                 .accessibilityAddTraits(menuFeed ? .isSelected : [])
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("homeHeader")) } action: { chipFrame = $0 }
             }
             .padding(.horizontal, Theme.pad)
         }
@@ -147,21 +167,63 @@ struct HomeView: View {
     private func feedPill(_ f: HomeFeed) -> some View {
         Button {
             Haptics.tick()
-            withAnimation(Motion.snappy) { feedRaw = (feed == f ? HomeFeed.all : f).rawValue }
+            lens.kick()
+            withAnimation(lens.moving ? GlassMotion.lens : Motion.snappy) { feedRaw = (feed == f ? HomeFeed.all : f).rawValue }
         } label: {
-            CategoryPill(title: f == .all ? L("الكل") : f.title, selected: feed == f, drawsSelection: false)
+            CategoryPill(title: f == .all ? L("الكل") : f.title, selected: feed == f && !lens.moving, drawsSelection: false)
+                .lensMagnified(feed == f && lens.moving)
                 .background {
                     if feed == f {
                         RoundedRectangle(cornerRadius: 12, style: .continuous)
                             .fill(Color.white)
+                            .opacity(lens.moving ? 0 : 1)
                             .padding(.vertical, 4)
                             .matchedGeometryEffect(id: "pill", in: pillNS)
                     }
                 }
+                .overlay { lensCarrier(feed == f) }
         }
         .buttonStyle(JellyPressStyle(haptic: false))
         .accessibilityIdentifier("pill.\(f.rawValue)")
         .accessibilityAddTraits(feed == f ? .isSelected : [])
+    }
+
+    /// The travelling lens over the selected chip (clear glass only while it moves, iOS 26).
+    @ViewBuilder
+    private func lensCarrier(_ selected: Bool) -> some View {
+        if selected {
+            GlassLens(shape: RoundedRectangle(cornerRadius: 12, style: .continuous), on: lens.moving)
+                .padding(.vertical, 4)
+                .matchedGeometryEffect(id: "lens", in: pillNS)
+        }
+    }
+
+    /// The chip's centre in the list's own space: the point the list grows out of.
+    private var menuAnchor: UnitPoint {
+        guard menuFrame.width > 0, menuFrame.height > 0, chipFrame.width > 0 else { return .top }
+        return UnitPoint(x: (chipFrame.midX - menuFrame.minX) / menuFrame.width,
+                         y: (chipFrame.midY - menuFrame.minY) / menuFrame.height)
+    }
+}
+
+/// iOS 26: the التصنيفات chip wears glass with the list's glassEffectID while the list is closed, so opening morphs
+/// the chip's glass into the list. The chip's solid grey face stays on top, so it looks as before.
+private struct CategoryChipGlass: ViewModifier {
+    let open: Bool
+    let ns: Namespace.ID
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            if open {
+                content
+            } else {
+                content
+                    .glassEffect(Glass.regular.tint(GlassSurfaceStyle.menu.tint), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .glassEffectID("categories.menu", in: ns)
+            }
+        } else {
+            content
+        }
     }
 }
 

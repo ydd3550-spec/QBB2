@@ -7,6 +7,8 @@ import QBKit
 /// The genre and platform pages open on Home's own stack.
 struct CategoriesMenu: View {
     let selectedFeed: HomeFeed
+    /// QBB2-19: the namespace the chip's glass lives in; the list's glass carries the same id and morphs out of it.
+    let morph: Namespace.ID
     let pickFeed: (HomeFeed) -> Void
     let close: () -> Void
     @EnvironmentObject private var app: AppState
@@ -71,10 +73,13 @@ struct CategoriesMenu: View {
         .frame(width: Self.width)
         .frame(maxHeight: 520)
         .fixedSize(horizontal: false, vertical: true)
-        .background(Color(red: 38 / 255, green: 38 / 255, blue: 40 / 255),
-                    in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Color.white.opacity(0.10), lineWidth: Theme.hair))
         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        // QBB2-19 (Liquid Glass UI Menu): dark Liquid Glass on iOS 26, morphing out of the chip's glass; the solid
+        // #262628 card with its light rim before.
+        .glassSurface(RoundedRectangle(cornerRadius: 22, style: .continuous), style: .menu, id: "categories.menu", in: morph) {
+            RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color(red: 38 / 255, green: 38 / 255, blue: 40 / 255))
+        }
+        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Color.white.opacity(0.10), lineWidth: Theme.hair))
         .shadow(color: .black.opacity(0.5), radius: 24, x: 0, y: 12)
         .screenID("genres.panel")
         .task { await load() }
@@ -96,7 +101,8 @@ struct CategoriesMenu: View {
                 .lineLimit(1)
             Spacer(minLength: 0)
             if selected {
-                Image(systemName: "checkmark").font(.system(size: 13, weight: .bold)).foregroundStyle(Theme.red)
+                // QBB2-19 (Liquid Glass UI Checkbox): the mark under a clear glass cap on iOS 26.
+                GlassCheck(color: Theme.red, size: CGFloat(13))
             }
         }
         .padding(.horizontal, 20)

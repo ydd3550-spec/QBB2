@@ -52,6 +52,8 @@ private struct DetailsContent: View {
     private var downloads: DownloadManager { .shared }
     @State private var reveals: Bool
     @Namespace private var tabNS
+    /// QBB2-19: the tab line travels with a glass lens on iOS 26.
+    @StateObject private var tabLens = LensTravel()
 
     init(item: MediaItem, tmdb: TMDBClient) {
         _model = StateObject(wrappedValue: DetailsModel(item: item, tmdb: tmdb))
@@ -552,7 +554,8 @@ private struct DetailsContent: View {
                 Button {
                     guard !on else { return }
                     Haptics.tick()
-                    withAnimation(Motion.snappy) { tab = t }
+                    tabLens.kick()
+                    withAnimation(tabLens.moving ? GlassMotion.lens : Motion.snappy) { tab = t }
                 } label: {
                     VStack(spacing: 8) {
                         ZStack {
@@ -568,6 +571,17 @@ private struct DetailsContent: View {
                             .foregroundStyle(on ? Theme.text : Theme.text3)
                             .lineLimit(1)
                             .fixedSize()
+                            .lensMagnified(on && tabLens.moving)
+                            // QBB2-19 (Liquid Glass UI Tabs): a clear glass lens rides over the label while the red
+                            // line travels (iOS 26; nothing at rest, nothing before).
+                            .overlay {
+                                if on {
+                                    GlassLens(shape: Capsule(), on: tabLens.moving)
+                                        .padding(.horizontal, -10)
+                                        .padding(.vertical, -5)
+                                        .matchedGeometryEffect(id: "tablens", in: tabNS)
+                                }
+                            }
                     }
                     .padding(.bottom, 6)
                     .contentShape(Rectangle())

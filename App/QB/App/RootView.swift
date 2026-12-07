@@ -221,11 +221,14 @@ struct QTabBar: View {
     @Binding var selection: AppTab
     let reselect: (AppTab) -> Void
     @Namespace private var ns
+    /// QBB2-19 (Liquid Glass UI Tabs): while the pill travels it is a clear lens that magnifies the tab under it.
+    @StateObject private var lens = LensTravel()
 
     static let height: CGFloat = 60
 
-    /// QBB2-19: the indicator slides with a bouncy spring (it overshoots a touch and settles, like jelly).
-    private static let slide = Animation.spring(response: 0.38, dampingFraction: 0.62)
+    /// QBB2-19: the indicator slides with a bouncy spring (it overshoots a touch and settles, like jelly). Reduce
+    /// Motion: a plain short fade.
+    private static var slide: Animation { Motion.reduceMotion ? Motion.fade : Animation.spring(response: 0.38, dampingFraction: 0.62) }
 
     var body: some View {
         HStack(spacing: 2) {
@@ -235,6 +238,7 @@ struct QTabBar: View {
                     if tab == selection {
                         reselect(tab)
                     } else {
+                        lens.kick()
                         withAnimation(Self.slide) { selection = tab }
                     }
                 } label: {
@@ -251,6 +255,7 @@ struct QTabBar: View {
                             .minimumScaleFactor(0.8)
                     }
                     .foregroundStyle(active ? Theme.red : Color.white)
+                    .lensMagnified(active && lens.moving)
                     .frame(maxWidth: .infinity)
                     .frame(height: Self.height - 10)
                     .background { if active { indicator } }
@@ -277,7 +282,10 @@ struct QTabBar: View {
     private var indicator: some View {
         if #available(iOS 26.0, *) {
             Color.clear
-                .glassEffect(.regular.tint(Theme.red.opacity(0.18)).interactive(), in: Capsule(style: .continuous))
+                // Not interactive: the jelly press swells the tab (one effect, not two). Clear while it travels.
+                .glassEffect(lens.moving ? Glass.clear.tint(Theme.red.opacity(0.10)) : Glass.regular.tint(Theme.red.opacity(0.18)),
+                             in: Capsule(style: .continuous))
+                .scaleEffect(lens.moving ? CGFloat(1.06) : CGFloat(1))
                 .glassEffectID("indicator", in: ns)
                 .matchedGeometryEffect(id: "indicator", in: ns)
         } else {
