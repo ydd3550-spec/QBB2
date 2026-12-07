@@ -235,7 +235,7 @@ struct DownloadRow: View {
                     .frame(width: 44, height: 44)
                     .contentShape(Circle())
             }
-            .buttonStyle(JellyPressStyle(haptic: false))
+            .buttonStyle(JellyPressStyle(haptic: false, glass: true))
             .shake(shakes)
             .accessibilityLabel(actionLabel)
             .accessibilityIdentifier("downloads.action.\(index)")

@@ -291,7 +291,8 @@ struct HeroCarousel: View {
                     }
                 } label: {
                     HStack(spacing: 7) {
-                        Image(systemName: "play.fill").font(.system(size: 14, weight: .bold))
+                        // QBB2-19 (Liquid Glass UI Action Button): the play icon melts into the button while held.
+                        Image(systemName: "play.fill").font(.system(size: 14, weight: .bold)).meltsOnPress()
                         Text(started == nil ? L("تشغيل") : L("متابعة")).font(.system(size: 15, weight: .bold))
                     }
                     .foregroundStyle(.black)

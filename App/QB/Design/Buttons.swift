@@ -47,6 +47,8 @@ private struct SweepBody: View {
     var body: some View {
         let reduce = Motion.reduceMotion
         configuration.label
+            // QBB2-19: the label knows it is held (an icon marked meltsOnPress sinks into the button).
+            .environment(\.qbPressed, configuration.isPressed)
             .contentShape(Rectangle())
             .overlay {
                 RoundedRectangle(cornerRadius: radius, style: .continuous)
@@ -57,7 +59,7 @@ private struct SweepBody: View {
                     .allowsHitTesting(false)
             }
             .scaleEffect(configuration.isPressed && !reduce ? Motion.Scale.press : 1)
-            .animation(configuration.isPressed ? Motion.smoothOut(Motion.Duration.micro) : Motion.snappy, value: configuration.isPressed)
+            .animation(Motion.swell, value: configuration.isPressed)
             .onChange(of: configuration.isPressed) { _, pressed in
                 if pressed { Haptics.press(); return }
                 sweep = 0
@@ -80,7 +82,8 @@ struct PrimaryButton: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 8) {
-                if let icon { Image(systemName: icon).font(.system(size: 15, weight: .bold)) }
+                // QBB2-19 (Liquid Glass UI Action Button): the icon melts into the button while it is held.
+                if let icon { Image(systemName: icon).font(.system(size: 15, weight: .bold)).meltsOnPress() }
                 Text(title).font(Typo.button())
             }
             .foregroundStyle(.black)
@@ -140,7 +143,8 @@ struct CircleButton: View {
                 .modifier(OptionalGlass(on: !filled, shape: Circle()))
                 .frame(width: max(44, size), height: max(44, size))
         }
-        .buttonStyle(JellyPressStyle())
+        // QBB2-19: the interactive glass swells by itself on iOS 26; the white one swells with the jelly press.
+        .buttonStyle(JellyPressStyle(glass: !filled))
     }
 }
 

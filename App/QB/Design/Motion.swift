@@ -35,6 +35,8 @@ enum Motion {
     /// Opening surfaces, tab pill, segment pill, position changes.
     static var open: Animation { reduceMotion ? .easeOut(duration: Duration.quick) : smoothOut(Duration.fast) }
     static var close: Animation { smoothOut(Duration.quick) }
+    /// QBB2-19: a button swelling under the finger and settling back (a light bounce). Reduce Motion: a fade.
+    static var swell: Animation { reduceMotion ? quickFade : .spring(response: 0.3, dampingFraction: 0.62) }
     /// Short, firm spring (response 0.22, no bounce at all: QBB2-11 item 5) for anything that moves.
     static var snappy: Animation { reduceMotion ? .easeOut(duration: Duration.quick) : .spring(response: 0.22, dampingFraction: 1) }
     static var spring: Animation { snappy }
@@ -43,7 +45,8 @@ enum Motion {
 
     enum Scale {
         static let modal: CGFloat = 0.96
-        static let press: CGFloat = 0.97
+        /// QBB2-19 (Liquid Glass UI Button): buttons swell under the finger (was 0.97, a press-in).
+        static let press: CGFloat = 1.04
         static let card: CGFloat = 0.96
     }
 }
@@ -74,7 +77,7 @@ enum Haptics {
 
 // MARK: - Press styles (respond on touch-down, act on release, never delay the action)
 
-/// Big buttons: scale 0.97 + light haptic on touch-down.
+/// Big buttons: swell to 1.04 on a light spring (QBB2-19; was a 0.97 press-in) + light haptic on touch-down.
 struct PressStyle: ButtonStyle {
     var scale: CGFloat = Motion.Scale.press
     var haptic = true
@@ -85,7 +88,7 @@ struct PressStyle: ButtonStyle {
             .contentShape(Rectangle())
             .scaleEffect(configuration.isPressed && !reduce ? scale : 1)
             .opacity(configuration.isPressed && reduce ? 0.8 : 1)
-            .animation(configuration.isPressed ? Motion.smoothOut(Motion.Duration.micro) : Motion.snappy, value: configuration.isPressed)
+            .animation(Motion.swell, value: configuration.isPressed)
             .onChange(of: configuration.isPressed) { _, pressed in
                 if pressed && haptic { Haptics.press() }
             }

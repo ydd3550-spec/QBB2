@@ -870,7 +870,9 @@ private struct PlayCircle: View {
             .font(.system(size: size * 0.38, weight: .bold))
             .foregroundStyle(.white)
             .frame(width: size, height: size)
-            .background(Color.black.opacity(0.5), in: Circle())
+            // QBB2-19 (Liquid Glass UI Card/Button over a picture): glass on iOS 26, the dark circle before; the
+            // white rim stays.
+            .glassSurface(Circle(), style: .player) { Circle().fill(Color.black.opacity(0.5)) }
             .overlay(Circle().strokeBorder(Color.white.opacity(0.85), lineWidth: 1.2))
     }
 }

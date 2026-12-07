@@ -374,7 +374,7 @@ struct SettingsView: View {
                     Text(L("اضغط مرة ثانية للمسح"))
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Theme.text2)
-                        .opacity(clearStep == .confirm ? 1 : 0)
+                        .opacity(clearStep == .confirm && !GlassMotion.hasGlass ? 1 : 0)
                     Image(systemName: "checkmark")
                         .font(.system(size: 14, weight: .bold))
                         .foregroundStyle(Color.white)
@@ -391,6 +391,19 @@ struct SettingsView: View {
         .buttonStyle(FlatPressStyle(haptic: false))
         .accessibilityIdentifier("settings.clearHistory")
         .accessibilityValue(clearStep.rawValue)
+        // QBB2-19 (Liquid Glass UI Slide to Confirm): on iOS 26 the asking step shows a slide-to-clear track at the
+        // row's end - drag the glass thumb to the end to clear (a second tap on the row still clears too).
+        .overlay(alignment: .trailing) {
+            if clearStep == .confirm && GlassMotion.hasGlass {
+                SlideToConfirm(title: L("اسحب للمسح"), id: "settings.clearHistory.slide") {
+                    HistoryStore.shared.clear()
+                    withAnimation(Motion.fade) { clearStep = .done }
+                    scheduleClearReset(after: 1.6)
+                }
+                .padding(.trailing, 14)
+                .transition(.opacity.combined(with: .scale(scale: 0.9, anchor: .trailing)))
+            }
+        }
     }
 
     private func scheduleClearReset(after seconds: Double) {
