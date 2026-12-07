@@ -19,7 +19,7 @@ struct SettingsPanel: View {
             let travel = geo.size.height + geo.safeAreaInsets.bottom
             ZStack(alignment: .top) {
                 // QBB2-17 (TryBox): Settings is a sheet over a dimmed page; a tap above it closes it.
-                Color.black.opacity(shown ? 0.5 * (1 - min(1, drag / 400)) : 0)
+                Color.black.opacity(shown ? 0.5 * (1.0 - min(1.0, Double(drag) / 400.0)) : 0.0)
                     .ignoresSafeArea()
                     .onTapGesture { close() }
                     .accessibilityHidden(true)
