@@ -297,7 +297,6 @@ struct SlideToConfirm: View {
     let id: String
     let action: () -> Void
     @State private var drag: CGFloat = 0
-    @State private var done: Bool = false
 
     static let width: CGFloat = 148
     static let height: CGFloat = 34
