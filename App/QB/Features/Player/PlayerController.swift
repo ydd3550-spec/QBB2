@@ -664,17 +664,42 @@ final class PlayerController: ObservableObject {
                 self.note(r.url, "no picture after 5 s: opened beside it")
                 return (j, await self.open(r, at: start, timeout: max(6, timeout - 5), racing: true))
             }
+            // QBB2-19: a hard end for the whole try, whatever it waits on: past it both opens are cancelled and the
+            // loop goes on to the next link (the try can never hold the screen on one source).
+            let hard = TryBudget.hardLimit(timeout)
+            group.addTask { @MainActor in
+                try? await Task.sleep(nanoseconds: UInt64(hard * 1_000_000_000))
+                return (-2, nil)
+            }
             var winner: (engine: PlayerEngine, missing: Bool, index: Int)?
             var extra: [PlayerEngine] = []
+            var finished = 0
+            var stopping = false
             for await (i, o) in group {
+                if i == -2 {
+                    if !stopping, winner == nil, finished < 2 {
+                        note(s.url, String(format: "hard limit %.0fs: let go", hard))
+                        if !closed, !userTookOver, failures[s.url] == nil { failures[s.url] = .slow }
+                    }
+                    group.cancelAll()
+                    continue
+                }
+                finished += 1
                 if let o {
                     if winner == nil {
                         winner = (o.engine, o.missing, i)
+                        stopping = true
                         group.cancelAll()
                     } else {
                         extra.append(o.engine)
                     }
                 } else if i == index && !flag.raced {
+                    stopping = true
+                    group.cancelAll()
+                }
+                // Both opens are done: the hard-limit timer is let go too.
+                if finished >= 2 {
+                    stopping = true
                     group.cancelAll()
                 }
             }
@@ -1017,8 +1042,8 @@ final class PlayerController: ObservableObject {
         }
     }
 
-    /// The torrent wait ends: the player closed or he pressed "مصدر ثاني".
-    private func torrentWaitOver() -> Bool { closed || skipRequested }
+    /// The torrent wait ends: the player closed, he pressed "مصدر ثاني", or the try was let go (QBB2-19).
+    private func torrentWaitOver() -> Bool { closed || skipRequested || Task.isCancelled }
 
     /// The cache's stream (and its local link) of each engine opened but not installed yet, handed to `install`
     /// with that engine, or closed when the engine is thrown away (QBB2-13).
@@ -1714,16 +1739,31 @@ final class PlayerController: ObservableObject {
     /// the same second, and if it fails the film goes on from the old link at that second (14b).
     func pick(_ row: SourceRow) {
         let s = row.stream
-        guard switchingURL == nil, !closed else { return }
-        if (phase == .playing || phase == .stopped), s.url == currentURL, phase == .playing { return }
+        guard !closed else { return }
+        // QBB2-19: another row picked while one is still loading: the loading one is let go now and this one starts
+        // (before, every pick after the first did nothing until the first one timed out). The same row again: no-op.
+        let superseding = switchingURL != nil
+        if superseding {
+            if switchingURL == s.url { return }
+            pickTask?.cancel()
+            note(s.url, "picked while another pick loaded: that one let go")
+        }
+        if !superseding, (phase == .playing || phase == .stopped), s.url == currentURL, phase == .playing { return }
         switchingURL = s.url
         failures[s.url] = nil
-        let midFilm = phase == .playing || phase == .stopped
-        let at = midFilm ? time : (PlaybackServices.resume.resume(key) ?? 0)
+        attemptLive = nil
+        pickGeneration += 1
+        let generation = pickGeneration
+        let midFilm = superseding ? pickMidFilm : (phase == .playing || phase == .stopped)
+        pickMidFilm = midFilm
+        let at = midFilm ? (superseding ? pickAt : time) : (PlaybackServices.resume.resume(key) ?? 0)
+        pickAt = at
         if !midFilm {
             userTookOver = true
             phase = .checking
             sourceNumber = (rows.firstIndex { $0.id == row.id } ?? 0) + 1
+            switchTarget = row
+        } else if superseding {
             switchTarget = row
         } else {
             switchTarget = row
@@ -1737,13 +1777,18 @@ final class PlayerController: ObservableObject {
             progress = 0.1
             resumeAfterSwitch = wasPlaying
         }
-        Task {
+        pickTask = Task {
             var got = lock.beginSwitch(token, .userChoice)
             var waited = 0
-            while !got && waited < 60 && !closed {
+            while !got && waited < 60 && !closed && !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 100_000_000)
                 waited += 1
                 got = lock.beginSwitch(token, .userChoice)
+            }
+            // A newer pick took over while this one waited: it does nothing more.
+            guard generation == pickGeneration else {
+                if got { lock.endSwitch(token) }
+                return
             }
             guard got else {
                 switchingURL = nil
@@ -1751,8 +1796,14 @@ final class PlayerController: ObservableObject {
                 return
             }
             withAnimation(Motion.smoothOut(0.6)) { progress = 0.35 }
-            let o = await open(s, at: at, timeout: 25, byUser: true)
+            let o = await openBounded(s, at: at, timeout: Self.pickTimeout)
             lock.endSwitch(token)
+            // QBB2-19: a newer pick let this one go: its engine (if one opened) goes, nothing else changes.
+            guard generation == pickGeneration else {
+                if let o { discard(o.engine) }
+                return
+            }
+            attemptLive = nil
             withAnimation(Motion.smoothOut(0.3)) { progress = 1 }
             if let o, !closed {
                 if !candidates.contains(s) { candidates.append(s) }
@@ -1785,6 +1836,44 @@ final class PlayerController: ObservableObject {
     }
 
     private var resumeAfterSwitch = true
+    /// QBB2-19: the pick loading now (a newer pick cancels it), which pick is the newest, and the first pick's
+    /// mid-film flag and second (a pick that replaces a loading one keeps them).
+    private var pickTask: Task<Void, Never>?
+    private var pickGeneration = 0
+    private var pickMidFilm = false
+    private var pickAt: Double = 0
+    private static let pickTimeout: TimeInterval = 25
+
+    /// QBB2-19: his pick opened with a hard end (TryBudget.hardLimit): whatever the open waits on, it is cancelled
+    /// past that, and the failure screen (or the old source mid-film) comes back instead of loading for ever.
+    private func openBounded(_ s: AddonStream, at start: Double, timeout: TimeInterval) async
+        -> (engine: PlayerEngine, missing: Bool)? {
+        let hard = TryBudget.hardLimit(timeout)
+        return await withTaskGroup(of: (Bool, (engine: PlayerEngine, missing: Bool)?).self,
+                                   returning: ((engine: PlayerEngine, missing: Bool)?).self) { group in
+            group.addTask { @MainActor [weak self] in
+                guard let self else { return (true, nil) }
+                return (true, await self.open(s, at: start, timeout: timeout, byUser: true))
+            }
+            group.addTask { @MainActor in
+                try? await Task.sleep(nanoseconds: UInt64(hard * 1_000_000_000))
+                return (false, nil)
+            }
+            var result: (engine: PlayerEngine, missing: Bool)?
+            var opened = false
+            for await (isOpen, o) in group {
+                if isOpen {
+                    opened = true
+                    result = o
+                } else if !opened, !Task.isCancelled {
+                    note(s.url, String(format: "hard limit %.0fs: let go", hard))
+                    if !closed, failures[s.url] == nil { failures[s.url] = .slow }
+                }
+                group.cancelAll()
+            }
+            return result
+        }
+    }
 
     /// The new link failed mid-film: the old one goes on at the same second.
     private func backToOldSource() {

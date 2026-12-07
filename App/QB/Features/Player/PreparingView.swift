@@ -207,7 +207,8 @@ struct PreparingView: View {
     private var targetLine: String? {
         guard let t = player.switchTarget else { return nil }
         let q = t.qualityLabel ?? L("جودة غير معروفة")
-        return Self.line([L("جارٍ تحميل %@", Self.isolate("\(q) · \(t.addonName)"))])
+        // QBB2-19: his pick shows its seconds and speed too, so a slow link never looks frozen.
+        return Self.line([L("جارٍ تحميل %@", Self.isolate("\(q) · \(t.addonName)")), player.attemptLive ?? ""])
     }
 
     /// QBB2-14: the step the preparing is at, in plain words: the add-ons answering, the links found, then the one
@@ -258,14 +259,18 @@ struct PreparingView: View {
                     Text(line)
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Theme.text)
+                        .monospacedDigit()
                         .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                        .truncationMode(.tail)
+                        .minimumScaleFactor(0.85)
+                        .truncationMode(.middle)
                         .environment(\.layoutDirection, L10n.language.direction)
                         .padding(.horizontal, 14)
                         .frame(height: 30)
-                        .frame(maxWidth: 420)
+                        // QBB2-19: the capsule hugs the words (it was 420 pt wide whatever they said); the cap is
+                        // around it, so long words end in "…" inside a capsule that never grows past 420 pt.
                         .background(SiteGlass(shape: Capsule()))
+                        .frame(maxWidth: 420)
+                        .transaction { $0.animation = nil }
                         .accessibilityIdentifier("prepare.target")
                 }
             } else {
@@ -459,16 +464,19 @@ private struct SourcePill: View {
                 .foregroundStyle(Theme.text)
                 .monospacedDigit()
                 .lineLimit(1)
-                .minimumScaleFactor(0.7)
-                .truncationMode(.tail)
-                .multilineTextAlignment(.center)
+                .minimumScaleFactor(0.85)
+                .truncationMode(.middle)
                 .layoutPriority(1)
                 .environment(\.layoutDirection, L10n.language.direction)
         }
         .padding(.horizontal, 14)
         .frame(height: 30)
-        .frame(maxWidth: 420)
+        // QBB2-19: the capsule hugs its words ("مربع أطول من الكلام": it was always 420 pt wide, because the width
+        // cap sat inside the background and a max-width frame takes all it is offered). Now the background is drawn
+        // around the content and the 420 pt cap around that: short words, short capsule; long words end in "…" in
+        // the middle on one line.
         .background(SiteGlass(shape: Capsule()))
+        .frame(maxWidth: 420)
         .transaction { $0.animation = nil }
         .task {
             try? await Task.sleep(nanoseconds: 1_000_000_000)

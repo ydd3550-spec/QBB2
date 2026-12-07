@@ -410,14 +410,19 @@ final class CachedStream: NSObject, URLSessionDataDelegate, @unchecked Sendable 
         }
         let keep = ReadAhead.keepBehind(rate: filmRate, profile: profile, lowData: lowData,
                                         freeBytes: (freeBytes ?? -1) > 0 ? freeBytes : nil)
-        for c in plan.evict(play: play, keepBehind: keep, ahead: ahead, budget: keep + ahead + plan.chunkSize, have: have) {
+        // QBB2-19: the pieces a connection reads or waits on now (VLC's index read at the end of an MKV while its
+        // first connection stays open) are never dropped nor stopped: before, the piece VLC waited for at the end
+        // was asked for and stopped again at once, so no HdHub film ever showed a picture (ChunkPlan.stale).
+        let needed = plan.needed(offsets: readers.offsets + waiters.offsets)
+        for c in plan.evict(play: play, keepBehind: keep, ahead: ahead, budget: keep + ahead + plan.chunkSize, have: have)
+            where !needed.contains(c) {
             have.remove(c)
             try? FileManager.default.removeItem(at: file(c))
         }
-        // Pieces being fetched far from the position (left from before a seek) are stopped.
-        let lo = plan.chunk(at: max(0, play - plan.chunkSize)), hi = plan.chunk(at: min(size - 1, play + ahead)) + 1
+        // Pieces being fetched far from the position (left from before a seek) and needed by nobody are stopped.
+        let stale = Set(plan.stale(fetching: Array(taskChunk.values), play: play, ahead: ahead, needed: needed))
         for (id, t) in tasks {
-            guard let c = taskChunk[id], c < lo || c > hi else { continue }
+            guard let c = taskChunk[id], stale.contains(c) else { continue }
             t.cancel()
             tasks[id] = nil
             taskChunk[id] = nil

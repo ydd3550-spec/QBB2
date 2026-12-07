@@ -1423,7 +1423,8 @@ struct SourcesPanel: View {
             .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
         .buttonStyle(FlatPressStyle(haptic: false))
-        .disabled(player.switchingURL != nil && mode == .play)
+        // QBB2-19: only the row loading now is held; another row can be picked at once (the loading one is let go).
+        .disabled(busy && mode == .play)
         .accessibilityIdentifier(id)
         .accessibilityValue(busy ? "loading" : (failure != nil ? "failed" : (isCurrent ? "playing" : "ready")))
         .contextMenu { linkMenu(r.url) }

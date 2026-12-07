@@ -207,6 +207,11 @@ public enum TryBudget {
         guard left > 0.5 else { return nil }
         return min(left, attempt <= 1 ? first : next)
     }
+
+    /// QBB2-19: the most one try may take in all, whatever it waits on (the link followed, an old copy closing, the
+    /// player opening): its own time plus a few seconds. Past it the try is let go and the next link starts.
+    public static let grace: TimeInterval = 6
+    public static func hardLimit(_ timeout: TimeInterval) -> TimeInterval { max(1, timeout) + grace }
 }
 
 /// Why a source did not play, in a few words (shown dimmed in its row).
