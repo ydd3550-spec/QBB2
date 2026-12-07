@@ -319,5 +319,9 @@
   "لغات أخرى": "Other languages",
   "%@ لغة · %@ ملف": "%@ languages · %@ files",
   "ما قدرت أفتح هذا العنوان من الإضافة": "Couldn't open this title from the add-on",
-  "ما فيه رابط": "No link"
+  "ما فيه رابط": "No link",
+  "حدّث الإضافات": "Refresh add-ons",
+  "تم تحديث الإضافات": "Add-ons refreshed",
+  "ما تحدّث %@": "%@ not refreshed",
+  "ما تحدّث": "Not refreshed"
 }

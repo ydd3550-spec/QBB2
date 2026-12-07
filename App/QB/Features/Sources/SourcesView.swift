@@ -276,7 +276,7 @@ struct SourcesScreen: View {
                 ForEach(Array(store.items.enumerated()), id: \.element.id) { i, addon in
                     VStack(spacing: 0) {
                         if i > 0 { Rectangle().fill(Theme.hairline).frame(height: 0.5).padding(.leading, 66) }
-                        AddonRow(addon: addon, index: i,
+                        AddonRow(addon: addon, index: i, stale: store.refreshFailed.contains(addon.id),
                                  toggle: { on in store.setEnabled(addon.id, on) },
                                  remove: { withAnimation(Motion.fade) { store.remove(addon.id) } })
                     }
@@ -289,6 +289,9 @@ struct SourcesScreen: View {
             Text(L("التطبيق يجرّب المصادر المفعّلة ويختار الأنسب بلغة العمل الأصلية."))
                 .font(Typo.caption())
                 .foregroundStyle(Theme.text3)
+                .padding(.horizontal, Theme.pad)
+            // QBB2-16: one tap reads every add-on again (after he reconfigured one on its site).
+            RefreshAddonsButton(store: store)
                 .padding(.horizontal, Theme.pad)
         }
     }
@@ -347,6 +350,8 @@ private struct SuggestedRow: View {
 private struct AddonRow: View {
     let addon: InstalledAddon
     let index: Int
+    /// QBB2-16: the last refresh could not read it (it keeps its old manifest).
+    var stale = false
     let toggle: (Bool) -> Void
     let remove: () -> Void
     @State private var confirming = false
@@ -424,7 +429,8 @@ private struct AddonRow: View {
         if m.hasSubtitles { gives.append(L("ترجمة")) }
         let v = m.version.isEmpty ? "" : "v\(m.version)"
         let host = addon.manifestURL.host ?? ""
-        return [gives.joined(separator: "، "), v, gives.isEmpty ? host : ""].filter { !$0.isEmpty }.joined(separator: " · ")
+        return [gives.joined(separator: "، "), v, gives.isEmpty ? host : "", stale ? L("ما تحدّث") : ""]
+            .filter { !$0.isEmpty }.joined(separator: " · ")
     }
 }
 
@@ -455,5 +461,50 @@ struct QSwitch: View {
         .buttonStyle(FlatPressStyle(haptic: false))
         .accessibilityLabel(L("تشغيل المصدر"))
         .accessibilityValue(on ? "on" : "off")
+    }
+}
+
+/// QBB2-16: "حدّث الإضافات": the answer stays inside the button (ring, then ✓ or how many could not be read).
+private struct RefreshAddonsButton: View {
+    @ObservedObject var store: AddonsStore
+    @State private var busy = false
+    @State private var result: Int?
+
+    var body: some View {
+        Button {
+            guard !busy else { return }
+            busy = true
+            result = nil
+            Task {
+                let failed = await store.refreshAll()
+                busy = false
+                result = failed
+                if failed == 0 { Haptics.success() } else { Haptics.tick() }
+                try? await Task.sleep(nanoseconds: 2_500_000_000)
+                result = nil
+            }
+        } label: {
+            HStack(spacing: 8) {
+                if busy {
+                    RingSpinner(size: 14)
+                } else if let r = result {
+                    Image(systemName: r == 0 ? "checkmark" : "exclamationmark.circle").font(.system(size: 13, weight: .bold))
+                } else {
+                    Image(systemName: "arrow.clockwise").font(.system(size: 13, weight: .bold))
+                }
+                Text(result.map { $0 == 0 ? L("تم تحديث الإضافات") : L("ما تحدّث %@", "\($0)") } ?? L("حدّث الإضافات"))
+                    .font(.system(size: 14, weight: .semibold))
+                    .lineLimit(1)
+            }
+            .foregroundStyle(Color.white)
+            .padding(.horizontal, 16)
+            .frame(height: 40)
+            .background(Color.white.opacity(0.10), in: Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(FlatPressStyle(haptic: false))
+        .disabled(busy || store.items.isEmpty)
+        .accessibilityValue(busy ? "busy" : (result.map { "failed \($0)" } ?? "idle"))
+        .accessibilityIdentifier("addons.refresh")
     }
 }

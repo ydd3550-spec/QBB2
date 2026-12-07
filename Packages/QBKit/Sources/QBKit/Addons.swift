@@ -232,6 +232,17 @@ public struct AddonList: Codable, Hashable, Sendable {
         items.removeAll { $0.id == id }
     }
 
+    /// QBB2-16: "حدّث الإضافات": each add-on's manifest read again from its own link. Order, on/off and the link stay;
+    /// one that could not be read keeps its old manifest and is named in `failed` (its manifest id).
+    public func refreshed(_ fresh: [URL: AddonManifest]) -> (list: AddonList, failed: Set<String>) {
+        var out = self
+        var failed = Set<String>()
+        for i in out.items.indices {
+            if let m = fresh[out.items[i].manifestURL] { out.items[i].manifest = m } else { failed.insert(out.items[i].id) }
+        }
+        return (out, failed)
+    }
+
     public mutating func setEnabled(_ id: String, _ on: Bool) {
         guard let i = items.firstIndex(where: { $0.id == id }) else { return }
         items[i].enabled = on

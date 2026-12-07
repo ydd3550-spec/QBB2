@@ -420,3 +420,37 @@ final class Build16AddonTitleTests: XCTestCase {
         XCTAssertEqual(u?.absoluteString, "https://a.me/c_x/meta/series/shoofvod:series%7Eal_1.json")
     }
 }
+
+/// QBB2-16: "حدّث الإضافات" and a reconfigured link.
+final class Build16AddonRefreshTests: XCTestCase {
+    func manifest(_ id: String, _ v: String) -> AddonManifest {
+        AddonManifest(id: id, name: id.uppercased(), version: v, description: "", logo: nil, types: ["movie"], idPrefixes: nil,
+                      streamTypes: nil, streamPrefixes: nil)
+    }
+
+    func testRefreshKeepsOrderAndSwitchesAndMarksFailures() {
+        var list = AddonList()
+        let a = URL(string: "https://a.com/manifest.json")!, b = URL(string: "https://b.com/manifest.json")!
+        list.add(InstalledAddon(manifestURL: a, manifest: manifest("a", "1")))
+        list.add(InstalledAddon(manifestURL: b, manifest: manifest("b", "1")))
+        list.setEnabled("b", false)
+        let r = list.refreshed([a: manifest("a", "2")])
+        XCTAssertEqual(r.list.items.map(\.id), ["a", "b"])
+        XCTAssertEqual(r.list.items[0].manifest.version, "2")
+        XCTAssertEqual(r.list.items[1].manifest.version, "1")
+        XCTAssertFalse(r.list.items[1].enabled)
+        XCTAssertEqual(r.failed, ["b"])
+    }
+
+    func testReconfiguredLinkReplacesInPlace() {
+        var list = AddonList()
+        list.add(InstalledAddon(manifestURL: URL(string: "https://x.com/c_old/manifest.json")!, manifest: manifest("ako", "1")))
+        list.add(InstalledAddon(manifestURL: URL(string: "https://y.com/manifest.json")!, manifest: manifest("y", "1")))
+        list.setEnabled("ako", false)
+        list.add(InstalledAddon(manifestURL: URL(string: "https://x.com/c_new/manifest.json")!, manifest: manifest("ako", "2")))
+        XCTAssertEqual(list.items.count, 2)
+        XCTAssertEqual(list.items[0].manifestURL.absoluteString, "https://x.com/c_new/manifest.json")
+        XCTAssertEqual(list.items[0].manifest.version, "2")
+        XCTAssertFalse(list.items[0].enabled)
+    }
+}

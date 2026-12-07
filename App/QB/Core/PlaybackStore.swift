@@ -55,6 +55,33 @@ final class AddonsStore: ObservableObject {
         save()
     }
 
+    /// QBB2-16: add-ons whose manifest could not be read by the last "حدّث الإضافات" (they keep the old one).
+    @Published private(set) var refreshFailed: Set<String> = []
+
+    /// QBB2-16: every add-on's manifest read again from its own link, all at once (after he reconfigured one on its
+    /// site, for example). Order and on/off stay. Then the add-on rows on Home ask their lists again. Returns how
+    /// many could not be read.
+    func refreshAll() async -> Int {
+        let items = list.items
+        let client = PlaybackServices.addonClient
+        let fresh = await withTaskGroup(of: (URL, AddonManifest?).self) { group -> [URL: AddonManifest] in
+            for a in items {
+                group.addTask { (a.manifestURL, try? await client.install(a.manifestURL.absoluteString).manifest) }
+            }
+            var out: [URL: AddonManifest] = [:]
+            for await (u, m) in group { if let m { out[u] = m } }
+            return out
+        }
+        let result = list.refreshed(fresh)
+        list = result.list
+        refreshFailed = result.failed
+        save()
+        AddonCatalogCache.lists.removeAll()
+        AddonCatalogCache.refreshedAt = Date()
+        AddonCatalogCache.generation += 1
+        return result.failed.count
+    }
+
     /// Cinemeta and OpenSubtitles v3 (lists and subtitles only, never a playback source) are added once on the
     /// first launch, in the background; if he removes them they stay removed (item 32).
     func installBuiltInsOnce() async {

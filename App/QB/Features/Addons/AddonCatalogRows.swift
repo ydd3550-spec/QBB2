@@ -10,7 +10,7 @@ struct AddonCatalogRows: View {
         let rows = store.catalogRows
         ForEach(Array(rows.enumerated()), id: \.offset) { i, r in
             AddonCatalogRow(addon: r.addon, catalog: r.catalog, index: i)
-                .id(AddonCatalogCache.key(r.addon, r.catalog))
+                .id(AddonCatalogCache.key(r.addon, r.catalog) + "#\(AddonCatalogCache.generation)")
         }
     }
 }
@@ -19,6 +19,9 @@ struct AddonCatalogRows: View {
 @MainActor
 enum AddonCatalogCache {
     static var lists: [String: [AddonMeta]] = [:]
+    /// QBB2-16: lists saved before the last "حدّث الإضافات" are asked again; the rows are made again.
+    static var refreshedAt: Date?
+    static var generation = 0
     static func key(_ a: InstalledAddon, _ c: AddonCatalog) -> String { "\(a.manifestURL.absoluteString)|\(c.type)|\(c.id)" }
 }
 
@@ -132,7 +135,8 @@ private struct AddonCatalogRow: View {
         guard !Task.isCancelled else { return }
         if let saved {
             metas = saved.list
-            if AddonCatalogDisk.isFresh(savedAt: saved.date, now: Date()) {
+            if AddonCatalogDisk.isFresh(savedAt: saved.date, now: Date()),
+               AddonCatalogCache.refreshedAt.map({ saved.date > $0 }) ?? true {
                 AddonCatalogCache.lists[key] = saved.list
                 return
             }
