@@ -583,3 +583,108 @@ public enum AddonCatalogDisk {
         return age >= 0 && age < freshFor
     }
 }
+
+// MARK: - QBB2-16: titles an add-on names with its own ids (not IMDb)
+
+/// A title from an add-on's own catalog ("shoofvod:series~al_1105548", "vidiplay:…"): its page comes from the
+/// add-on's meta resource (name, picture, episodes), and its links from the same add-on's stream resource.
+public struct AddonTitle: Sendable, Equatable {
+    public struct Video: Sendable, Equatable, Identifiable {
+        public let id: String
+        public let title: String
+        public let season: Int?
+        public let episode: Int?
+    }
+
+    public let id: String
+    public let type: String
+    public let name: String
+    public let poster: URL?
+    public let background: URL?
+    public let description: String?
+    /// Episodes in order (empty for a film).
+    public let videos: [Video]
+
+    public init(id: String, type: String, name: String, poster: URL?, background: URL?, description: String?, videos: [Video]) {
+        self.id = id; self.type = type; self.name = name; self.poster = poster; self.background = background
+        self.description = description; self.videos = videos
+    }
+
+    private struct Raw: Decodable {
+        struct V: Decodable {
+            let id: String?
+            let title: String?
+            let name: String?
+            let season: Int?
+            let episode: Int?
+        }
+        struct M: Decodable {
+            let id: String?
+            let type: String?
+            let name: String?
+            let poster: String?
+            let background: String?
+            let description: String?
+            let videos: Lossy<V>?
+        }
+        let meta: M?
+    }
+
+    /// The add-on's meta answer; nil when it is not one.
+    public static func decode(_ data: Data) -> AddonTitle? {
+        guard let m = (try? JSONDecoder().decode(Raw.self, from: data))?.meta,
+              let id = m.id, !id.isEmpty, let name = m.name?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else { return nil }
+        func link(_ s: String?) -> URL? {
+            guard let s, let u = URL(string: s), let sc = u.scheme?.lowercased(), sc == "https" || sc == "http" else { return nil }
+            return u
+        }
+        var seen = Set<String>()
+        let videos = (m.videos?.items ?? []).compactMap { v -> Video? in
+            guard let vid = v.id, !vid.isEmpty, seen.insert(vid).inserted else { return nil }
+            return Video(id: vid, title: (v.title ?? v.name ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
+                         season: v.season, episode: v.episode)
+        }
+        let ordered = videos.enumerated().sorted { a, b in
+            let sa = a.element.season ?? 0, sb = b.element.season ?? 0
+            if sa != sb { return sa < sb }
+            let ea = a.element.episode ?? Int.max, eb = b.element.episode ?? Int.max
+            return ea != eb ? ea < eb : a.offset < b.offset
+        }.map(\.element)
+        return AddonTitle(id: id, type: m.type ?? "series", name: name, poster: link(m.poster), background: link(m.background),
+                          description: m.description, videos: ordered)
+    }
+
+    /// A stable stand-in number for the app's own records (resume position) of a title with no TMDB id: always
+    /// negative, so it can never be taken for a TMDB title.
+    public static func localID(_ id: String) -> Int {
+        var h: UInt64 = 0xcbf29ce484222325
+        for b in id.utf8 { h = (h ^ UInt64(b)) &* 0x100000001b3 }
+        return -Int(h % 1_000_000_000) - 1
+    }
+
+    /// True when the add-on can be asked for this id's links (its own prefixes; never for "tt" ids, which open
+    /// their TMDB page as before).
+    public static func isOwn(_ id: String, of manifest: AddonManifest, type: String) -> Bool {
+        !id.hasPrefix("tt") && manifest.supportsStream(type: type, id: id)
+            && (manifest.streamPrefixes ?? manifest.idPrefixes)?.isEmpty == false
+    }
+}
+
+extension AddonLink {
+    public static func metaURL(manifest: URL, type: String, id: String) -> URL? {
+        resourceURL(manifest: manifest, resource: "meta", type: type, id: id)
+    }
+}
+
+extension AddonClient {
+    /// QBB2-16: one title's page from the add-on (meta resource).
+    public func title(_ addon: InstalledAddon, type: String, id: String, timeout: TimeInterval = 15) async throws -> AddonTitle {
+        guard let url = AddonLink.metaURL(manifest: addon.manifestURL, type: type, id: id) else { throw AddonError.badLink }
+        var request = URLRequest(url: url, timeoutInterval: timeout)
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        let data: Data, status: Int
+        do { (data, status) = try await fetch(request) } catch { throw AddonError.unreachable }
+        guard (200..<300).contains(status), let t = AddonTitle.decode(data) else { throw AddonError.unreachable }
+        return t
+    }
+}

@@ -317,5 +317,7 @@
   "ما لقيت ترجمة عربية لهذا الفيلم": "No Arabic subtitles found for this film",
   "أضف مفتاح SubSource من إضافاتي": "Add a SubSource key in My add-ons",
   "لغات أخرى": "Other languages",
-  "%@ لغة · %@ ملف": "%@ languages · %@ files"
+  "%@ لغة · %@ ملف": "%@ languages · %@ files",
+  "ما قدرت أفتح هذا العنوان من الإضافة": "Couldn't open this title from the add-on",
+  "ما فيه رابط": "No link"
 }

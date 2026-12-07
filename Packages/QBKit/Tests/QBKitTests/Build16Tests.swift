@@ -385,3 +385,38 @@ final class Build16ArabicDubTests: XCTestCase {
         XCTAssertEqual(SourceList.rows(streams, original: "ar").first?.url, streams[1].url)
     }
 }
+
+/// QBB2-16: titles named by an add-on's own ids (AKO Arabic Sources and the like).
+final class Build16AddonTitleTests: XCTestCase {
+    func testMetaDecodeOrdersEpisodes() throws {
+        let json = """
+        {"meta":{"id":"shoofvod:series~al_1105548","type":"series","name":"ابنة السفير 2 مدبلج",
+        "poster":"https://img2.bokracdn.com/x.jpg","videos":[
+        {"id":"shoofvod:ep~vid_2","title":"الحلقة 2","season":2,"episode":2},
+        {"id":"shoofvod:ep~vid_1","title":"الحلقة 1","season":2,"episode":1},
+        {"id":"shoofvod:ep~vid_1","title":"dup","season":2,"episode":1},{"title":"no id"}]}}
+        """
+        let t = try XCTUnwrap(AddonTitle.decode(Data(json.utf8)))
+        XCTAssertEqual(t.videos.map(\.id), ["shoofvod:ep~vid_1", "shoofvod:ep~vid_2"])
+        XCTAssertEqual(t.poster?.host, "img2.bokracdn.com")
+        XCTAssertNil(AddonTitle.decode(Data("{\"metas\":[]}".utf8)))
+    }
+
+    func testLocalIDIsStableAndNegative() {
+        let a = AddonTitle.localID("shoofvod:series~al_1105548")
+        XCTAssertEqual(a, AddonTitle.localID("shoofvod:series~al_1105548"))
+        XCTAssertLessThan(a, 0)
+        XCTAssertNotEqual(a, AddonTitle.localID("shoofvod:series~al_1105549"))
+    }
+
+    func testOwnIDsAndMetaLink() {
+        let m = AddonManifest(id: "ako", name: "AKO", version: "1", description: "", logo: nil, types: ["movie", "series"],
+                              idPrefixes: ["shoofvod:", "vidiplay:"], streamTypes: ["movie", "series"],
+                              streamPrefixes: ["shoofvod:", "vidiplay:", "tt"])
+        XCTAssertTrue(AddonTitle.isOwn("shoofvod:series~al_1", of: m, type: "series"))
+        XCTAssertFalse(AddonTitle.isOwn("tt7431994", of: m, type: "series"))
+        XCTAssertFalse(AddonTitle.isOwn("other:1", of: m, type: "series"))
+        let u = AddonLink.metaURL(manifest: URL(string: "https://a.me/c_x/manifest.json")!, type: "series", id: "shoofvod:series~al_1")
+        XCTAssertEqual(u?.absoluteString, "https://a.me/c_x/meta/series/shoofvod:series%7Eal_1.json")
+    }
+}

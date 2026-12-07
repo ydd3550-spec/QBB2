@@ -30,6 +30,8 @@ private struct AddonCatalogRow: View {
     @Environment(\.present) private var present
     @State private var metas: [AddonMeta]?
     @State private var opening: String?
+    /// QBB2-16: a title of the add-on's own (no IMDb id) opened in its own sheet.
+    @State private var ownTitle: AddonMeta?
 
     private static let cardW: CGFloat = 120
 
@@ -70,6 +72,11 @@ private struct AddonCatalogRow: View {
             }
         }
         .task { await load() }
+        .sheet(item: $ownTitle) { m in
+            AddonTitleSheet(addon: addon, meta: m) { ownTitle = nil }
+                .presentationDetents([.medium, .large])
+                .presentationBackground(Theme.bg)
+        }
     }
 
     private var title: String {
@@ -103,7 +110,7 @@ private struct AddonCatalogRow: View {
             .overlay(RoundedRectangle(cornerRadius: Theme.Radius.poster, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
         }
         .buttonStyle(CardPressStyle(haptic: false))
-        .disabled(m.imdbID == nil)
+        .disabled(m.imdbID == nil && !AddonTitle.isOwn(m.id, of: addon.manifest, type: m.type))
         .accessibilityLabel(m.name)
         .accessibilityIdentifier("card.addon.\(index).\(j)")
     }
@@ -150,6 +157,11 @@ private struct AddonCatalogRow: View {
 
     /// Finds the title on TMDB by its IMDb id, then opens its page like any other card.
     private func open(_ m: AddonMeta) {
+        if m.imdbID == nil, AddonTitle.isOwn(m.id, of: addon.manifest, type: m.type) {
+            Haptics.press()
+            ownTitle = m
+            return
+        }
         guard let imdb = m.imdbID, opening == nil else { return }
         Haptics.press()
         opening = m.id

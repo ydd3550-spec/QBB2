@@ -1995,6 +1995,9 @@ final class PlayerController: ObservableObject {
         lastSave = Date()
         PlaybackServices.resume.save(key, position: time, duration: duration)
         if flush { PlaybackServices.resume.flush() }
+        // QBB2-16: an add-on's own title (no TMDB id, a negative stand-in) keeps its position but is not put in the
+        // history rows (they open TMDB pages).
+        guard request.item.tmdbID > 0 else { return }
         HistoryStore.shared.record(request.details?.item ?? request.item, season: request.season, episode: request.episode,
                                    episodeName: request.episodeName, position: time, duration: duration, flush: flush)
     }
