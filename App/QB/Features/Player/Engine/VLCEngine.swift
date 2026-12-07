@@ -141,8 +141,13 @@ final class VLCEngine: PlayerEngine {
     private var trackPicks = 0
     private static var uptime: TimeInterval { ProcessInfo.processInfo.systemUptime }
 
-    /// Network buffer before the first frame (StartBuffer): 1.5 s, 5 s once this app session stalled.
-    nonisolated(unsafe) static var cachingMs = StartBuffer.fastMs
+    /// Network buffer before the first frame (StartBuffer). QBB2-16: 1.5 s for every open, seek and reload; only the
+    /// reload right after a long stall of this film waits 5 s, then it is 1.5 s again. (Before: one stall made every
+    /// later film, reload and seek of the app session wait 5 s.)
+    private var nextReloadCachingMs: Int?
+
+    /// The next reload of this film (after a long stall) waits for 5 s of data before its first frame.
+    func slowReloadNext() { nextReloadCachingMs = StartBuffer.steadyMs }
 
     func load(url: URL, headers: [String: String], start: Double, muted: Bool, maxHeight: Int?) {
         guard !started else { return }
@@ -158,7 +163,7 @@ final class VLCEngine: PlayerEngine {
             time = start
         }
         observeApp()
-        let media = makeMedia(start: start)
+        let media = makeMedia(start: start, cachingMs: StartBuffer.fastMs)
         state = .loading
         loadStarted = Date()
         AudioSession.shared.activate()
@@ -175,7 +180,7 @@ final class VLCEngine: PlayerEngine {
         startTicker()
     }
 
-    private func makeMedia(start: Double) -> VLCMedia {
+    private func makeMedia(start: Double, cachingMs: Int) -> VLCMedia {
         let media = VLCMedia(url: url!)
         for (k, v) in headers.sorted(by: { $0.key < $1.key }) {
             let clean = v.replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: "\r", with: " ")
@@ -186,7 +191,8 @@ final class VLCEngine: PlayerEngine {
             }
         }
         if start >= 1 { media.addOption(":start-time=\(String(format: "%.2f", start))") }
-        media.addOption(":network-caching=\(Self.cachingMs)")
+        media.addOption(":network-caching=\(cachingMs)")
+        NSLog("[QB vlc] open at %.1f, network-caching %d ms", start, cachingMs)
         if let lang = StartAudioLanguages.vlcOption(startAudioLanguages) { media.addOption(lang) }
         media.addOption(":http-reconnect")
         // Hardware decoding (VideoToolbox) first, software only for what the hardware cannot do. QBB2-9 never asked
@@ -471,7 +477,8 @@ final class VLCEngine: PlayerEngine {
         guard started, !shut, url != nil else { return }
         let keepAudio = currentAudio
         let keepSub = currentEmbeddedSubtitle
-        let media = makeMedia(start: seconds)
+        let media = makeMedia(start: seconds, cachingMs: nextReloadCachingMs ?? StartBuffer.fastMs)
+        nextReloadCachingMs = nil
         let box = Unchecked(player)
         let muted = self.muted
         resumeAt = seconds

@@ -160,6 +160,8 @@ final class PlayerController: ObservableObject {
     private var stall = StallDetector(after: 1.0)
     private var stalledSince: Date?
     private var meter = NetworkMeter()
+    /// QBB2-16: what the player itself reads (from the phone's store too), for the stall reload.
+    private var readMeter = NetworkMeter()
     private var lastToggle = Date.distantPast
     private var wasPlayingBeforeBackground = false
     private var backgroundAt: Date?
@@ -842,6 +844,7 @@ final class PlayerController: ObservableObject {
         currentURL = url ?? currentURL
         if let u = url { failures[u] = nil }
         meter.reset()
+        readMeter.reset()
         e.onChange = { [weak self] in self?.engineChanged() }
         if currentSubtitle.hasPrefix("e") { currentSubtitle = "off" }
         readTracks()
@@ -887,6 +890,7 @@ final class PlayerController: ObservableObject {
         if abs(e.time - time) >= 0.25 { time = e.time }
         // Network pill.
         let now = ProcessInfo.processInfo.systemUptime
+        readMeter.feed(readBytes: e.readBytes, at: now)
         if let c = cache {
             meter.feed(readBytes: c.fetchedBytes, at: now)
             if duration > 0, c.size > 0 {
@@ -912,9 +916,13 @@ final class PlayerController: ObservableObject {
         // by hand); the next opens wait longer before the first frame.
         if buf {
             if stalledSince == nil { stalledSince = Date() }
-            if let s = stalledSince, Date().timeIntervalSince(s) > 12, (meter.bytesPerSecond ?? 0) < 20_000, NetPath.shared.online {
+            // QBB2-16: never while the player still reads (from what the phone stored too): only when nothing comes.
+            if let s = stalledSince,
+               StallReload.should(stalledFor: Date().timeIntervalSince(s), fetchRate: meter.bytesPerSecond,
+                                  readRate: readMeter.bytesPerSecond, aheadStored: cache?.aheadStored ?? e.loadedAhead,
+                                  online: NetPath.shared.online) {
                 stalledSince = Date()
-                VLCEngine.cachingMs = StartBuffer.caching(stalledThisSession: true)
+                (e as? VLCEngine)?.slowReloadNext()
                 e.reload(at: time)
                 note(currentURL ?? URL(fileURLWithPath: "/"), "stalled, reloaded")
                 scheduleSync(after: 6)

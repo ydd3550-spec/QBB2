@@ -44,3 +44,22 @@ final class Build16ReaderTests: XCTestCase {
         XCTAssertFalse(ReaderSet.isTail(0, size: 0))
     }
 }
+
+/// QBB2-16: a stall reloads only when nothing comes from anywhere (not while the player reads from the phone).
+final class Build16StallTests: XCTestCase {
+    func testNoReloadWhileServedFromThePhone() {
+        XCTAssertFalse(StallReload.should(stalledFor: 20, fetchRate: 0, readRate: 900_000, aheadStored: 0, online: true))
+        XCTAssertFalse(StallReload.should(stalledFor: 20, fetchRate: 0, readRate: 0, aheadStored: 40, online: true))
+    }
+
+    func testReloadWhenNothingArrives() {
+        XCTAssertTrue(StallReload.should(stalledFor: 13, fetchRate: 1000, readRate: 0, aheadStored: 1, online: true))
+        XCTAssertTrue(StallReload.should(stalledFor: 13, fetchRate: nil, readRate: nil, aheadStored: nil, online: true))
+    }
+
+    func testNotBeforeTwelveSecondsNorOffline() {
+        XCTAssertFalse(StallReload.should(stalledFor: 11, fetchRate: 0, readRate: 0, aheadStored: nil, online: true))
+        XCTAssertFalse(StallReload.should(stalledFor: 30, fetchRate: 0, readRate: 0, aheadStored: nil, online: false))
+        XCTAssertFalse(StallReload.should(stalledFor: 30, fetchRate: 50_000, readRate: 0, aheadStored: nil, online: true))
+    }
+}

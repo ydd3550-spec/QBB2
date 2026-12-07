@@ -76,6 +76,23 @@ public enum StartBuffer {
     public static func caching(stalledThisSession: Bool) -> Int { stalledThisSession ? steadyMs : fastMs }
 }
 
+/// QBB2-16: when a long stall reloads the link. Before, only the host's download speed was looked at, so while the
+/// player was being served from what the phone had stored (the host speed is then ~0) a wait of 12 s reloaded the
+/// film: a full stop and start, slower than waiting.
+public enum StallReload {
+    public static let after: Double = 12
+
+    /// - stalledFor: seconds the film has been stuck; fetchRate: bytes/s from the host; readRate: bytes/s the
+    ///   player itself reads (from the phone's store too); aheadStored: seconds of film stored right after the picture.
+    public static func should(stalledFor: Double, fetchRate: Double?, readRate: Double?, aheadStored: Double?,
+                              online: Bool) -> Bool {
+        guard online, stalledFor > after else { return false }
+        if let a = aheadStored, a > 5 { return false }
+        if (readRate ?? 0) >= 20_000 { return false }
+        return (fetchRate ?? 0) < 20_000
+    }
+}
+
 // MARK: - Which engine opens a link
 
 /// AVPlayer (Apple's own player: hardware, smooth, exact buffered time) for what it opens natively; VLC for the
