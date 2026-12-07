@@ -166,7 +166,7 @@ struct SourcesScreen: View {
             // QBB2-17 (TryBox): a red pill beside the field, always the same size and place.
             .foregroundStyle(Color.white)
             .frame(width: 76, height: 44)
-            .background(Theme.red.opacity(empty && !justAdded ? 0.45 : 1), in: Capsule())
+            .background((empty && !justAdded ? Theme.redWash : Theme.red), in: Capsule())
             .animation(Motion.fade, value: state)
         }
         .buttonStyle(FlatPressStyle())
@@ -357,7 +357,7 @@ private struct SuggestedRow: View {
                 }
                 .foregroundStyle(.white)
                 .frame(width: 76, height: 32)
-                .background(Theme.red.opacity(failed ? 0.5 : 1), in: Capsule())
+                .background(failed ? Theme.redWash : Theme.red, in: Capsule())
             }
             .buttonStyle(FlatPressStyle())
             .accessibilityIdentifier("sources.suggested.\(index)")
@@ -550,7 +550,7 @@ private struct ExploreRow: View {
                 .font(.system(size: 13, weight: .heavy))
                 .foregroundStyle(Theme.text)
                 .frame(width: 40, height: 40)
-                .background(Color(white: 0.16), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                .background(Theme.control2, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
                 .environment(\.layoutDirection, .leftToRight)
             VStack(alignment: .leading, spacing: 4) {
                 Text(entry.name).font(Typo.rowTitle()).foregroundStyle(Theme.text).lineLimit(1)
@@ -561,7 +561,7 @@ private struct ExploreRow: View {
                     .foregroundStyle(Theme.text2)
                     .padding(.horizontal, 8)
                     .frame(height: 20)
-                    .background(Color(white: 0.16), in: Capsule())
+                    .background(Theme.control2, in: Capsule())
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             Button {
@@ -587,7 +587,7 @@ private struct ExploreRow: View {
                 }
                 .foregroundStyle(.white)
                 .frame(width: 76, height: 32)
-                .background(installed ? AnyShapeStyle(Color(white: 0.2)) : AnyShapeStyle(Theme.red.opacity(failed ? 0.5 : 1)), in: Capsule())
+                .background(installed ? AnyShapeStyle(Theme.control2) : AnyShapeStyle(failed ? Theme.redWash : Theme.red), in: Capsule())
             }
             .buttonStyle(FlatPressStyle())
             .accessibilityValue(installed ? "installed" : "none")

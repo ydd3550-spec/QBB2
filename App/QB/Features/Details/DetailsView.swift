@@ -613,7 +613,7 @@ private struct DetailsContent: View {
                     .foregroundStyle(Theme.text)
                     .padding(.horizontal, 14)
                     .frame(height: 36)
-                    .background(Color(white: 0.16), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .background(Theme.control2, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.hairline, lineWidth: Theme.hair))
                 }
                 .accessibilityIdentifier("season.\(n)")

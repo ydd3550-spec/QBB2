@@ -288,8 +288,8 @@ struct HeroCarousel: View {
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity)
                     .frame(height: 42)
-                    .background(Color(white: 0.2).opacity(0.9), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.white.opacity(0.12), lineWidth: Theme.hair))
+                    // QBB2-19 (TryBox): solid dark grey, white text, no see-through.
+                    .background(Theme.control2, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
                 .buttonStyle(PressStyle(haptic: false))
                 .accessibilityIdentifier("hero.info")

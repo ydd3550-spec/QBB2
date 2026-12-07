@@ -283,7 +283,7 @@ struct QTabBar: View {
         } else {
             ZStack {
                 SiteGlass(shape: Capsule(style: .continuous))
-                Capsule(style: .continuous).fill(Theme.red.opacity(0.10))
+                Capsule(style: .continuous).fill(Theme.redWash).opacity(0.5)
             }
             .matchedGeometryEffect(id: "indicator", in: ns)
         }

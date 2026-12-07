@@ -61,7 +61,7 @@ struct DownloadButton: View {
                 .foregroundStyle(.white)
                 .frame(maxWidth: .infinity)
                 .frame(height: height)
-                .background(Color(white: 0.2), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .background(Theme.control2, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                 .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
             } else {
                 DownloadRing(state: state, fraction: record?.fraction ?? 0, size: 24)

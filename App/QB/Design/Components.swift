@@ -24,12 +24,9 @@ struct CategoryPill: View {
         .padding(.horizontal, 18)
         .frame(height: 36)
         .background {
-            // QBB2-19: unselected chips are frosted glass; the selected one is solid white.
-            if selected {
-                RoundedRectangle(cornerRadius: 12, style: .continuous).fill(drawsSelection ? Color.white : Color.clear)
-            } else {
-                SiteGlass(shape: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            }
+            // QBB2-19 (TryBox): unselected chips are solid dark grey #2C2D2F, the selected one solid white.
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(selected ? (drawsSelection ? Color.white : Color.clear) : Theme.control2)
         }
         .padding(.vertical, 4)
         .contentShape(Rectangle())
@@ -77,8 +74,8 @@ struct Segmented<T: Hashable>: View {
             }
         }
         .padding(4)
-        // QBB2-19: a frosted glass track (44 pt tall, TryBox), the white selected capsule slides inside it.
-        .background(SiteGlass(shape: Capsule()))
+        // QBB2-19 (TryBox): a solid dark grey track (44 pt tall), the white selected capsule slides inside it.
+        .background(Theme.control2, in: Capsule())
     }
 }
 

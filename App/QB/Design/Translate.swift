@@ -147,7 +147,7 @@ private struct TranslateButtonCore: View {
             .foregroundStyle(Color.white)
             .padding(.horizontal, compact ? 9 : 12)
             .frame(height: compact ? 24 : 30)
-            .background(Color(white: 0.16), in: Capsule())
+            .background(Theme.control2, in: Capsule())
             .overlay(Capsule().strokeBorder(Color.white.opacity(0.22), lineWidth: Theme.hair))
             .opacity(model.working ? 0.6 : 1)
             .contentShape(Capsule())

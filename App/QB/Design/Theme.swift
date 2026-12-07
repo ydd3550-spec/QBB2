@@ -4,7 +4,10 @@ import SwiftUI
 /// depth, white text and white accents. No hue anywhere in the interface; only posters, photos and trailers
 /// keep their own colors.
 enum Theme {
-    static let bg = Color.black
+    /// QBB2-19 (TryBox, sampled from its screens): the page is a near-black charcoal #0A0A0C, not pure black.
+    static let bg = Color(red: 10 / 255, green: 10 / 255, blue: 12 / 255)
+    /// QBB2-19 (TryBox): raised surfaces - cards, empty tiles, fields - #1D1D1D.
+    static let raised = Color(red: 29 / 255, green: 29 / 255, blue: 29 / 255)
     /// The accent is white (selected states, indicators, rings); content on it is black.
     static let accent = Color.white
     static let onAccent = Color.black
@@ -13,20 +16,27 @@ enum Theme {
     static let text = Color.white
     /// QBB2-17 (TryBox look): the one brand red - the selected tab pill, progress bars, tab underlines and the
     /// add / setup pill buttons. Everything else stays black, greys and white.
-    static let red = Color(red: 229 / 255, green: 9 / 255, blue: 20 / 255)
+    /// QBB2-19 (TryBox, sampled): a saturated crimson #C8183F, always solid (never faded with opacity).
+    static let red = Color(red: 200 / 255, green: 24 / 255, blue: 63 / 255)
+    /// The darker edge of the red (#B00828), for a pressed or bottom edge.
+    static let redDeep = Color(red: 176 / 255, green: 8 / 255, blue: 40 / 255)
+    /// QBB2-19 (TryBox): the solid dark grey of secondary buttons and unselected chips / segments (#2C2D2F),
+    /// white text on it, no opacity.
+    static let control2 = Color(red: 44 / 255, green: 45 / 255, blue: 47 / 255)
     /// A dark red wash behind red icons and the sign-out style buttons.
-    static let redWash = Color(red: 229 / 255, green: 9 / 255, blue: 20 / 255).opacity(0.16)
+    /// QBB2-19: solid (the red mixed into the page colour), not a see-through red.
+    static let redWash = Color(red: 44 / 255, green: 14 / 255, blue: 22 / 255)
     static let text2 = Color.white.opacity(0.80)
     static let text3 = Color.white.opacity(0.58)
 
     /// Layered surfaces, the website's values (styles.css): --surface #121212, --surface-2 #1C1C1E, the window
     /// surface #141416 (--lg-surface), and #121212 behind every picture frame (.frame).
-    /// QBB2-19: sheets and windows sit on pure black too (TryBox); glass controls go on top.
-    static let layer1 = Color.black
-    static let layer2 = Site.surface
-    static let card = Site.surface2
-    static let cardHigh = Site.surface2
-    static let placeholder = Site.surface
+    /// QBB2-19: sheets and windows use the page colour (TryBox); glass controls go on top.
+    static let layer1 = bg
+    static let layer2 = raised
+    static let card = raised
+    static let cardHigh = raised
+    static let placeholder = raised
 
     /// Every grey the website uses (qbb2-web src/styles.css and Glisse), by where it is used there.
     enum Site {
@@ -34,16 +44,16 @@ enum Theme {
             Color(red: r / 255, green: g / 255, blue: b / 255).opacity(a)
         }
         /// --surface: frames, rows, segmented wells.
-        static let surface = rgb(18, 18, 18)
+        static let surface = rgb(29, 29, 29)
         /// --surface-2: platform tiles, raised chips.
-        static let surface2 = rgb(28, 28, 30)
+        static let surface2 = rgb(29, 29, 29)
         /// --lg-surface (rgb 20 20 22 / 0.94): windows (trailer, settings), menus, sheets. #141416.
-        static let window = rgb(20, 20, 22)
+        static let window = rgb(10, 10, 12)
         static let windowAlpha = 0.94
         /// --lg-glass (rgb 34 34 36 / 0.58): glass buttons, pills, the tab bar.
         static let glass = rgb(34, 34, 36, 0.58)
         /// Sources page: panels #121214, the link field #1F1F22.
-        static let panel = rgb(18, 18, 20)
+        static let panel = rgb(29, 29, 29)
         static let field = rgb(31, 31, 34)
         /// The paste button inside the link field (one step lighter than the field).
         static let pasteFill = rgb(44, 44, 46)
@@ -58,7 +68,7 @@ enum Theme {
     }
     /// QBB2-18: lines are one real pixel wide (1/displayScale), never 0.5 pt (1.5 px on a 3x screen, which drew
     /// a soft, smeared edge); a little more opaque so a 1 px line still reads.
-    static let hairline = Color.white.opacity(0.16)
+    static let hairline = Color.white.opacity(0.10)
     @MainActor static let hair: CGFloat = 1 / max(1, UIScreen.main.scale)
     static let hairlineStrong = Color.white.opacity(0.28)
     static let control = Color.white.opacity(0.14)
