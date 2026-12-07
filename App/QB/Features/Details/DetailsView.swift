@@ -832,6 +832,8 @@ private struct MetaBadge: View {
             .foregroundStyle(Theme.text2)
             .padding(.horizontal, 5)
             .frame(height: 17)
+            // QBB2-19 (Liquid Glass UI Badge): a small glass badge on iOS 26 (the outline stays).
+            .glassBadge(RoundedRectangle(cornerRadius: 3, style: .continuous)) { Color.clear }
             .overlay(RoundedRectangle(cornerRadius: 3, style: .continuous).strokeBorder(Theme.text3, lineWidth: 1))
             .environment(\.layoutDirection, .leftToRight)
             .fixedSize()
@@ -984,7 +986,10 @@ private struct UHDBadge: View {
             .foregroundStyle(Color.white)
             .padding(.horizontal, 6)
             .frame(height: 18)
-            .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+            // QBB2-19 (Liquid Glass UI Badge): glass on iOS 26, the dark see-through face before.
+            .glassBadge(RoundedRectangle(cornerRadius: 4, style: .continuous)) {
+                RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Color.black.opacity(0.35))
+            }
             .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(Color.white.opacity(0.9), lineWidth: 1))
             .environment(\.layoutDirection, .leftToRight)
             // Centred on the 28pt chips of the same line (the line places items at the top).

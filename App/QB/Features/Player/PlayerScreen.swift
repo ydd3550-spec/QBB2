@@ -1463,6 +1463,8 @@ struct SourcesPanel: View {
                                 .font(.system(size: 10, weight: .bold))
                                 .padding(.horizontal, 6)
                                 .frame(height: 18)
+                                // QBB2-19 (Liquid Glass UI Badge): HDR / DV as a small glass badge on iOS 26.
+                                .glassBadge(Capsule()) { Color.clear }
                                 .overlay(Capsule().strokeBorder(isCurrent ? Color.black.opacity(0.4) : Color.white.opacity(0.4), lineWidth: 1))
                         }
                     }

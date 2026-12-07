@@ -20,7 +20,8 @@ struct DebridServicesSection: View {
                     VStack(spacing: 0) {
                         if i > 0 { Rectangle().fill(Theme.hairline).frame(height: Theme.hair).padding(.leading, 66) }
                         DebridRow(service: s, connected: store.connected[s], expanded: open == s) {
-                            withAnimation(Motion.reduceMotion ? Motion.fade : Motion.snappy) { open = open == s ? nil : s }
+                            // QBB2-19 (Liquid Glass UI Accordion): the row grows into a glass card on a spring.
+                            withAnimation(open == s ? GlassMotion.fold : GlassMotion.pour) { open = open == s ? nil : s }
                         }
                     }
                 }
@@ -95,9 +96,10 @@ private struct DebridRow: View {
                 details
                     .padding(.horizontal, 14)
                     .padding(.bottom, 14)
-                    .transition(.opacity)
+                    .transition(.accordionContent)
             }
         }
+        .accordionCard(expanded)
     }
 
     private var statusChip: some View {
@@ -106,7 +108,9 @@ private struct DebridRow: View {
             .foregroundStyle(isOn ? Color.black : Theme.text2)
             .padding(.horizontal, 10)
             .frame(height: 24)
-            .background(isOn ? Color.white : Color.white.opacity(0.10), in: Capsule())
+            .background(isOn ? Color.white : Color.clear, in: Capsule())
+            // QBB2-19 (Liquid Glass UI Badge): the "not connected" chip is a small glass badge on iOS 26.
+            .glassBadge(Capsule()) { Capsule().fill(Color.white.opacity(isOn ? 0 : 0.10)) }
             .lineLimit(1)
             .fixedSize()
             .accessibilityIdentifier("debrid.status.\(service.rawValue)")

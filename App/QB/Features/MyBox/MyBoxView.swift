@@ -237,13 +237,26 @@ struct MyBoxView: View {
 }
 
 /// A small white check on a poster: he has watched it.
+/// iOS 26: the watched mark's glass is tinted white enough that the black check reads on any poster.
+private struct WatchedBadgeTint: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.background(Circle().fill(Color.white.opacity(0.72)))
+        } else {
+            content
+        }
+    }
+}
+
 struct WatchedBadge: View {
     var body: some View {
         Image(systemName: "checkmark")
             .font(.system(size: 10, weight: .heavy))
             .foregroundStyle(.black)
             .frame(width: 22, height: 22)
-            .background(Color.white, in: Circle())
+            // QBB2-19 (Liquid Glass UI Badge/Checkbox): on the poster a white-tinted glass cap; solid white before.
+            .glassSurface(Circle(), style: .badge) { Circle().fill(Color.white) }
+            .modifier(WatchedBadgeTint())
             .accessibilityLabel(L("شاهدته"))
     }
 }

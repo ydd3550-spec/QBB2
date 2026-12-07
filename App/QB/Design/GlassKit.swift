@@ -368,3 +368,39 @@ struct FlatBeforeGlass: ViewModifier {
         }
     }
 }
+
+// MARK: - Accordion: a row that opens grows into a glass card
+
+/// The web kit's Accordion on a list row: while `open`, the row lifts into a card of dark glass (inset 6 pt, 14 pt
+/// corners) that holds its content; closed, it is the plain row it was. iOS 26 only; before, nothing changes.
+struct AccordionCard: ViewModifier {
+    let open: Bool
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content
+                .background {
+                    if open {
+                        Color.clear
+                            .glassEffect(Glass.regular.tint(GlassSurfaceStyle.control.tint), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                    }
+                }
+                .padding(open ? CGFloat(6) : CGFloat(0))
+        } else {
+            content
+        }
+    }
+}
+
+extension View {
+    func accordionCard(_ open: Bool) -> some View { modifier(AccordionCard(open: open)) }
+}
+
+extension AnyTransition {
+    /// An accordion card's content: it arrives rising a little once the card has room (a fade with Reduce Motion).
+    static var accordionContent: AnyTransition {
+        if Motion.reduceMotion { return .opacity }
+        return .opacity.combined(with: .offset(y: -8))
+    }
+}

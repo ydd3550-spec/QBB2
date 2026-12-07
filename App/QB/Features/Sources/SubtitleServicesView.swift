@@ -16,7 +16,8 @@ struct SubtitleServicesSection: View {
                 .padding(.horizontal, Theme.pad)
             VStack(spacing: 0) {
                 SubSourceRow(connected: store.subsourceConnected, expanded: open) {
-                    withAnimation(Motion.reduceMotion ? Motion.fade : Motion.snappy) { open.toggle() }
+                    // QBB2-19 (Liquid Glass UI Accordion): the row grows into a glass card on a spring.
+                    withAnimation(open ? GlassMotion.fold : GlassMotion.pour) { open.toggle() }
                 }
                 Rectangle().fill(Theme.hairline).frame(height: Theme.hair).padding(.leading, 66)
                 HStack(spacing: 12) {
@@ -28,7 +29,7 @@ struct SubtitleServicesSection: View {
                         .foregroundStyle(Theme.text2)
                         .padding(.horizontal, 10)
                         .frame(height: 24)
-                        .background(Color.white.opacity(0.10), in: Capsule())
+                        .glassBadge(Capsule()) { Capsule().fill(Color.white.opacity(0.10)) }
                         .lineLimit(1)
                         .fixedSize()
                 }
@@ -79,7 +80,9 @@ private struct SubSourceRow: View {
                         .foregroundStyle(connected ? Color.black : Theme.text2)
                         .padding(.horizontal, 10)
                         .frame(height: 24)
-                        .background(connected ? Color.white : Color.white.opacity(0.10), in: Capsule())
+                        .background(connected ? Color.white : Color.clear, in: Capsule())
+                        // QBB2-19 (Liquid Glass UI Badge): the "not connected" chip is a small glass badge on iOS 26.
+                        .glassBadge(Capsule()) { Capsule().fill(Color.white.opacity(connected ? 0 : 0.10)) }
                         .lineLimit(1)
                         .fixedSize()
                         .accessibilityIdentifier("subsvc.status.subsource")
@@ -100,9 +103,10 @@ private struct SubSourceRow: View {
                 details
                     .padding(.horizontal, 14)
                     .padding(.bottom, 14)
-                    .transition(.opacity)
+                    .transition(.accordionContent)
             }
         }
+        .accordionCard(expanded)
     }
 
     @ViewBuilder
