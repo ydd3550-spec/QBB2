@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 /// Reads audio languages from release names ("Movie.2019.1080p.ITA.ENG", "🇮🇹 Dubbed", "Hindi ESub").
 public enum LanguageTags {
@@ -288,6 +291,18 @@ extension LinkCheck {
         var req = URLRequest(url: url, timeoutInterval: timeout)
         req.setValue("bytes=0-\(headBytes - 1)", forHTTPHeaderField: "Range")
         for (k, v) in headers { req.setValue(v, forHTTPHeaderField: k) }
+        #if canImport(FoundationNetworking)
+        // Linux (unit tests only): no async byte stream, read the small range whole.
+        guard let (data, resp) = try? await session.data(for: req) else {
+            return Head(status: nil, contentType: nil, size: nil, head: Data())
+        }
+        let http = resp as? HTTPURLResponse
+        let status = http?.statusCode
+        var size = MiniHTTP.totalSize(contentRange: http?.value(forHTTPHeaderField: "Content-Range"))
+        if size == nil, status == 200, resp.expectedContentLength > 0 { size = resp.expectedContentLength }
+        return Head(status: status, contentType: http?.value(forHTTPHeaderField: "Content-Type"), size: size,
+                    head: data.prefix(headBytes), finalURL: resp.url)
+        #else
         guard let result = try? await session.bytes(for: req) else {
             return Head(status: nil, contentType: nil, size: nil, head: Data())
         }
@@ -307,6 +322,7 @@ extension LinkCheck {
         bytes.task.cancel()
         return Head(status: status, contentType: http?.value(forHTTPHeaderField: "Content-Type"), size: size, head: head,
                     finalURL: resp.url)
+        #endif
     }
 }
 
