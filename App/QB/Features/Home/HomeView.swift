@@ -70,13 +70,17 @@ struct HomeView: View {
         .animation(Motion.fade, value: headerVisible)
     }
 
-    /// التصنيفات ▾ (the genre card) first, then أفلام / مسلسلات / عربي and the other pages, then الكل. A tap on the
+    /// الكل first, then أفلام / مسلسلات / عربي, التصنيفات ▾ and the other pages (QBB2-19 order). A tap on the
     /// selected chip goes back to the main page too. Nothing is added or removed when a chip is picked, so the strip
     /// never shifts under his finger (UI tests check it). It starts at the leading edge (right in Arabic) and only
     /// moves when he scrolls it.
     private var pills: some View {
         ScrollView(.horizontal) {
             HStack(spacing: 8) {
+                // QBB2-19: reading order follows the language - الكل first (the far right in Arabic, the far left in
+                // English), then أفلام / مسلسلات / عربي, then التصنيفات ▾ (still on screen, as in TryBox), then the rest.
+                feedPill(HomeFeed.all)
+                ForEach(Array(HomeFeed.pills.prefix(3))) { f in feedPill(f) }
                 Button {
                     Haptics.tick()
                     // Genres open as a card: a genre opened from it is pushed inside the card, so going back
@@ -87,7 +91,7 @@ struct HomeView: View {
                 }
                 .buttonStyle(FlatPressStyle(haptic: false))
                 .accessibilityIdentifier("pill.categories")
-                ForEach(HomeFeed.pills + [HomeFeed.all]) { f in feedPill(f) }
+                ForEach(Array(HomeFeed.pills.dropFirst(3))) { f in feedPill(f) }
             }
             .padding(.horizontal, Theme.pad)
         }

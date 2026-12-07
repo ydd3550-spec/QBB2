@@ -328,7 +328,7 @@ final class QBUITests: XCTestCase {
         // Pills switch Home in place. QBB2-8: the strip starts at the right edge in Arabic.
         scrollToTop()
         let winAr = app.windows.firstMatch.frame
-        let firstAr = wait("pill.categories").frame
+        let firstAr = wait("pill.all").frame
         XCTAssertTrue(firstAr.maxX <= winAr.maxX && firstAr.maxX > winAr.maxX - 40, "the strip starts at the right edge in Arabic: \(firstAr)")
         for p in ["movies", "series", "arabic", "anime", "korean", "kids"] {
             tapPill(p)
@@ -521,7 +521,7 @@ final class QBUITests: XCTestCase {
         // QBB2-8: the pill strip starts at the leading (left) edge in English and never scrolls by itself; a tapped
         // pill stays where it was and fully on screen.
         let win = app.windows.firstMatch.frame
-        let first = wait("pill.categories").frame
+        let first = wait("pill.all").frame
         XCTAssertTrue(first.minX >= win.minX && first.minX < win.minX + 40, "the strip starts at the left edge in English: \(first)")
         for p in ["anime", "korean", "kids"] {
             tapPill(p)
