@@ -568,10 +568,10 @@ struct PlayerScreen: View {
 
     private enum ListKind { case audio, subtitles, settings }
 
-    private static let listWidth: CGFloat = 300
+    private static let listWidth: CGFloat = 260
 
     private func trackList(kind: ListKind, anchor: CGRect, screen: CGSize) -> some View {
-        let rowH: CGFloat = 44
+        let rowH: CGFloat = 38
         let rows: Int
         if kind == .settings {
             rows = 0
@@ -634,7 +634,7 @@ struct PlayerScreen: View {
                     .accessibilityIdentifier("subs.folderBack")
                 }
                 Text(kind == .settings ? L("الإعدادات") : kind == .audio ? L("الصوت") : (subFolder.map { $0 == Self.othersID ? L("لغات أخرى") : folderTitle($0) } ?? L("الترجمة")))
-                    .font(.system(size: 16, weight: .bold))
+                    .font(.system(size: 15, weight: .bold))
                     .foregroundStyle(Theme.text)
                     .lineLimit(1)
                 Spacer()
@@ -707,7 +707,7 @@ struct PlayerScreen: View {
                                 }
                                 .padding(.horizontal, 12)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                                .frame(height: 44)
+                                .frame(height: 38)
                                 .accessibilityElement(children: .combine)
                                 .accessibilityIdentifier("subs.noArabic")
                             }
@@ -756,7 +756,7 @@ struct PlayerScreen: View {
         } label: {
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("🌐 " + L("لغات أخرى")).font(.system(size: 14, weight: playing ? .bold : .semibold)).lineLimit(1)
+                    Text("🌐 " + L("لغات أخرى")).font(.system(size: 13, weight: playing ? .bold : .semibold)).lineLimit(1)
                     Text(L("%@ لغة · %@ ملف", "\(menu.others.count)", "\(SubtitleMenu.othersCount(menu.others))"))
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(Theme.text3)
@@ -770,7 +770,7 @@ struct PlayerScreen: View {
             .foregroundStyle(Color.white)
             .padding(.horizontal, 12)
             .frame(maxWidth: .infinity)
-            .frame(height: 44)
+            .frame(height: 38)
             .background(Color.white.opacity(playing ? 0.16 : 0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
@@ -800,7 +800,7 @@ struct PlayerScreen: View {
         } label: {
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(folderTitle(f.code)).font(.system(size: 14, weight: playing ? .bold : .semibold)).lineLimit(1)
+                    Text(folderTitle(f.code)).font(.system(size: 13, weight: playing ? .bold : .semibold)).lineLimit(1)
                     Text(L("%@ ملف", "\(f.items.count)"))
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(Theme.text3)
@@ -814,7 +814,7 @@ struct PlayerScreen: View {
             .foregroundStyle(Color.white)
             .padding(.horizontal, 12)
             .frame(maxWidth: .infinity)
-            .frame(height: 44)
+            .frame(height: 38)
             .background(Color.white.opacity(playing ? 0.16 : 0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
@@ -838,14 +838,14 @@ struct PlayerScreen: View {
             controlGroup(L("التشغيل")) {
                 Toggle(isOn: $prefs.autoSkipIntro) {
                     Text(L("تخطي المقدمة تلقائيًا"))
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Theme.text)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                 }
                 .tint(Theme.red)
                 .padding(.horizontal, 12)
-                .frame(height: 44)
+                .frame(height: 38)
                 .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .accessibilityIdentifier("settings.autoSkipIntro")
             }
@@ -1061,7 +1061,7 @@ struct PlayerScreen: View {
                 .minimumScaleFactor(0.8)
                 .foregroundStyle(on ? Color.black : Color.white)
                 .frame(maxWidth: .infinity)
-                .frame(height: 36)
+                .frame(height: 32)
                 .background(on ? Color.white : Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
@@ -1085,7 +1085,7 @@ struct PlayerScreen: View {
             }
             .foregroundStyle(.white)
             .frame(maxWidth: .infinity)
-            .frame(height: 36)
+            .frame(height: 32)
             .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
@@ -1101,7 +1101,7 @@ struct PlayerScreen: View {
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(name)
-                        .font(.system(size: 14, weight: on ? .semibold : .medium))
+                        .font(.system(size: 13, weight: on ? .semibold : .medium))
                         .lineLimit(1)
                     if let caption {
                         Text(caption)
@@ -1116,7 +1116,7 @@ struct PlayerScreen: View {
             .foregroundStyle(on ? Color.black : Color.white)
             .padding(.horizontal, 12)
             .frame(maxWidth: .infinity)
-            .frame(height: 44)
+            .frame(height: 38)
             .background(on ? Color.white : Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
@@ -1234,7 +1234,7 @@ struct SourcesPanel: View {
 
     var body: some View {
         GeometryReader { geo in
-            let w = min(max(geo.size.width * 0.5, 340), 480)
+            let w = min(max(geo.size.width * 0.42, 300), 400)
             HStack(spacing: 0) {
                 if !onLeft { Spacer(minLength: 0) }
                 content
