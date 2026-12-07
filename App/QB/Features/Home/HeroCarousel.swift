@@ -152,6 +152,7 @@ struct HeroCarousel: View {
         }
         .onChange(of: model.hero.map(\.id)) { _, _ in syncPager(animated: false) }
         .aspectRatio(1 / Self.aspect, contentMode: .fit)
+        .background(alignment: .top) { ambient }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .task(id: "\(index)-\(active)-\(onScreen)-\(model.hero.count)-\(width)") { prefetchNeighbours() }
         .task(id: model.hero.isEmpty ? "" : model.hero[index].id) {
@@ -178,6 +179,26 @@ struct HeroCarousel: View {
     }
 
     // MARK: art
+
+    /// QBB2-19 (TryBox): a soft glow of the slide's own colours around the card and up behind the header, fading
+    /// into the page colour. Drawn from a tiny copy (it is meant to be soft), never touches.
+    @ViewBuilder
+    private var ambient: some View {
+        if !model.hero.isEmpty, width > 0 {
+            let item = model.hero[index]
+            let path = model.heroArt[item.id]?.textlessPosterPath ?? item.posterPath
+            RemoteImage(path: path, kind: .poster, width: CGFloat(60))
+                .frame(width: width + CGFloat(120), height: width * Self.aspect * CGFloat(0.9))
+                .blur(radius: 60)
+                .opacity(0.42)
+                .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black.opacity(0.6), location: 0.5),
+                                             .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
+                .offset(y: CGFloat(-140))
+                .animation(Motion.fade, value: item.id)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
 
     @ViewBuilder
     private func artwork(_ item: MediaItem, w: CGFloat, h: CGFloat) -> some View {

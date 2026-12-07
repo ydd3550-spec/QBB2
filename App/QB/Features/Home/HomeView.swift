@@ -61,7 +61,8 @@ struct HomeView: View {
         .padding(.horizontal, Theme.pad)
         .padding(.bottom, 6)
         .background {
-            Theme.bg
+            // QBB2-19: see-through at the top so the hero's glow shows behind the chips (TryBox); solid once scrolled.
+            Theme.bg.opacity(headerVisible ? 0 : 1)
                 .ignoresSafeArea(edges: .top)
                 .overlay(alignment: .bottom) {
                     Rectangle().fill(Theme.hairline).frame(height: Theme.hair).opacity(headerVisible ? 0 : 1)
