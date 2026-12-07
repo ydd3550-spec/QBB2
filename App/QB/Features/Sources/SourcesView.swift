@@ -127,14 +127,14 @@ struct SourcesScreen: View {
                 .frame(height: 48)
                 .background(Theme.Site.field, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(fieldFocused ? Theme.hairlineStrong : Color.clear, lineWidth: 0.5))
+                    .strokeBorder(fieldFocused ? Theme.hairlineStrong : Color.clear, lineWidth: Theme.hair))
                 addButton
             }
             .environment(\.layoutDirection, .leftToRight)
         }
         .padding(16)
         .background(Theme.Site.panel, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.hairline, lineWidth: Theme.hair))
         .padding(.horizontal, Theme.pad)
     }
 
@@ -257,7 +257,7 @@ struct SourcesScreen: View {
                 VStack(spacing: 0) {
                     ForEach(Array(missing.enumerated()), id: \.element) { i, e in
                         VStack(spacing: 0) {
-                            if i > 0 { Rectangle().fill(Theme.hairline).frame(height: 0.5).padding(.leading, 66) }
+                            if i > 0 { Rectangle().fill(Theme.hairline).frame(height: Theme.hair).padding(.leading, 66) }
                             SuggestedRow(entry: e, index: i) { await store.install(e) }
                         }
                     }
@@ -277,7 +277,7 @@ struct SourcesScreen: View {
             ForEach(Array(SuggestedAddons.all.enumerated()), id: \.element) { i, e in
                 ExploreRow(entry: e, installed: SuggestedAddons.isInstalled(e, in: store.items), index: i) { await store.install(e) }
                     .background(Theme.Site.panel, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
+                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.hairline, lineWidth: Theme.hair))
             }
             Text(L("التطبيق ما يضم أي إضافة تشغيل. أضف اللي تبيه برابطه من المثبتة."))
                 .font(Typo.caption())
@@ -303,7 +303,7 @@ struct SourcesScreen: View {
                              toggle: { on in store.setEnabled(addon.id, on) },
                              remove: { withAnimation(Motion.fade) { store.remove(addon.id) } })
                         .background(Theme.Site.panel, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
+                        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.hairline, lineWidth: Theme.hair))
                         .transition(.opacity)
                 }
             }

@@ -244,7 +244,7 @@ struct SettingsView: View {
     }
 
     private var divider: some View {
-        Rectangle().fill(Theme.hairline).frame(height: 0.5).padding(.horizontal, 14)
+        Rectangle().fill(Theme.hairline).frame(height: Theme.hair).padding(.horizontal, 14)
     }
 
     private func group<C: View>(_ title: String, @ViewBuilder content: () -> C) -> some View {
@@ -262,7 +262,7 @@ struct SettingsView: View {
         content()
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Theme.layer2, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.hairline, lineWidth: Theme.hair))
     }
 
     /// QBB2-17: a red icon on a dark red rounded square.

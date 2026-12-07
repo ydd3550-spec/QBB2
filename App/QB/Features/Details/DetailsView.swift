@@ -511,7 +511,7 @@ private struct DetailsContent: View {
                                         }
                                     }
                                     .clipShape(Circle())
-                                    .overlay(Circle().strokeBorder(Color.white.opacity(0.18), lineWidth: 0.5))
+                                    .overlay(Circle().strokeBorder(Color.white.opacity(0.18), lineWidth: Theme.hair))
                                 Text(c.name).font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.text2)
                                     .multilineTextAlignment(.center)
                                     .lineLimit(2)
@@ -569,7 +569,7 @@ private struct DetailsContent: View {
             Spacer(minLength: 0)
         }
         .padding(.horizontal, Theme.pad)
-        .overlay(alignment: .top) { Rectangle().fill(Theme.hairline).frame(height: 0.5) }
+        .overlay(alignment: .top) { Rectangle().fill(Theme.hairline).frame(height: Theme.hair) }
         .padding(.top, 6)
     }
 
@@ -614,7 +614,7 @@ private struct DetailsContent: View {
                     .padding(.horizontal, 14)
                     .frame(height: 36)
                     .background(Color(white: 0.16), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
+                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.hairline, lineWidth: Theme.hair))
                 }
                 .accessibilityIdentifier("season.\(n)")
                 .padding(.horizontal, Theme.pad)
@@ -749,7 +749,7 @@ private struct DetailsContent: View {
                                     .frame(width: 224, height: 126)
                                     .background(Theme.placeholder)
                                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
+                                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.hairline, lineWidth: Theme.hair))
                             }
                             .buttonStyle(CardPressStyle(haptic: false))
                             .accessibilityIdentifier("gallery.\(i)")
@@ -765,7 +765,7 @@ private struct DetailsContent: View {
                                     .frame(width: 224, height: 126)
                                     .background(Theme.layer2)
                                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
+                                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.hairline, lineWidth: Theme.hair))
                             }
                             .buttonStyle(CardPressStyle(haptic: false))
                         }
@@ -999,7 +999,7 @@ private struct DetailsSkeleton: View {
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.layer2, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
+        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Theme.hairline, lineWidth: Theme.hair))
         .padding(.horizontal, Theme.pad)
         .accessibilityIdentifier("details.loading")
     }
@@ -1152,7 +1152,7 @@ private struct EpisodeDownloadIcon: View {
                 .foregroundStyle(.white)
                 .frame(width: 34, height: 34)
                 .background(Color.black.opacity(0.55), in: Circle())
-                .overlay(Circle().strokeBorder(Color.white.opacity(0.18), lineWidth: 0.5))
+                .overlay(Circle().strokeBorder(Color.white.opacity(0.18), lineWidth: Theme.hair))
                 .contentShape(Circle())
         }
         .buttonStyle(FlatPressStyle(haptic: false))

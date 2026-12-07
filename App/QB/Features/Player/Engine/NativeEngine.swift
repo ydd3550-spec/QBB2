@@ -297,7 +297,7 @@ final class NativeEngine: NSObject, PlayerEngine {
         guard let asset = item?.asset else { return nil }
         let gen = AVAssetImageGenerator(asset: asset)
         gen.appliesPreferredTrackTransform = true
-        gen.maximumSize = CGSize(width: 1280, height: 720)
+        gen.maximumSize = CGSize(width: 1920, height: 1080)
         gen.requestedTimeToleranceBefore = CMTime(seconds: 1, preferredTimescale: 600)
         gen.requestedTimeToleranceAfter = CMTime(seconds: 1, preferredTimescale: 600)
         guard let cg = try? await gen.image(at: CMTime(seconds: time, preferredTimescale: 600)).image else { return nil }

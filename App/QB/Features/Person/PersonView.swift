@@ -82,7 +82,7 @@ struct PersonView: View {
                         }
                     }
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
+                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.hairline, lineWidth: Theme.hair))
             }
             .buttonStyle(CardPressStyle())
             .accessibilityIdentifier("person.photo")
@@ -113,7 +113,7 @@ struct PersonView: View {
         }
         .padding(14)
         .background(Theme.layer2, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.hairline, lineWidth: Theme.hair))
         .padding(.horizontal, Theme.pad)
     }
 
@@ -141,7 +141,7 @@ struct PersonView: View {
             }
             .padding(14)
             .background(Theme.layer2, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.hairline, lineWidth: Theme.hair))
             .padding(.horizontal, Theme.pad)
             .riseIn(1)
         }
@@ -163,7 +163,7 @@ struct PersonView: View {
                                     .frame(width: 96, height: 144)
                                     .background(Theme.placeholder)
                                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
+                                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.hairline, lineWidth: Theme.hair))
                             }
                             .buttonStyle(CardPressStyle(haptic: false))
                             .accessibilityIdentifier("person.photo.\(i)")

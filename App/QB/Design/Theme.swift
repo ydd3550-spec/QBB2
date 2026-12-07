@@ -55,7 +55,10 @@ enum Theme {
         /// Rating ring track (white 16%).
         static let ringTrack = Color.white.opacity(0.16)
     }
-    static let hairline = Color.white.opacity(0.12)
+    /// QBB2-18: lines are one real pixel wide (1/displayScale), never 0.5 pt (1.5 px on a 3x screen, which drew
+    /// a soft, smeared edge); a little more opaque so a 1 px line still reads.
+    static let hairline = Color.white.opacity(0.16)
+    @MainActor static let hair: CGFloat = 1 / max(1, UIScreen.main.scale)
     static let hairlineStrong = Color.white.opacity(0.28)
     static let control = Color.white.opacity(0.14)
 
@@ -139,7 +142,7 @@ extension View {
     /// Fine border + soft shadow: depth without blur.
     func cardDepth(_ radius: CGFloat) -> some View {
         self
-            .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
+            .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Theme.hairline, lineWidth: Theme.hair))
             .shadow(color: .black.opacity(0.55), radius: 12, x: 0, y: 10)
     }
 
@@ -169,7 +172,7 @@ struct SiteGlass<S: InsettableShape>: View {
         }
         .environment(\.colorScheme, .dark)
         .opacity(dim ? 0.6 : 1)
-        .overlay(shape.strokeBorder(Color.white.opacity(0.14), lineWidth: 0.5))
+        .overlay(shape.strokeBorder(Color.white.opacity(0.14), lineWidth: Theme.hair))
     }
 }
 

@@ -56,8 +56,14 @@ struct RemoteImage: View {
         }
         let frameH = height ?? width / ratio
         // Size the image must have to fill (or fit) the frame without upscaling.
-        let imgW = mode == .fill ? max(width, frameH * ratio) : min(width, frameH * ratio)
-        let imgH = imgW / ratio
+        var imgW = mode == .fill ? max(width, frameH * ratio) : min(width, frameH * ratio)
+        var imgH = imgW / ratio
+        // QBB2-18: a logo whose shape is not known yet (no aspect) is planned for the whole box: a wide logo can take
+        // the full width, a tall one the full height. The 3:1 guess asked for a smaller file than a wide logo shows at.
+        if kind == .logo, mode == .fit, aspect == nil {
+            imgW = width
+            imgH = frameH
+        }
         let displayPx = Screen.pixels(max(imgW, imgH))
         let u: URL?, low: URL?, px: Int
         switch quality {
@@ -141,7 +147,13 @@ struct RemoteImage: View {
                 if image == nil { withAnimation(Motion.fade) { image = shown; shownURL = lowURL; shownPixel = lowPixel } }
             }
         }
-        guard let loaded = await ImagePipeline.shared.image(url, pixel: pixel) else {
+        var got = await ImagePipeline.shared.image(url, pixel: pixel)
+        // QBB2-18: the full-size file failed (a slow or dropped download of a 3840 px original): the big fixed size
+        // instead, so the small first copy never stays on screen as the final picture.
+        if got == nil, !Task.isCancelled, let fallback = Self.fallback(url) {
+            got = await ImagePipeline.shared.image(fallback, pixel: pixel)
+        }
+        guard let loaded = got else {
             if !Task.isCancelled { loadFailed = true }
             return
         }
@@ -149,6 +161,16 @@ struct RemoteImage: View {
         guard !Task.isCancelled else { return }
         loadFailed = false
         withAnimation(.easeInOut(duration: 0.3)) { image = img; shownURL = url; shownPixel = pixel }
+    }
+}
+
+extension RemoteImage {
+    /// "original" → "w780" (valid for posters, backdrops and logos), "h632" faces → "w185"; nil for anything else.
+    static func fallback(_ url: URL) -> URL? {
+        let s = url.absoluteString
+        if s.contains("/t/p/original/") { return URL(string: s.replacingOccurrences(of: "/t/p/original/", with: "/t/p/w780/")) }
+        if s.contains("/t/p/h632/") { return URL(string: s.replacingOccurrences(of: "/t/p/h632/", with: "/t/p/w185/")) }
+        return nil
     }
 }
 
@@ -204,8 +226,7 @@ enum FrameTrimmer {
 extension TMDBImage {
     /// The full-resolution file ("original", or h632 for faces).
     static func originalURL(_ path: String?, _ kind: Kind) -> URL? {
-        guard let path, !path.isEmpty else { return nil }
-        let p = path.hasPrefix("/") ? path : "/" + path
+        guard let p = rasterPath(path) else { return nil }
         return URL(string: base + (kind == .profile ? "h632" : "original") + p)
     }
 }

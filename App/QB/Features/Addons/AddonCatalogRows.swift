@@ -110,7 +110,7 @@ private struct AddonCatalogRow: View {
             }
             .frame(width: Self.cardW, height: (Self.cardW * 1.5).rounded())
             .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.poster, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.poster, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
+            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.poster, style: .continuous).strokeBorder(Theme.hairline, lineWidth: Theme.hair))
         }
         .buttonStyle(CardPressStyle(haptic: false))
         .disabled(m.imdbID == nil && !AddonTitle.isOwn(m.id, of: addon.manifest, type: m.type))

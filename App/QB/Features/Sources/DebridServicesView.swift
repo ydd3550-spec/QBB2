@@ -18,7 +18,7 @@ struct DebridServicesSection: View {
             VStack(spacing: 0) {
                 ForEach(Array(DebridStore.order.enumerated()), id: \.element) { i, s in
                     VStack(spacing: 0) {
-                        if i > 0 { Rectangle().fill(Theme.hairline).frame(height: 0.5).padding(.leading, 66) }
+                        if i > 0 { Rectangle().fill(Theme.hairline).frame(height: Theme.hair).padding(.leading, 66) }
                         DebridRow(service: s, connected: store.connected[s], expanded: open == s) {
                             withAnimation(Motion.reduceMotion ? Motion.fade : Motion.snappy) { open = open == s ? nil : s }
                         }

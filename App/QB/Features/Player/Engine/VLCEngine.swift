@@ -721,8 +721,8 @@ final class VLCEngine: PlayerEngine {
         guard started, !shut, frames > 0, parkedVideo == nil else { return nil }
         let path = FileManager.default.temporaryDirectory.appendingPathComponent("qb-frame-\(UUID().uuidString).png").path
         defer { try? FileManager.default.removeItem(atPath: path) }
-        send { p in if p.hasVideoOut { p.saveVideoSnapshot(at: path, withWidth: 1280, andHeight: 0) } }
-        for _ in 0..<24 {
+        send { p in if p.hasVideoOut { p.saveVideoSnapshot(at: path, withWidth: 1920, andHeight: 0) } }
+        for _ in 0..<40 {
             try? await Task.sleep(nanoseconds: 30_000_000)
             if shut { return nil }
             if let img = UIImage(contentsOfFile: path), img.size.width > 0 { return img }

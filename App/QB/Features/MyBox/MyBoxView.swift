@@ -89,7 +89,7 @@ struct MyBoxView: View {
                         }
                         .padding(14)
                         .background(Theme.layer2, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
+                        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.hairline, lineWidth: Theme.hair))
                         .padding(.horizontal, Theme.pad)
                         .transition(.opacity)
                         .accessibilityElement(children: .combine)
@@ -280,7 +280,7 @@ struct ContinueCard: View {
                 }
                 .frame(width: Self.width, height: Self.imageHeight)
                 .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
+                .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(Theme.hairline, lineWidth: Theme.hair))
                 .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
             }
             .buttonStyle(CardPressStyle(haptic: false))
@@ -297,7 +297,7 @@ struct ContinueCard: View {
                         .foregroundStyle(.white)
                         .frame(width: 28, height: 28)
                         .background(Color.black.opacity(0.55), in: Circle())
-                        .overlay(Circle().strokeBorder(Color.white.opacity(0.2), lineWidth: 0.5))
+                        .overlay(Circle().strokeBorder(Color.white.opacity(0.2), lineWidth: Theme.hair))
                         .frame(width: 44, height: 44)
                         .contentShape(Circle())
                 }

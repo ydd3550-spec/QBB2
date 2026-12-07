@@ -426,7 +426,7 @@ struct FlowChips: View {
                     .padding(.horizontal, 12)
                     .frame(height: 36)
                     .background(Theme.layer2, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
+                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.hairline, lineWidth: Theme.hair))
                 }
                 .buttonStyle(PressStyle())
                 .accessibilityIdentifier("search.recent.\(items.firstIndex(of: q) ?? 0)")

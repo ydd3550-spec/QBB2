@@ -18,7 +18,7 @@ struct SubtitleServicesSection: View {
                 SubSourceRow(connected: store.subsourceConnected, expanded: open) {
                     withAnimation(Motion.reduceMotion ? Motion.fade : Motion.snappy) { open.toggle() }
                 }
-                Rectangle().fill(Theme.hairline).frame(height: 0.5).padding(.leading, 66)
+                Rectangle().fill(Theme.hairline).frame(height: Theme.hair).padding(.leading, 66)
                 HStack(spacing: 12) {
                     ServiceLogo(url: nil, letter: "O", size: 40, on: true)
                     Text("OpenSubtitles").font(Typo.rowTitle()).foregroundStyle(Theme.text).lineLimit(1)

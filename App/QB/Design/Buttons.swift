@@ -135,7 +135,7 @@ struct CircleButton: View {
                         Circle().fill(Color.white)
                     } else if solid {
                         Circle().fill(Color(white: 0.16))
-                            .overlay(Circle().strokeBorder(Color.white.opacity(0.18), lineWidth: 0.5))
+                            .overlay(Circle().strokeBorder(Color.white.opacity(0.18), lineWidth: Theme.hair))
                     } else {
                         SiteGlass(shape: Circle())
                     }

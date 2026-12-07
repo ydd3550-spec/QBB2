@@ -422,7 +422,7 @@ private struct PlatformPage: View {
         .background {
             Theme.bg.opacity(Double(fold) * 0.96)
                 .ignoresSafeArea(edges: .top)
-                .overlay(alignment: .bottom) { Rectangle().fill(Theme.hairline).frame(height: 0.5).opacity(Double(fold)) }
+                .overlay(alignment: .bottom) { Rectangle().fill(Theme.hairline).frame(height: Theme.hair).opacity(Double(fold)) }
         }
     }
 

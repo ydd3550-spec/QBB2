@@ -64,7 +64,7 @@ struct HomeView: View {
             Theme.bg
                 .ignoresSafeArea(edges: .top)
                 .overlay(alignment: .bottom) {
-                    Rectangle().fill(Theme.hairline).frame(height: 0.5).opacity(headerVisible ? 0 : 1)
+                    Rectangle().fill(Theme.hairline).frame(height: Theme.hair).opacity(headerVisible ? 0 : 1)
                 }
         }
         .animation(Motion.fade, value: headerVisible)
@@ -161,7 +161,7 @@ struct GenrePanel: View {
             .padding(.top, 14)
             .padding(.bottom, 6)
             .background(Theme.bg)
-            .overlay(alignment: .bottom) { Rectangle().fill(Theme.hairline).frame(height: 0.5) }
+            .overlay(alignment: .bottom) { Rectangle().fill(Theme.hairline).frame(height: Theme.hair) }
             .zIndex(1)
             GeometryReader { geo in
                 let tileW = floor((geo.size.width - Theme.pad * 2 - 8) / 2)

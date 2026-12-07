@@ -396,7 +396,7 @@ struct TrailerModal: View {
                         .foregroundStyle(.white)
                         .frame(width: 30, height: 30)
                         .background(Color.white.opacity(0.12), in: Circle())
-                        .overlay(Circle().strokeBorder(Color.white.opacity(0.13), lineWidth: 0.5))
+                        .overlay(Circle().strokeBorder(Color.white.opacity(0.13), lineWidth: Theme.hair))
                         .frame(width: 44, height: 44)
                         .contentShape(Circle())
                 }
@@ -464,7 +464,10 @@ struct TrailerModal: View {
 
     /// The video's own still (YouTube's 16:9 frame) until clean playback begins.
     private func poster(_ size: CGSize) -> some View {
-        URLImage(url: URL(string: "https://i.ytimg.com/vi/\(request.key)/hqdefault.jpg"), pixel: Screen.pixels(max(size.width, size.height)))
+        // QBB2-18: the 1280 px still first (hqdefault is 480 px with black bands, blown up 2.5x it looked pixelated),
+        // then the 640 px one, then hqdefault only when the video has nothing bigger.
+        URLImage(url: URL(string: "https://i.ytimg.com/vi/\(request.key)/maxresdefault.jpg"), pixel: Screen.pixels(max(size.width, size.height)),
+                 fallbacks: ["sddefault", "hqdefault"].compactMap { URL(string: "https://i.ytimg.com/vi/\(request.key)/\($0).jpg") })
             .frame(width: size.width, height: size.height)
             .clipped()
             .accessibilityHidden(true)
@@ -484,7 +487,7 @@ struct TrailerModal: View {
                 .contentTransition(.symbolEffect(.replace))
                 .frame(width: 28, height: 28)
                 .background(Color.black.opacity(0.55), in: Circle())
-                .overlay(Circle().strokeBorder(Color.white.opacity(0.28), lineWidth: 0.5))
+                .overlay(Circle().strokeBorder(Color.white.opacity(0.28), lineWidth: Theme.hair))
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
@@ -562,6 +565,8 @@ private struct GlisseRise: ViewModifier, Animatable {
 struct URLImage: View {
     let url: URL?
     let pixel: Int
+    /// Tried in order when the link above answers with nothing (QBB2-18).
+    var fallbacks: [URL] = []
     @State private var image: UIImage?
 
     var body: some View {
@@ -579,7 +584,10 @@ struct URLImage: View {
         .task(id: url) {
             guard let url else { return }
             if let hit = ImagePipeline.shared.cached(url, pixel: pixel) { image = hit; return }
-            let img = await ImagePipeline.shared.image(url, pixel: pixel)
+            var img = await ImagePipeline.shared.image(url, pixel: pixel)
+            for next in fallbacks where img == nil && !Task.isCancelled {
+                img = await ImagePipeline.shared.image(next, pixel: pixel)
+            }
             guard !Task.isCancelled, let img else { return }
             withAnimation(Motion.fade) { image = img }
         }

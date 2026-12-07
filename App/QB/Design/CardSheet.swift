@@ -140,7 +140,7 @@ struct CardSheet: View {
                 .clipShape(Self.shape)
                 .overlay {
                     Self.shape
-                        .strokeBorder(Theme.hairline, lineWidth: 0.5)
+                        .strokeBorder(Theme.hairline, lineWidth: Theme.hair)
                         .allowsHitTesting(false)
                 }
                 .overlay(alignment: .top) {

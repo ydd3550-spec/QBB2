@@ -700,7 +700,7 @@ struct PlayerScreen: View {
 
     private var subtitleControls: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Rectangle().fill(Theme.hairline).frame(height: 0.5).padding(.top, 4)
+            Rectangle().fill(Theme.hairline).frame(height: Theme.hair).padding(.top, 4)
             controlGroup(L("مزامنة تلقائية")) {
                 HStack(spacing: 4) {
                     choice(title: L("تشغيل"), on: prefs.autoSync, id: "subs.autoOn") { player.setAutoSync(true) }

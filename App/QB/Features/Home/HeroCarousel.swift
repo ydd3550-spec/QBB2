@@ -98,7 +98,7 @@ struct HeroCarousel: View {
                     // Full bleed from the very top of the glass: the top corners follow the screen's own curve, the
                     // bottom ones are continuous too (they sit in the black the picture fades into, so no edge shows).
                     .clipShape(Self.shape)
-                    .overlay(Self.shape.strokeBorder(Color.white.opacity(0.10), lineWidth: 0.5))
+                    .overlay(Self.shape.strokeBorder(Color.white.opacity(0.10), lineWidth: Theme.hair))
                     .contentShape(Rectangle())
                     // QBB2-14 (feel): the same light tap feel as every other card when the picture opens the title.
                     .onTapGesture {
@@ -262,7 +262,7 @@ struct HeroCarousel: View {
                     .frame(maxWidth: .infinity)
                     .frame(height: 44)
                     .background(Color(white: 0.16).opacity(0.92), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.white.opacity(0.12), lineWidth: 0.5))
+                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.white.opacity(0.12), lineWidth: Theme.hair))
                 }
                 .buttonStyle(PressStyle(haptic: false))
                 .accessibilityIdentifier("hero.info")
@@ -398,7 +398,9 @@ struct HeroCarousel: View {
         DetailsPrefetcher.shared.appeared(model.hero[(index + 1) % n], tmdb: app.tmdb)
     }
 
-    private static let artQuality = ImageQuality.original(decodeScale: 1)
+    /// QBB2-18: 15% above the screen pixels, because the painted-frame crop (trimFrame) enlarges what is left; at
+    /// exactly 1x the cropped art was drawn a few percent larger than it was decoded (slightly soft).
+    private static let artQuality = ImageQuality.original(decodeScale: 1.15)
 
     /// QBB2-17 (TryBox): the hero is a tall card inset from the screen edges, every corner rounded alike.
     static var shape: UnevenRoundedRectangle {

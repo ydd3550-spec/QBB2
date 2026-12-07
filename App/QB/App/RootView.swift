@@ -300,7 +300,7 @@ struct QTabBar: View {
                         if active {
                             Capsule(style: .continuous)
                                 .fill(Theme.red.opacity(0.24))
-                                .overlay(Capsule(style: .continuous).strokeBorder(Color.white.opacity(0.08), lineWidth: 0.5))
+                                .overlay(Capsule(style: .continuous).strokeBorder(Color.white.opacity(0.08), lineWidth: Theme.hair))
                                 .matchedGeometryEffect(id: "indicator", in: ns)
                         }
                     }
@@ -320,7 +320,7 @@ struct QTabBar: View {
                 Capsule(style: .continuous).fill(Color(white: 0.09).opacity(0.86))
             }
             .environment(\.colorScheme, .dark)
-            .overlay(Capsule(style: .continuous).strokeBorder(Color.white.opacity(0.12), lineWidth: 0.5))
+            .overlay(Capsule(style: .continuous).strokeBorder(Color.white.opacity(0.12), lineWidth: Theme.hair))
             .shadow(color: .black.opacity(0.5), radius: 16, x: 0, y: 8)
         }
         .padding(.horizontal, 18)

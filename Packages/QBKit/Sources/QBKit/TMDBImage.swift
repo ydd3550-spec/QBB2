@@ -27,8 +27,16 @@ public enum TMDBImage {
     }
 
     public static func url(_ path: String?, _ kind: Kind, pixelWidth: Int) -> URL? {
-        guard let path, !path.isEmpty else { return nil }
-        let p = path.hasPrefix("/") ? path : "/" + path
+        guard let p = rasterPath(path) else { return nil }
         return URL(string: base + size(for: kind, pixelWidth: pixelWidth) + p)
+    }
+
+    /// QBB2-18: the path with a leading slash, and an SVG logo asked for as PNG (TMDB renders any ".svg" file as a
+    /// ".png" on request). ImageIO cannot decode SVG, so a title whose only logo was an SVG showed no logo at all.
+    public static func rasterPath(_ path: String?) -> String? {
+        guard let path, !path.isEmpty else { return nil }
+        var p = path.hasPrefix("/") ? path : "/" + path
+        if p.lowercased().hasSuffix(".svg") { p = String(p.dropLast(4)) + ".png" }
+        return p
     }
 }

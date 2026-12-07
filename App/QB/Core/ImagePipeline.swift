@@ -90,9 +90,17 @@ final class ImagePipeline: @unchecked Sendable {
 @MainActor
 enum Screen {
     /// Display scale (3 on most iPhones).
+    /// QBB2-18: never below the phone's real screen scale. `UITraitCollection.current` is only meaningful while UIKit
+    /// lays out or draws; read from a SwiftUI init or a task it can be an unspecified or 1x collection, which planned
+    /// a 1x picture for a 3x screen (soft posters and logos).
     static var scale: CGFloat {
         let s = UITraitCollection.current.displayScale
-        return s > 0 ? s : 3
+        return max(s > 0 ? s : 0, deviceScale)
     }
+    static let deviceScale: CGFloat = {
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        let s = scene?.screen.scale ?? UIScreen.main.scale
+        return s > 0 ? s : 3
+    }()
     static func pixels(_ points: CGFloat) -> Int { Int((points * scale).rounded()) }
 }

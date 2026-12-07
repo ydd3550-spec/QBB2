@@ -28,7 +28,7 @@ struct CategoryPill: View {
                 .fill(selected ? (drawsSelection ? Color.white : Color.clear) : Color(white: 0.13))
         }
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
-            .strokeBorder(Color.white.opacity(selected ? 0 : 0.14), lineWidth: 0.5))
+            .strokeBorder(Color.white.opacity(selected ? 0 : 0.14), lineWidth: Theme.hair))
         .padding(.vertical, 4)
         .contentShape(Rectangle())
         .animation(Motion.snappy, value: selected)
@@ -76,7 +76,7 @@ struct Segmented<T: Hashable>: View {
         }
         .padding(4)
         .background(Theme.layer2, in: Capsule())
-        .overlay(Capsule().strokeBorder(Theme.hairline, lineWidth: 0.5))
+        .overlay(Capsule().strokeBorder(Theme.hairline, lineWidth: Theme.hair))
     }
 }
 
@@ -133,7 +133,7 @@ struct PosterCard: View {
             .background(Theme.placeholder)
             .overlay { if item.posterPath == nil { TitleFallback(title: item.title, year: item.year) } }
             .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.poster, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.poster, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
+            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.poster, style: .continuous).strokeBorder(Theme.hairline, lineWidth: Theme.hair))
             .accessibilityLabel(item.title)
     }
 }
@@ -150,7 +150,7 @@ struct WideCard: View {
                 .frame(width: width, height: (width * 9 / 16).rounded())
                 .background(Theme.placeholder)
                 .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
+                .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(Theme.hairline, lineWidth: Theme.hair))
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.title).font(Typo.rowTitle()).foregroundStyle(Theme.text).lineLimit(1)
                 Text(MetaLine.short(item)).font(Typo.secondary()).foregroundStyle(Theme.text2).lineLimit(1)
@@ -362,7 +362,7 @@ struct InfoChip: View {
         .padding(.horizontal, 10)
         .frame(height: 28)
         .background(strong ? AnyShapeStyle(Color.white) : AnyShapeStyle(Theme.cardHigh), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.hairline, lineWidth: strong ? 0 : 0.5))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.hairline, lineWidth: strong ? 0 : Theme.hair))
         .riseIn(index)
     }
 }
@@ -416,7 +416,7 @@ struct SkeletonBox: View {
             .frame(width: width, height: height)
             .shimmer()
             .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Color.white.opacity(0.05), lineWidth: 0.5))
+            .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Color.white.opacity(0.05), lineWidth: Theme.hair))
             .accessibilityHidden(true)
     }
 }
@@ -442,7 +442,7 @@ struct EmptyStateCard: View {
         .padding(.horizontal, 24)
         .frame(maxWidth: .infinity)
         .background(Theme.layer2, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
+        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Theme.hairline, lineWidth: Theme.hair))
         .padding(.horizontal, Theme.pad)
     }
 }
@@ -507,7 +507,7 @@ struct PlatformLogo: View {
         }
         .frame(width: wideWidth ?? size, height: size)
         .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Color.white.opacity(0.16), lineWidth: 0.5))
+        .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Color.white.opacity(0.16), lineWidth: Theme.hair))
         .task(id: path) { await load() }
         .accessibilityHidden(true)
     }

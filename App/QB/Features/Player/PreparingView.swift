@@ -68,7 +68,7 @@ struct PreparingView: View {
                             .padding(.horizontal, 12)
                             .frame(height: 28)
                             .background(Color.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
+                            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.hairline, lineWidth: Theme.hair))
                     }
                     if !meta.isEmpty {
                         Text(meta)
@@ -401,7 +401,7 @@ private struct KenBurnsImage: View {
     @State private var zoom = false
 
     var body: some View {
-        RemoteImage(path: path, kind: kind, width: size.width, height: size.height, quality: .original(decodeScale: 1))
+        RemoteImage(path: path, kind: kind, width: size.width, height: size.height, quality: .original(decodeScale: 1.15))
             .frame(width: size.width, height: size.height)
             .scaleEffect(zoom ? 1.1 : 1, anchor: .center)
             .clipped()

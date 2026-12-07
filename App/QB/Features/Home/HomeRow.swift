@@ -200,7 +200,7 @@ struct HomeRow: View {
         .padding(.horizontal, 16)
         .frame(height: 72)
         .background(Theme.layer2, in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(Theme.hairline, lineWidth: Theme.hair))
         .padding(.horizontal, Theme.pad)
     }
 
@@ -296,7 +296,7 @@ struct LogoWideCard: View {
         }
         .frame(width: width, height: h)
         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(Theme.hairline, lineWidth: Theme.hair))
         .animation(Motion.fade, value: art?.logoPath)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(item.title)
@@ -328,13 +328,13 @@ struct SeriesWideCard: View {
                     .padding(.horizontal, 8)
                     .frame(height: 24)
                     .background(Color.black.opacity(0.72), in: Capsule())
-                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.25), lineWidth: 0.5))
+                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.25), lineWidth: Theme.hair))
                     .padding(8)
                 }
             }
             .frame(width: width, height: h)
             .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
+            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(Theme.hairline, lineWidth: Theme.hair))
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.title).font(Typo.rowTitle()).foregroundStyle(Theme.text).lineLimit(1)
                 Text(MetaLine.short(item)).font(Typo.secondary()).foregroundStyle(Theme.text2).lineLimit(1)
@@ -397,7 +397,7 @@ struct FeaturedCard: View {
         }
         .frame(width: width, height: height)
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.hairline, lineWidth: Theme.hair))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(item.title)
     }

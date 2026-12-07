@@ -22,12 +22,16 @@ struct ServiceLogo: View {
         ZStack {
             if let image {
                 let w = image.size.width, h = image.size.height
-                let square = h > 0 && abs(w / h - 1) < 0.06
+                // QBB2-18: never blown up. A small bitmap (a 32 px favicon) is drawn at most at its own pixel size,
+                // centred in the tile, instead of being stretched into a blurry square.
+                let sharpEnough = w >= size * scale * 0.85
+                let square = sharpEnough && h > 0 && abs(w / h - 1) < 0.06
                 Theme.cardHigh
                 Image(uiImage: image)
                     .resizable()
                     .interpolation(.high)
                     .aspectRatio(contentMode: square ? .fill : .fit)
+                    .frame(maxWidth: square ? nil : w / scale, maxHeight: square ? nil : h / scale)
                     .padding(square ? 0 : size * 0.12)
                     .transition(.opacity)
             } else {
@@ -64,10 +68,10 @@ struct ServiceLogo: View {
 }
 
 extension ServiceLogo {
-    /// A site's own icon (a debrid service), from the favicon service at 128 px, cached like any logo.
+    /// A site's own icon (a debrid service), from the favicon service at 256 px, cached like any logo.
     static func siteIcon(_ host: String?) -> URL? {
         guard let host, !host.isEmpty else { return nil }
-        return URL(string: "https://www.google.com/s2/favicons?domain=\(host)&sz=128")
+        return URL(string: "https://www.google.com/s2/favicons?domain=\(host)&sz=256")
     }
 
     /// An add-on's manifest logo by the add-on's id (source rows, the loading pill).
