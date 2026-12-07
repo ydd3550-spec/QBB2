@@ -44,6 +44,10 @@ final class VLCDrawView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        // QBB2-16: no writes to VLC's own views while the app is not active (coming back from the background,
+        // VLC's video thread may hold its view lock while waiting for the main thread: the whole app froze).
+        // The return to the app lays them out again (cameBack → relayoutSoon).
+        guard UIApplication.shared.applicationState == .active else { return }
         for sub in subviews where sub.frame != bounds { sub.frame = bounds }
         if bounds.size != lastSize {
             lastSize = bounds.size

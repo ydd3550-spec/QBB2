@@ -13,24 +13,54 @@ final class StreamCache: @unchecked Sendable {
     private let q = DispatchQueue(label: "qb.cache")
     private var listener: NWListener?
     private var port: UInt16 = 0
-    private var streams: [String: CachedStream] = [:]
+    /// QBB2-16: the films being served, under a small lock (open() used to wait for the cache's queue with q.sync on
+    /// the main thread; that queue also deletes old pieces and writes every packet, so the screen could hang on it).
+    private var streamsStore: [String: CachedStream] = [:]
+    private let streamsLock = NSLock()
     private var ready = false
 
     private init() {}
 
-    /// Starts the inside server once (a second call returns at once).
+    private func stream(_ token: String) -> CachedStream? {
+        streamsLock.lock(); defer { streamsLock.unlock() }
+        return streamsStore[token]
+    }
+
+    private var allStreams: [CachedStream] {
+        streamsLock.lock(); defer { streamsLock.unlock() }
+        return Array(streamsStore.values)
+    }
+
+    private func setStream(_ token: String, _ s: CachedStream?) {
+        streamsLock.lock(); defer { streamsLock.unlock() }
+        streamsStore[token] = s
+    }
+
+    /// Starts the inside server (a second call returns at once while it still listens). QBB2-16: after the app was
+    /// suspended the listener can be gone or stuck waiting while it still looked ready, and the player was handed a
+    /// dead local link; it is checked each time and made again when it is not listening.
     func start() async -> Bool {
-        if ready { return true }
         return await withCheckedContinuation { (c: CheckedContinuation<Bool, Never>) in
             q.async {
-                if self.ready { c.resume(returning: true); return }
+                if self.ready, let l = self.listener, case .ready = l.state { c.resume(returning: true); return }
+                if let old = self.listener {
+                    self.listener = nil
+                    old.cancel()
+                    NSLog("[QB cache] listener was not listening: made again")
+                }
+                self.ready = false
                 do {
                     let params = NWParameters.tcp
                     params.requiredLocalEndpoint = NWEndpoint.hostPort(host: "127.0.0.1", port: .any)
                     params.allowLocalEndpointReuse = true
                     let l = try NWListener(using: params)
                     var resumed = false
-                    l.stateUpdateHandler = { st in
+                    l.stateUpdateHandler = { [weak l] st in
+                        // An older listener being cancelled never touches the new one's state.
+                        guard let l, self.listener === l else {
+                            if !resumed { resumed = true; c.resume(returning: false) }
+                            return
+                        }
                         switch st {
                         case .ready:
                             self.port = l.port?.rawValue ?? 0
@@ -38,6 +68,7 @@ final class StreamCache: @unchecked Sendable {
                             if !resumed { resumed = true; c.resume(returning: self.ready) }
                         case .waiting:
                             // Not able to listen now: the film is read straight from the host (never a stuck screen).
+                            self.ready = false
                             if !resumed { resumed = true; c.resume(returning: false) }
                         case .failed, .cancelled:
                             self.ready = false
@@ -67,18 +98,16 @@ final class StreamCache: @unchecked Sendable {
         let s = CachedStream(token: token, origin: origin, headers: headers,
                              type: contentType ?? "video/x-matroska", queue: q, aheadSeconds: aheadSeconds,
                              profile: profile, lowData: lowData)
-        q.sync {
-            streams[token] = s
-            s.begin()
-        }
+        // Listed at once (VLC's first request may come before the first piece is asked for: it then waits for the
+        // size as before); the first piece is asked for on the cache's queue.
+        setStream(token, s)
+        q.async { s.begin() }
         return (local, s)
     }
 
     func close(_ s: CachedStream) {
-        q.async {
-            self.streams[s.token] = nil
-            s.closeNow()
-        }
+        setStream(s.token, nil)
+        q.async { s.closeNow() }
     }
 
     // MARK: serving
@@ -90,7 +119,7 @@ final class StreamCache: @unchecked Sendable {
         conn.stateUpdateHandler = { [weak self] st in
             switch st {
             case .cancelled, .failed:
-                self?.streams.values.forEach { $0.done(connection: id) }
+                self?.allStreams.forEach { $0.done(connection: id) }
             default: break
             }
         }
@@ -109,7 +138,7 @@ final class StreamCache: @unchecked Sendable {
                 return
             }
             let token = req.path.split(separator: "/").last.map { String($0.split(separator: ".").first ?? "") } ?? ""
-            guard let s = self.streams[token], !s.failed else {
+            guard let s = self.stream(token), !s.failed else {
                 conn.send(content: MiniHTTP.head(status: 404, size: 0, range: nil, type: "text/plain"), completion: .contentProcessed { _ in conn.cancel() })
                 return
             }
@@ -542,6 +571,8 @@ final class CachedStream: NSObject, URLSessionDataDelegate, @unchecked Sendable 
         let s = sizeWaiters
         sizeWaiters = []
         s.forEach { $0() }
-        try? FileManager.default.removeItem(at: dir)
+        // QBB2-16: the pieces (now up to 1.5 GB) are deleted on a background queue, not the cache's own queue.
+        let d = dir
+        DispatchQueue.global(qos: .utility).async { try? FileManager.default.removeItem(at: d) }
     }
 }

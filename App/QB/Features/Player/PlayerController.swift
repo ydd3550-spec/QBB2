@@ -167,6 +167,11 @@ final class PlayerController: ObservableObject {
     private var readMeter = NetworkMeter()
     private var lastToggle = Date.distantPast
     private var wasPlayingBeforeBackground = false
+    /// QBB2-16: the app went to the background while sources were being tried; on return a clean new round starts.
+    private var wasPreparing = false
+    private var lastAddons: [InstalledAddon] = []
+    private var lastTMDB: TMDBClient?
+    private var watching = false
     private var backgroundAt: Date?
     // subtitles
     private var addonSubtitles: [AddonSubtitle] = []
@@ -231,6 +236,15 @@ final class PlayerController: ObservableObject {
     // MARK: preparing
 
     func start(addons: [InstalledAddon], tmdb: TMDBClient) {
+        lastAddons = addons
+        lastTMDB = tmdb
+        if !watching {
+            watching = true
+            MainWatchdog.shared.onBlocked = { [weak self] ms in
+                self?.note(self?.currentURL ?? URL(fileURLWithPath: "/"), "main thread blocked \(ms) ms")
+            }
+            MainWatchdog.shared.start()
+        }
         task?.cancel()
         task = Task { [weak self] in await self?.prepare(addons: addons, tmdb: tmdb) }
     }
@@ -1694,6 +1708,11 @@ final class PlayerController: ObservableObject {
         resyncAfterSeek?.cancel()
         clearTimeline()
         stopEngine()
+        if watching {
+            watching = false
+            MainWatchdog.shared.onBlocked = nil
+            MainWatchdog.shared.stop()
+        }
         UIApplication.shared.isIdleTimerDisabled = false
     }
 
@@ -1702,6 +1721,17 @@ final class PlayerController: ObservableObject {
     /// Going to the background (lock screen, home): a clean pause at this second.
     func background() {
         savePosition(flush: true)
+        // QBB2-16: in the background while sources are being tried: the try stops now (its VLC copy and cache
+        // stream are let go before iOS suspends them half-way) and a clean round starts on return. Before, the
+        // candidate kept its picture parked for good, its wall-clock deadline ran out while away, and the
+        // preparing screen could freeze on return.
+        if (phase == .checking || phase == .searching), !userTookOver, !closed {
+            wasPreparing = true
+            task?.cancel()
+            fetchTask?.cancel()
+            note(attempt?.url ?? URL(fileURLWithPath: "/"), "background while preparing: stopped")
+            return
+        }
         guard phase == .playing, let e = engine else { return }
         wasPlayingBeforeBackground = isPlaying
         backgroundAt = Date()
@@ -1714,6 +1744,13 @@ final class PlayerController: ObservableObject {
     /// Back in front: the picture rebuilt, the film goes on at the same second; if the engine does not move again
     /// within 3 s (a dead connection after a long lock), the same link opens again at that second.
     func foreground() {
+        if wasPreparing {
+            wasPreparing = false
+            if !closed, let tmdb = lastTMDB, phase == .checking || phase == .searching || phase == .failed {
+                retry(addons: lastAddons, tmdb: tmdb)
+            }
+            return
+        }
         guard phase == .playing, let e = engine else { return }
         AudioSession.shared.activate()
         e.cameBack()
