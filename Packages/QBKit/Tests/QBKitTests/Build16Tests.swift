@@ -175,3 +175,44 @@ final class Build16PickTests: XCTestCase {
         XCTAssertEqual(SourcePick.budget(profile: .best, lowData: false).bytes, 256 * 1024)
     }
 }
+
+/// QBB2-16: subtitle zips and .ass files.
+final class Build16ZipTests: XCTestCase {
+    func fixture(_ name: String) throws -> Data {
+        let url = try XCTUnwrap(Bundle.module.url(forResource: name, withExtension: "zip", subdirectory: "Fixtures"))
+        return try Data(contentsOf: url)
+    }
+
+    func testDeflatedZipEntriesAndContent() throws {
+        let data = try fixture("subs_deflate")
+        let entries = try ZipReader.entries(data)
+        XCTAssertEqual(entries.map(\.name), ["Show.S01E01[ara].srt", "Show.S01E02[ara].ass"])
+        let srt = SubtitleText.decode(try ZipReader.read(entries[0], in: data))
+        XCTAssertEqual(SubtitleParser.parse(srt).count, 100)
+        XCTAssertEqual(SubtitleParser.parse(srt).first?.text, "مرحبا يا صديقي")
+        let ass = SubtitleParser.parse(SubtitleText.decode(try ZipReader.read(entries[1], in: data)))
+        XCTAssertEqual(ass.count, 2)
+        XCTAssertEqual(ass[0].start, 124.56, accuracy: 0.001)
+        XCTAssertEqual(ass[0].text, "طماطم، طماطم\nطماطم لذيذة")
+        XCTAssertEqual(ass[1].text, "اشتروا, الطماطم")
+    }
+
+    func testStoredZip() throws {
+        let data = try fixture("subs_stored")
+        let entries = try ZipReader.entries(data)
+        XCTAssertEqual(entries.count, 1)
+        XCTAssertEqual(SubtitleParser.parse(SubtitleText.decode(try ZipReader.read(entries[0], in: data))).count, 100)
+    }
+
+    func testNotAZip() {
+        XCTAssertThrowsError(try ZipReader.entries(Data("1\n00:00:01,000 --> 00:00:02,000\nhi\n".utf8)))
+    }
+
+    func testInflateFixedAndStoredBlocks() throws {
+        // "hello hello hello" deflated with fixed codes (zlib -15), and a stored block.
+        let fixed: [UInt8] = [0xcb, 0x48, 0xcd, 0xc9, 0xc9, 0x57, 0xc8, 0x40, 0x90, 0x00]
+        XCTAssertEqual(String(decoding: try Inflate.raw(fixed), as: UTF8.self), "hello hello hello")
+        let stored: [UInt8] = [0x01, 0x03, 0x00, 0xfc, 0xff, 0x61, 0x62, 0x63]
+        XCTAssertEqual(String(decoding: try Inflate.raw(stored), as: UTF8.self), "abc")
+    }
+}

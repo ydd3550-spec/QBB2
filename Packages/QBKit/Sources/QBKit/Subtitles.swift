@@ -19,6 +19,8 @@ public struct SubtitleCue: Hashable, Sendable {
 public enum SubtitleParser {
     public static func parse(_ raw: String) -> [SubtitleCue] {
         let text = raw.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+        // QBB2-16: SubStation Alpha (.ass / .ssa), common for Arabic subtitles of Turkish series.
+        if text.contains("Dialogue:"), text.lowercased().contains("[events]") { return parseASS(text) }
         var cues: [SubtitleCue] = []
         for block in text.components(separatedBy: "\n\n") {
             let lines = block.split(separator: "\n", omittingEmptySubsequences: false).map { String($0) }
@@ -33,6 +35,35 @@ public enum SubtitleParser {
                 .joined(separator: "\n")
             guard !body.isEmpty, end > start else { continue }
             cues.append(SubtitleCue(start: start, end: end, text: body))
+        }
+        return cues.sorted { $0.start < $1.start }
+    }
+
+    /// QBB2-16: the [Events] lines of an .ass/.ssa file: the Format line says where Start, End and Text are (Text is
+    /// always last and may hold commas); override tags {\...} are removed, \N is a new line.
+    static func parseASS(_ text: String) -> [SubtitleCue] {
+        var startAt = 1, endAt = 2, fields = 10
+        var cues: [SubtitleCue] = []
+        for line in text.split(separator: "\n") {
+            let l = line.trimmingCharacters(in: .whitespaces)
+            if l.lowercased().hasPrefix("format:"), l.lowercased().contains("text") {
+                let names = l.dropFirst(7).split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
+                fields = names.count
+                startAt = names.firstIndex(of: "start") ?? 1
+                endAt = names.firstIndex(of: "end") ?? 2
+                continue
+            }
+            guard l.hasPrefix("Dialogue:") else { continue }
+            let parts = l.dropFirst(9).split(separator: ",", maxSplits: max(1, fields - 1), omittingEmptySubsequences: false)
+                .map(String.init)
+            guard parts.count == fields, let start = time(parts[startAt]), let end = time(parts[endAt]), end > start else { continue }
+            var body = parts[fields - 1]
+            body = body.replacingOccurrences(of: #"\{[^}]*\}"#, with: "", options: .regularExpression)
+            body = body.replacingOccurrences(of: "\\N", with: "\n").replacingOccurrences(of: "\\n", with: "\n")
+                .replacingOccurrences(of: "\\h", with: " ")
+            let lines = body.split(separator: "\n").map { clean(String($0)) }.filter { !$0.isEmpty }
+            guard !lines.isEmpty else { continue }
+            cues.append(SubtitleCue(start: start, end: end, text: lines.joined(separator: "\n")))
         }
         return cues.sorted { $0.start < $1.start }
     }
