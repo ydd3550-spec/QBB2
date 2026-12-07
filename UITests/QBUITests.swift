@@ -221,14 +221,9 @@ final class QBUITests: XCTestCase {
         shot("home")
         for t in ["tab.home", "tab.search", "tab.mybox", "tab.downloads"] { XCTAssertTrue(el(t).exists, t) }
 
-        // Hero: My Box button morphs inside itself (no toast), swipe, segments.
-        let box = wait("hero.box")
-        XCTAssertEqual(box.value as? String, "empty")
-        box.tap()
-        XCTAssertEqual(el("hero.box").value as? String, "saved")
-        shot("hero-box-saved")
-        el("hero.box").tap()
-        XCTAssertEqual(el("hero.box").value as? String, "empty")
+        // Hero (QBB2-18, TryBox): two buttons only, no صندوقي square and no visible dashes; swipe, position.
+        XCTAssertTrue(el("hero.info").exists)
+        XCTAssertFalse(el("hero.box").exists, "no صندوقي square on the hero")
         el("hero").swipeLeft()
         wait("hero.segments")
         shot("hero-swiped")
@@ -593,9 +588,6 @@ final class QBUITests: XCTestCase {
         launch(language: "ar", env: ["QB_REDUCE_MOTION": "1"])
         waitHome()
         shot("home-reduce-motion")
-        tap("hero.box")
-        XCTAssertEqual(el("hero.box").value as? String, "saved")
-        tap("hero.box")
         tap("hero.play")
         wait("details", 10)
         shot("details-reduce-motion")

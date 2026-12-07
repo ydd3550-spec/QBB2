@@ -22,3 +22,28 @@ final class CrispImageTests: XCTestCase {
         XCTAssertEqual(TMDBImage.size(for: .still, pixelWidth: 384), "original")
     }
 }
+
+final class AwardsLineTests: XCTestCase {
+    func testOscarsFirst() {
+        XCTAssertEqual(AwardsLine.line("Won 4 Oscars. 152 wins & 345 nominations total", arabic: true), "فاز بـ 4 أوسكار")
+        XCTAssertEqual(AwardsLine.line("Won 1 Oscar. 10 wins total", arabic: false), "Won 1 Oscar")
+    }
+
+    func testEmmys() {
+        XCTAssertEqual(AwardsLine.line("Won 16 Primetime Emmys. 172 wins & 269 nominations total", arabic: true), "فاز بـ 16 إيمي")
+    }
+
+    func testWinsAndNominations() {
+        XCTAssertEqual(AwardsLine.line("Nominated for 7 Oscars. 21 wins & 43 nominations total", arabic: true), "21 جائزة و 43 ترشيحاً")
+        XCTAssertEqual(AwardsLine.line("4 wins & 2 nominations", arabic: true), "4 جوائز و ترشيحان")
+        XCTAssertEqual(AwardsLine.line("1 win", arabic: true), "جائزة واحدة")
+        XCTAssertEqual(AwardsLine.line("3 nominations", arabic: false), "3 nominations")
+        XCTAssertEqual(AwardsLine.line("Nominated for 2 Oscars.", arabic: true), "مرشح لـ 2 أوسكار")
+    }
+
+    func testNothing() {
+        XCTAssertNil(AwardsLine.line(nil, arabic: true))
+        XCTAssertNil(AwardsLine.line("N/A", arabic: true))
+        XCTAssertNil(AwardsLine.line("", arabic: false))
+    }
+}

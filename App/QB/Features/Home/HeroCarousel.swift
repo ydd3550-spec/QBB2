@@ -17,6 +17,8 @@ struct HeroCarousel: View {
     let scrolling: Bool
     @EnvironmentObject private var app: AppState
     @EnvironmentObject private var library: LibraryStore
+    @ObservedObject private var history = HistoryStore.shared
+    @ObservedObject private var awards = AwardsStore.shared
     @ObservedObject private var policy = AutoplayPolicy.shared
     /// A card covers Home: the hero holds still (no rotation, no trailer) until it closes.
     @ObservedObject private var cards = CardStack.shared
@@ -215,8 +217,17 @@ struct HeroCarousel: View {
 
     // MARK: info
 
+    /// QBB2-18 (TryBox, recording 12:08): the awards line with its laurel ABOVE the logo, the logo, a red bar for
+    /// how far he got when he already started it, then two buttons only: a white تشغيل (متابعة when started, which
+    /// plays from where he stopped) and a dark مزيد من المعلومات. No صندوقي square and no page dashes (the pager
+    /// still swipes; its position is read out on hero.segments for VoiceOver).
     private func info(_ item: MediaItem, w: CGFloat) -> some View {
-        VStack(spacing: 12) {
+        let started = history.history.continueWatching().first { $0.item.id == item.id }
+        return VStack(spacing: 10) {
+            awardsLine(item)
+                .id("awards-\(item.id)")
+                .transition(.opacity)
+
             Button {
                 present(.title(item, source: "hero|\(item.id)"))
             } label: {
@@ -225,29 +236,45 @@ struct HeroCarousel: View {
             .buttonStyle(PressStyle())
             .accessibilityIdentifier("hero.logo")
 
-            Text(meta(item))
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Theme.text2)
-                .lineLimit(1)
-                .id("meta-\(item.id)")
+            if let started {
+                // The red progress line under the logo (TryBox t7): track and fill, square ends, one width.
+                GeometryReader { g in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Color.white.opacity(0.24))
+                        Capsule().fill(Theme.red).frame(width: max(3, g.size.width * started.progress))
+                    }
+                }
+                .frame(width: min(180, w * 0.46), height: 3)
+                .environment(\.layoutDirection, .leftToRight)
+                .accessibilityElement()
+                .accessibilityLabel(L("تقدم المشاهدة"))
+                .accessibilityValue("\(Int((started.progress * 100).rounded()))%")
+                .accessibilityIdentifier("hero.progress")
                 .transition(.opacity)
+            }
 
-            // QBB2-17 (TryBox): a white تشغيل and a dark مزيد من المعلومات side by side, صندوقي as a small square.
-            HStack(spacing: 8) {
+            HStack(spacing: 10) {
                 Button {
-                    present(.title(item, source: "hero|\(item.id)"))
+                    if let started {
+                        Haptics.press()
+                        app.playback = DownloadManager.shared.playbackRequest(item: started.item, details: nil, season: started.season,
+                                                                              episode: started.episode, episodeName: started.episodeName)
+                    } else {
+                        present(.title(item, source: "hero|\(item.id)"))
+                    }
                 } label: {
-                    HStack(spacing: 6) {
+                    HStack(spacing: 7) {
                         Image(systemName: "play.fill").font(.system(size: 14, weight: .bold))
-                        Text(L("تشغيل")).font(.system(size: 15, weight: .bold))
+                        Text(started == nil ? L("تشغيل") : L("متابعة")).font(.system(size: 15, weight: .bold))
                     }
                     .foregroundStyle(.black)
                     .frame(maxWidth: .infinity)
-                    .frame(height: 44)
-                    .background(Color.white, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .frame(height: 42)
+                    .background(Color.white, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
                 .buttonStyle(SweepPressStyle(color: Color(white: 0.45)))
                 .accessibilityIdentifier("hero.play")
+                .accessibilityValue(started == nil ? "play" : "resume")
 
                 Button {
                     Haptics.press()
@@ -260,21 +287,35 @@ struct HeroCarousel: View {
                     }
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity)
-                    .frame(height: 44)
-                    .background(Color(white: 0.16).opacity(0.92), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.white.opacity(0.12), lineWidth: Theme.hair))
+                    .frame(height: 42)
+                    .background(Color(white: 0.2).opacity(0.9), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.white.opacity(0.12), lineWidth: Theme.hair))
                 }
                 .buttonStyle(PressStyle(haptic: false))
                 .accessibilityIdentifier("hero.info")
-
-                BoxButton(saved: library.contains(item), look: .icon, height: 44) {
-                    app.toggleLibrary(item)
-                }
-                    .accessibilityIdentifier("hero.box")
             }
+            .padding(.top, 4)
 
-            if model.hero.count > 1 { segments }
+            if model.hero.count > 1 { pagePosition }
         }
+        .animation(Motion.fade, value: started?.progress)
+    }
+
+    /// The laurel and the awards line; keeps its height when there is none, so the logo never jumps.
+    private func awardsLine(_ item: MediaItem) -> some View {
+        let line = awards.line(item)
+        return HStack(spacing: 5) {
+            if let line {
+                Image(systemName: "laurel.leading").font(.system(size: 13, weight: .semibold))
+                Text(line).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                Image(systemName: "laurel.trailing").font(.system(size: 13, weight: .semibold))
+            }
+        }
+        .foregroundStyle(Color(red: 0.95, green: 0.78, blue: 0.35))
+        .frame(height: 18)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("hero.awards")
+        .task(id: item.id) { await awards.load(item, tmdb: app.tmdb) }
     }
 
     @ViewBuilder
@@ -303,34 +344,14 @@ struct HeroCarousel: View {
         return parts.joined(separator: "  ·  ")
     }
 
-    /// One dash per slide: the slide on screen is white, the others dim. Tap a dash to jump to its slide.
-    private var segments: some View {
-        let n = model.hero.count
-        return HStack(spacing: 4) {
-            ForEach(0..<n, id: \.self) { i in
-                Button {
-                    guard i != index else { return }
-                    Haptics.tick()
-                    jump(to: i)
-                } label: {
-                    Capsule()
-                        .fill(i == index ? Color.white : Color.white.opacity(0.28))
-                        .frame(width: 24, height: 3)
-                        .frame(width: 28, height: 24)
-                        // QBB2-14 (feel): a 44 pt tall tap area around each dash; the layout stays 24 pt.
-                        .padding(.vertical, 10)
-                        .contentShape(Rectangle())
-                        .padding(.vertical, -10)
-                        .animation(Motion.fade, value: index)
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("hero.segment.\(i)")
-                .accessibilityAddTraits(i == index ? .isSelected : [])
-            }
-        }
-        .environment(\.layoutDirection, direction)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("hero.segments")
+    /// QBB2-18: no visible dashes (TryBox has none); the slide position stays readable for VoiceOver and tests.
+    private var pagePosition: some View {
+        Color.clear
+            .frame(width: 1, height: 1)
+            .accessibilityElement()
+            .accessibilityLabel(L("الصفحة"))
+            .accessibilityValue("\(index + 1)/\(model.hero.count)")
+            .accessibilityIdentifier("hero.segments")
     }
 
     // MARK: rotation
