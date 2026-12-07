@@ -85,3 +85,27 @@ public final class OrderedFileWriter: @unchecked Sendable {
     /// Waits until every write asked for so far is on disk (app going to background, tests).
     public func flush() { queue.sync {} }
 }
+
+/// QBB2-19 (TryBox sort menu in صندوقي): المضافة حديثًا (the saved order, newest first), العنوان أ-ي, سنة الإصدار
+/// (newest year first; titles with no year last). Stable: equal keys keep the saved order.
+public enum LibrarySort: String, CaseIterable, Sendable {
+    case recent, title, year
+
+    public func apply(_ items: [MediaItem]) -> [MediaItem] {
+        let indexed = Array(items.enumerated())
+        switch self {
+        case .recent:
+            return items
+        case .title:
+            return indexed.sorted { a, b in
+                let c = a.element.title.localizedStandardCompare(b.element.title)
+                return c == .orderedSame ? a.offset < b.offset : c == .orderedAscending
+            }.map(\.element)
+        case .year:
+            return indexed.sorted { a, b in
+                let ya = Int(a.element.year ?? "") ?? Int.min, yb = Int(b.element.year ?? "") ?? Int.min
+                return ya == yb ? a.offset < b.offset : ya > yb
+            }.map(\.element)
+        }
+    }
+}

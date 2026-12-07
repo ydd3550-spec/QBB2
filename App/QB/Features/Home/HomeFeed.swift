@@ -94,7 +94,6 @@ enum HomeFeed: String, CaseIterable, Identifiable {
         case .movies:
             [
                 RowSpec(id: "m-top10", title: L("أفضل 10 أفلام اليوم"), path: "trending/movie/day", query: [:], kind: .movie, style: .top10),
-                RowSpec(id: "m-genres", title: L("تصنيفات الأفلام"), path: "", query: [:], kind: .movie, style: .genreTiles),
                 RowSpec(id: "m-now", title: L("في السينما الآن"), path: "movie/now_playing", query: ["region": "SA"], kind: .movie, style: .bigPoster),
                 RowSpec(id: "m-top", title: L("الأعلى تقييمًا"), path: "movie/top_rated", query: [:], kind: .movie, style: .poster),
                 RowSpec(id: "m-ar", title: L("أفلام عربية"), path: "discover/movie", query: Q.arabicMovies, kind: .movie, style: .wide),
@@ -107,7 +106,6 @@ enum HomeFeed: String, CaseIterable, Identifiable {
         case .series:
             [
                 RowSpec(id: "s-top10", title: L("أفضل 10 مسلسلات اليوم"), path: "trending/tv/day", query: [:], kind: .tv, style: .top10),
-                RowSpec(id: "s-genres", title: L("تصنيفات المسلسلات"), path: "", query: [:], kind: .tv, style: .genreTiles),
                 RowSpec(id: "s-air", title: L("تُعرض هذا الأسبوع"), path: "tv/on_the_air", query: [:], kind: .tv, style: .seriesWide),
                 RowSpec(id: "s-top", title: L("الأعلى تقييمًا"), path: "tv/top_rated", query: [:], kind: .tv, style: .poster),
                 RowSpec(id: "s-ar", title: L("مسلسلات عربية"), path: "discover/tv", query: Q.arabicPopularTV, kind: .tv, style: .bigPoster),

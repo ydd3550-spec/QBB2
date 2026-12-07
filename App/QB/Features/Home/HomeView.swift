@@ -8,6 +8,8 @@ struct HomeView: View {
     @EnvironmentObject private var app: AppState
     @AppStorage("homeFeed") private var feedRaw = HomeFeed.all.rawValue
     @State private var headerVisible = true
+    /// QBB2-19: the التصنيفات drop-down is open.
+    @State private var showCategories = false
     @Namespace private var pillNS
 
     private var feed: HomeFeed { HomeFeed(rawValue: feedRaw) ?? .all }
@@ -21,8 +23,20 @@ struct HomeView: View {
             // QBB2-14: My Box is read here, not watched: each feed uses it once, when its page is first built (a
             // My Box tap used to redraw all of Home for nothing). A page built later still gets the list of that time.
             FeedPages(selected: feed, tmdb: app.tmdb, saved: app.library.items, headerVisible: $headerVisible)
+            if showCategories {
+                // A tap anywhere outside the drop-down closes it.
+                Color.black.opacity(0.001)
+                    .ignoresSafeArea()
+                    .onTapGesture { closeCategories() }
+                    .accessibilityLabel(L("إغلاق"))
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityIdentifier("genres.close")
+            }
             header
+                .zIndex(1)
         }
+        .onChange(of: headerVisible) { _, v in if !v { closeCategories() } }
+        .onChange(of: app.tab) { _, _ in closeCategories() }
         .toolbar(.hidden, for: .navigationBar)
         .onAppear { HomeChrome.shared.setAtTop(headerVisible) }
         .onChange(of: headerVisible) { _, top in HomeChrome.shared.setAtTop(top) }
@@ -69,6 +83,24 @@ struct HomeView: View {
                 }
         }
         .animation(Motion.fade, value: headerVisible)
+        .overlay(alignment: .bottomTrailing) {
+            if showCategories {
+                CategoriesMenu(selectedFeed: feed, pickFeed: { f in
+                    Haptics.tick()
+                    withAnimation(Motion.snappy) { feedRaw = (feed == f ? HomeFeed.all : f).rawValue }
+                    closeCategories()
+                }, close: { closeCategories() })
+                // The list hangs from under the chips, at the chip's side (the left in Arabic).
+                .alignmentGuide(.bottom) { d in d[.top] - 6 }
+                .padding(.trailing, Theme.pad)
+                .transition(.scale(scale: 0.92, anchor: .topTrailing).combined(with: .opacity))
+            }
+        }
+    }
+
+    private func closeCategories() {
+        guard showCategories else { return }
+        withAnimation(.spring(response: 0.28, dampingFraction: 0.9)) { showCategories = false }
     }
 
     /// الكل first, then أفلام / مسلسلات / عربي, التصنيفات ▾ and the other pages (QBB2-19 order). A tap on the
@@ -82,17 +114,26 @@ struct HomeView: View {
                 // English), then أفلام / مسلسلات / عربي, then التصنيفات ▾ (still on screen, as in TryBox), then the rest.
                 feedPill(HomeFeed.all)
                 ForEach(Array(HomeFeed.pills.prefix(3))) { f in feedPill(f) }
+                // QBB2-19 (TryBox): التصنيفات ▾ opens the drop-down; while one of its Home pages is shown, the chip
+                // carries that page's name and is the selected (white) chip.
+                let menuFeed = CategoriesMenu.menuFeeds.contains(feed)
                 Button {
                     Haptics.tick()
-                    // Genres open as a card: a genre opened from it is pushed inside the card, so going back
-                    // returns to the genre grid where it was, not to Home.
-                    CardStack.shared.present(.genres)
+                    withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) { showCategories.toggle() }
                 } label: {
-                    CategoryPill(title: L("التصنيفات"), menu: true)
+                    CategoryPill(title: menuFeed ? feed.title : L("التصنيفات"), selected: menuFeed, menu: true, drawsSelection: false)
+                        .background {
+                            if menuFeed {
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .fill(Color.white)
+                                    .padding(.vertical, 4)
+                                    .matchedGeometryEffect(id: "pill", in: pillNS)
+                            }
+                        }
                 }
                 .buttonStyle(JellyPressStyle(haptic: false))
                 .accessibilityIdentifier("pill.categories")
-                ForEach(Array(HomeFeed.pills.dropFirst(3))) { f in feedPill(f) }
+                .accessibilityAddTraits(menuFeed ? .isSelected : [])
             }
             .padding(.horizontal, Theme.pad)
         }

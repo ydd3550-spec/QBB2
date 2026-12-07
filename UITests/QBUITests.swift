@@ -181,6 +181,11 @@ final class QBUITests: XCTestCase {
 
     /// Taps a Home pill, first sliding the pill row when that pill is off the edge.
     private func tapPill(_ name: String, file: StaticString = #filePath, line: UInt = #line) {
+        // QBB2-19: أنمي / كوري / أطفال live in the التصنيفات drop-down; open it first.
+        if ["anime", "korean", "kids"].contains(name) && !el("pill.\(name)").exists {
+            wait("pill.categories", file: file, line: line).tap()
+            usleep(600_000)
+        }
         let e = wait("pill.\(name)", file: file, line: line)
         let win = app.windows.firstMatch.frame
         var n = 0
@@ -357,7 +362,7 @@ final class QBUITests: XCTestCase {
         tapPill("all")
         sleep(1)
 
-        // Genres once at the top: each name once.
+        // Genres once in the التصنيفات drop-down (QBB2-19, TryBox): each name once.
         tapPill("categories")
         wait("genres.panel")
         wait("genre.panel.0", 10)
@@ -369,15 +374,14 @@ final class QBUITests: XCTestCase {
         wait("browse", 10)
         wait("browse.top.0", 15)
         shot("genre-page-top10")
-        // Back returns to the genre grid (inside the same card), not to Home.
+        // Back returns to Home; the drop-down opens again from its chip and closes with a tap outside.
         tap("page.back")
+        tapPill("categories")
         wait("genre.panel.0", 10)
-        XCTAssertTrue(el("genres.panel").exists, "back from a genre returns to the genres card")
         shot("genres-panel-after-back")
-        for _ in 0..<4 { app.swipeUp(velocity: .fast) }
-        sleep(1)
-        shot("genres-panel-bottom")
-        tap("genres.close")
+        // Tap outside, away from the list (it hangs on the left in Arabic).
+        wait("genres.close").coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.85)).tap()
+        _ = gone("genres.panel")
         _ = gone("genres.panel")
 
         // Picks for you, moods (no greeting).
@@ -523,7 +527,7 @@ final class QBUITests: XCTestCase {
         let win = app.windows.firstMatch.frame
         let first = wait("pill.all").frame
         XCTAssertTrue(first.minX >= win.minX && first.minX < win.minX + 40, "the strip starts at the left edge in English: \(first)")
-        for p in ["anime", "korean", "kids"] {
+        for p in ["movies", "series", "arabic"] {
             tapPill(p)
             let before = el("pill.\(p)").frame
             sleep(2)
