@@ -43,8 +43,7 @@ struct HeaderCircleIcon: View {
             .font(.system(size: 15, weight: .semibold))
             .foregroundStyle(Theme.text)
             .frame(width: 40, height: 40)
-            .background(Theme.Site.surface2, in: Circle())
-            .overlay(Circle().strokeBorder(Color.white.opacity(0.08), lineWidth: Theme.hair))
+            .liquidGlass(Circle())
             .frame(width: 44, height: 44)
             .contentShape(Circle())
     }

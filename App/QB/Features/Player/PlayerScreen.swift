@@ -1495,6 +1495,8 @@ enum PlayerChrome {
             shape.fill(Theme.Site.playerControl)
         }
         .environment(\.colorScheme, .dark)
+        // QBB2-19: frosted glass with a one-pixel light rim.
+        .overlay(shape.stroke(Color.white.opacity(0.2), lineWidth: Theme.hair))
     }
 
     static func list<S: Shape>(_ shape: S) -> some View {

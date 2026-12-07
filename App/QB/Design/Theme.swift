@@ -21,7 +21,8 @@ enum Theme {
 
     /// Layered surfaces, the website's values (styles.css): --surface #121212, --surface-2 #1C1C1E, the window
     /// surface #141416 (--lg-surface), and #121212 behind every picture frame (.frame).
-    static let layer1 = Site.window
+    /// QBB2-19: sheets and windows sit on pure black too (TryBox); glass controls go on top.
+    static let layer1 = Color.black
     static let layer2 = Site.surface
     static let card = Site.surface2
     static let cardHigh = Site.surface2
@@ -48,9 +49,9 @@ enum Theme {
         static let pasteFill = rgb(44, 44, 46)
         /// Player: round controls and pills rgb(38 38 40 / 0.72), pressed rgb(80 80 82 / 0.85), lists
         /// rgb(30 30 32 / 0.9), the sources side panel rgb(24 24 26 / 0.94).
-        static let playerControl = rgb(38, 38, 40, 0.72)
+        static let playerControl = rgb(255, 255, 255, 0.07)
         static let playerPressed = rgb(80, 80, 82, 0.85)
-        static let playerList = rgb(30, 30, 32, 0.9)
+        static let playerList = rgb(30, 30, 32, 0.62)
         static let playerSide = rgb(24, 24, 26, 0.94)
         /// Rating ring track (white 16%).
         static let ringTrack = Color.white.opacity(0.16)
@@ -160,19 +161,29 @@ extension View {
     }
 }
 
-/// The website's Glisse glass on buttons and pills: rgb(34 34 36 / 0.58) over a light blur, a 14% rim.
+/// QBB2-19: Apple-style frosted glass on buttons, chips, segments and pills - the system's ultra-thin material
+/// (no dark tint), a faint light sheen at the top and a one-pixel light rim. Icons and text on it stay full white.
 struct SiteGlass<S: InsettableShape>: View {
     let shape: S
     var dim = false
 
     var body: some View {
-        ZStack {
-            shape.fill(.ultraThinMaterial)
-            shape.fill(Theme.Site.glass)
+        if #available(iOS 26.0, *) {
+            // iOS 26: the system's Liquid Glass.
+            Color.clear
+                .glassEffect(.regular, in: shape)
+                .opacity(dim ? 0.6 : 1)
+        } else {
+            ZStack {
+                shape.fill(.ultraThinMaterial)
+                shape.fill(LinearGradient(colors: [Color.white.opacity(0.10), Color.white.opacity(0.03)],
+                                          startPoint: .top, endPoint: .bottom))
+            }
+            .environment(\.colorScheme, .dark)
+            .opacity(dim ? 0.6 : 1)
+            .overlay(shape.strokeBorder(LinearGradient(colors: [Color.white.opacity(0.26), Color.white.opacity(0.12)],
+                                                       startPoint: .top, endPoint: .bottom), lineWidth: Theme.hair))
         }
-        .environment(\.colorScheme, .dark)
-        .opacity(dim ? 0.6 : 1)
-        .overlay(shape.strokeBorder(Color.white.opacity(0.14), lineWidth: Theme.hair))
     }
 }
 

@@ -224,6 +224,9 @@ struct QTabBar: View {
 
     static let height: CGFloat = 60
 
+    /// QBB2-19: the indicator slides with a bouncy spring (it overshoots a touch and settles, like jelly).
+    private static let slide = Animation.spring(response: 0.38, dampingFraction: 0.62)
+
     var body: some View {
         HStack(spacing: 2) {
             ForEach(AppTab.allCases) { tab in
@@ -232,7 +235,7 @@ struct QTabBar: View {
                     if tab == selection {
                         reselect(tab)
                     } else {
-                        withAnimation(Motion.snappy) { selection = tab }
+                        withAnimation(Self.slide) { selection = tab }
                     }
                 } label: {
                     VStack(spacing: 2) {
@@ -247,38 +250,43 @@ struct QTabBar: View {
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
                     }
-                    .foregroundStyle(active ? Theme.red : Color.white.opacity(0.85))
+                    .foregroundStyle(active ? Theme.red : Color.white)
                     .frame(maxWidth: .infinity)
                     .frame(height: Self.height - 10)
-                    .background {
-                        if active {
-                            Capsule(style: .continuous)
-                                .fill(Theme.red.opacity(0.24))
-                                .overlay(Capsule(style: .continuous).strokeBorder(Color.white.opacity(0.08), lineWidth: Theme.hair))
-                                .matchedGeometryEffect(id: "indicator", in: ns)
-                        }
-                    }
+                    .background { if active { indicator } }
                     .contentShape(Capsule())
                 }
-                .buttonStyle(FlatPressStyle())
+                .buttonStyle(JellyPressStyle())
                 .accessibilityIdentifier("tab.\(tab.rawValue)")
                 .accessibilityAddTraits(active ? .isSelected : [])
             }
         }
         .padding(5)
         .frame(height: Self.height)
-        .background {
-            // Neutral dark glass (a strong black layer keeps posters under it from tinting it).
-            ZStack {
-                Capsule(style: .continuous).fill(.ultraThinMaterial)
-                Capsule(style: .continuous).fill(Color(white: 0.09).opacity(0.86))
-            }
-            .environment(\.colorScheme, .dark)
-            .overlay(Capsule(style: .continuous).strokeBorder(Color.white.opacity(0.12), lineWidth: Theme.hair))
-            .shadow(color: .black.opacity(0.5), radius: 16, x: 0, y: 8)
-        }
+        // QBB2-19 (TryBox): a floating Liquid Glass capsule with a light rim; the indicator is glass inside it.
+        // The indicator's glass lives in its own container (so it morphs between tabs) inside the bar's glass.
+        .liquidGlassGroup(spacing: CGFloat(6))
+        .liquidGlass(Capsule(style: .continuous), interactive: false)
+        .shadow(color: .black.opacity(0.45), radius: 16, x: 0, y: 8)
         .padding(.horizontal, 18)
         .padding(.bottom, 2)
+    }
+
+    /// The selected-tab pill: grey glass with a faint red tint (TryBox), sliding between tabs.
+    @ViewBuilder
+    private var indicator: some View {
+        if #available(iOS 26.0, *) {
+            Color.clear
+                .glassEffect(.regular.tint(Theme.red.opacity(0.18)).interactive(), in: Capsule(style: .continuous))
+                .glassEffectID("indicator", in: ns)
+                .matchedGeometryEffect(id: "indicator", in: ns)
+        } else {
+            ZStack {
+                SiteGlass(shape: Capsule(style: .continuous))
+                Capsule(style: .continuous).fill(Theme.red.opacity(0.10))
+            }
+            .matchedGeometryEffect(id: "indicator", in: ns)
+        }
     }
 }
 

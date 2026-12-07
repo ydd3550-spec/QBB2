@@ -24,11 +24,13 @@ struct CategoryPill: View {
         .padding(.horizontal, 18)
         .frame(height: 36)
         .background {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(selected ? (drawsSelection ? Color.white : Color.clear) : Color(white: 0.13))
+            // QBB2-19: unselected chips are frosted glass; the selected one is solid white.
+            if selected {
+                RoundedRectangle(cornerRadius: 12, style: .continuous).fill(drawsSelection ? Color.white : Color.clear)
+            } else {
+                SiteGlass(shape: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
         }
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
-            .strokeBorder(Color.white.opacity(selected ? 0 : 0.14), lineWidth: Theme.hair))
         .padding(.vertical, 4)
         .contentShape(Rectangle())
         .animation(Motion.snappy, value: selected)
@@ -55,7 +57,7 @@ struct Segmented<T: Hashable>: View {
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(selection == value ? Color.black : Color.white)
                         .frame(maxWidth: .infinity)
-                        .frame(height: 32)
+                        .frame(height: 36)
                         .background {
                             if selection == value {
                                 Capsule().fill(Color.white).matchedGeometryEffect(id: "seg", in: ns)
@@ -75,8 +77,8 @@ struct Segmented<T: Hashable>: View {
             }
         }
         .padding(4)
-        .background(Theme.layer2, in: Capsule())
-        .overlay(Capsule().strokeBorder(Theme.hairline, lineWidth: Theme.hair))
+        // QBB2-19: a frosted glass track (44 pt tall, TryBox), the white selected capsule slides inside it.
+        .background(SiteGlass(shape: Capsule()))
     }
 }
 

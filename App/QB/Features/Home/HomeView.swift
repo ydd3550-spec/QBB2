@@ -89,7 +89,7 @@ struct HomeView: View {
                 } label: {
                     CategoryPill(title: L("التصنيفات"), menu: true)
                 }
-                .buttonStyle(FlatPressStyle(haptic: false))
+                .buttonStyle(JellyPressStyle(haptic: false))
                 .accessibilityIdentifier("pill.categories")
                 ForEach(Array(HomeFeed.pills.dropFirst(3))) { f in feedPill(f) }
             }
@@ -115,7 +115,7 @@ struct HomeView: View {
                     }
                 }
         }
-        .buttonStyle(FlatPressStyle(haptic: false))
+        .buttonStyle(JellyPressStyle(haptic: false))
         .accessibilityIdentifier("pill.\(f.rawValue)")
         .accessibilityAddTraits(feed == f ? .isSelected : [])
     }

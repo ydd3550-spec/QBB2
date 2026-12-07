@@ -133,16 +133,13 @@ struct CircleButton: View {
                 .background {
                     if filled {
                         Circle().fill(Color.white)
-                    } else if solid {
-                        Circle().fill(Color(white: 0.16))
-                            .overlay(Circle().strokeBorder(Color.white.opacity(0.18), lineWidth: Theme.hair))
-                    } else {
-                        SiteGlass(shape: Circle())
                     }
                 }
+                // QBB2-19: Liquid Glass (interactive on iOS 26) for every non-white round button.
+                .modifier(OptionalGlass(on: !filled, shape: Circle()))
                 .frame(width: max(44, size), height: max(44, size))
         }
-        .buttonStyle(FlatPressStyle())
+        .buttonStyle(JellyPressStyle())
     }
 }
 
@@ -278,5 +275,14 @@ struct PageHeaderRow: View {
         }
         .frame(height: 44)
         .padding(.horizontal, Theme.pad)
+    }
+}
+
+/// Liquid Glass only when `on` (white filled buttons stay solid white).
+struct OptionalGlass<S: InsettableShape>: ViewModifier {
+    let on: Bool
+    let shape: S
+    func body(content: Content) -> some View {
+        if on { content.liquidGlass(shape) } else { content }
     }
 }
