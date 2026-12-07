@@ -39,7 +39,14 @@ final class ImagePipeline: @unchecked Sendable {
             Task.detached(priority: priority) { [session, memory] in
                 guard let result = try? await session.data(from: url) else { return nil }
                 if let http = result.1 as? HTTPURLResponse, !(200..<300).contains(http.statusCode) { return nil }
-                guard let img = ImagePipeline.downsample(result.0, maxPixel: pixel) else { return nil }
+                // QBB2-19: a cut-off download (fewer bytes than announced, or an image ImageIO calls incomplete) is
+                // never shown half-drawn; its cached copy is dropped so the retry fetches it again.
+                let expected = result.1.expectedContentLength
+                guard expected <= 0 || Int64(result.0.count) >= expected,
+                      let img = ImagePipeline.downsample(result.0, maxPixel: pixel) else {
+                    session.configuration.urlCache?.removeCachedResponse(for: URLRequest(url: url))
+                    return nil
+                }
                 let cost = Int(img.size.width * img.size.height * img.scale * img.scale * 4)
                 memory.setObject(img, forKey: k as NSString, cost: cost)
                 return img
@@ -75,7 +82,9 @@ final class ImagePipeline: @unchecked Sendable {
     /// ImageIO thumbnail: decodes straight to the target size (fast, low memory, sharp).
     static func downsample(_ data: Data, maxPixel: Int) -> UIImage? {
         let opts = [kCGImageSourceShouldCache: false] as CFDictionary
-        guard let src = CGImageSourceCreateWithData(data as CFData, opts) else { return nil }
+        guard let src = CGImageSourceCreateWithData(data as CFData, opts),
+              CGImageSourceGetStatus(src) == .statusComplete,
+              CGImageSourceGetStatusAtIndex(src, 0) == .statusComplete else { return nil }
         let thumbOpts = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceShouldCacheImmediately: true,

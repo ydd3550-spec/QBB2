@@ -31,6 +31,10 @@ struct RemoteImage: View {
     /// QBB2-15: the last load gave nothing (offline, a timeout); it is asked for again when the network comes back.
     @State private var loadFailed = false
     @State private var retry = 0
+    /// QBB2-19: automatic retries after a failed or cut-off load (two, after 1.5 s and 4 s).
+    @State private var attempts = 0
+    /// QBB2-19: faces (profile photos) are cropped from the top, where the face is, not the middle.
+    var topAligned = false
 
     /// What to load for a frame: the URL at the right TMDB size, an optional small first copy, and the pixel
     /// size to decode to. Shared with prefetching so a warmed image is the exact one the view asks for.
@@ -100,13 +104,15 @@ struct RemoteImage: View {
         self.lowPixel = p.lowPixel
         self.mode = mode
         self.trimFrame = trimFrame
+        self.topAligned = kind == .profile
         _image = State(initialValue: hit ?? lowHit)
         _shownURL = State(initialValue: hit != nil ? p.url : (lowHit != nil ? p.lowURL : nil))
         _shownPixel = State(initialValue: hit != nil ? p.pixel : (lowHit != nil ? p.lowPixel : 0))
     }
 
     var body: some View {
-        ZStack {
+        ZStack(alignment: topAligned ? .top : .center) {
+            Color.clear
             if let image {
                 Image(uiImage: image)
                     .resizable()
@@ -116,7 +122,7 @@ struct RemoteImage: View {
                     .transition(.opacity)
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: topAligned ? .top : .center)
         .clipped()
         // Keyed on the URL and the decode size: a frame measured at 0 first and its real size a moment later
         // used to keep a 64px copy forever (the blurry Details header).
@@ -154,12 +160,20 @@ struct RemoteImage: View {
             got = await ImagePipeline.shared.image(fallback, pixel: pixel)
         }
         guard let loaded = got else {
-            if !Task.isCancelled { loadFailed = true }
+            if !Task.isCancelled {
+                loadFailed = true
+                if attempts < 2 {
+                    attempts += 1
+                    try? await Task.sleep(nanoseconds: attempts == 1 ? 1_500_000_000 : 4_000_000_000)
+                    if !Task.isCancelled { retry += 1 }
+                }
+            }
             return
         }
         let img = trimFrame ? await FrameTrimmer.trimmed(loaded, url: url, pixel: pixel) : loaded
         guard !Task.isCancelled else { return }
         loadFailed = false
+        attempts = 0
         withAnimation(.easeInOut(duration: 0.3)) { image = img; shownURL = url; shownPixel = pixel }
     }
 }
