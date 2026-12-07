@@ -468,32 +468,58 @@ private struct AddonRow: View {
 }
 
 /// On/off switch (QBB2-17, TryBox): on = red track with a white knob, off = grey track with a white knob.
+/// QBB2-19 (Liquid Glass UI Switch): on iOS 26 the knob swells into a clear glass lens while it crosses the track
+/// (wider, a touch taller, the track seen through it) and settles back into the white knob. Reduce Motion: it jumps.
 struct QSwitch: View {
     let on: Bool
     let action: () -> Void
+    @State private var crossing: Bool = false
+    @State private var settle: Task<Void, Never>?
 
     var body: some View {
         Button {
             Haptics.tick()
+            if GlassMotion.lensEnabled {
+                crossing = true
+                settle?.cancel()
+                settle = Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 300_000_000)
+                    guard !Task.isCancelled else { return }
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) { crossing = false }
+                }
+            }
             action()
         } label: {
             ZStack(alignment: on ? .trailing : .leading) {
                 Capsule()
                     .fill(on ? Theme.red : Color.white.opacity(0.18))
                     .frame(width: 48, height: 28)
-                Circle()
-                    .fill(Color.white)
-                    .frame(width: 22, height: 22)
-                    .padding(3)
+                knob
+                    .frame(width: crossing ? CGFloat(32) : CGFloat(22), height: crossing ? CGFloat(26) : CGFloat(22))
+                    .padding(crossing ? CGFloat(1) : CGFloat(3))
             }
             .environment(\.layoutDirection, .leftToRight)
-            .animation(Motion.reduceMotion ? Motion.fade : Motion.snappy, value: on)
+            .animation(Motion.reduceMotion ? Motion.fade : GlassMotion.lens, value: on)
+            .animation(Motion.reduceMotion ? nil : GlassMotion.lens, value: crossing)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
         .buttonStyle(FlatPressStyle(haptic: false))
         .accessibilityLabel(L("تشغيل المصدر"))
         .accessibilityValue(on ? "on" : "off")
+    }
+
+    @ViewBuilder
+    private var knob: some View {
+        if #available(iOS 26.0, *) {
+            if crossing {
+                Color.clear.glassEffect(Glass.clear, in: Capsule())
+            } else {
+                Capsule().fill(Color.white)
+            }
+        } else {
+            Capsule().fill(Color.white)
+        }
     }
 }
 
