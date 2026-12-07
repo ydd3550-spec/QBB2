@@ -48,6 +48,9 @@ final class PlayerController: ObservableObject {
 
     enum SyncState: Equatable {
         case off, idle, listening, synced, unsure
+        /// QBB2-16: "أعد المزامنة" pressed while the film is paused, or with no outside subtitle on (it only syncs
+        /// those): said in the sync line instead of doing nothing.
+        case needsPlaying, notAddonSubtitle
     }
 
     @Published private(set) var phase: Phase = .searching
@@ -77,6 +80,18 @@ final class PlayerController: ObservableObject {
     @Published private(set) var subtitleLine: String?
     @Published private(set) var subtitleTiming = SubtitleSettings()
     @Published private(set) var syncState: SyncState = .idle
+    /// QBB2-16: feedback inside the buttons. The film was asked to start or go on (play after pause, watch again)
+    /// and has not moved yet: the play button shows its ring. The network pill's reload is running. The ±10 button
+    /// (-1 back, 1 forward) whose seek has not landed after 0.6 s. The subtitle file being fetched, and the one
+    /// that could not be fetched (its row says so for a moment). The sound track being switched to.
+    @Published private(set) var startPending = false
+    @Published private(set) var refreshing = false
+    @Published private(set) var seekBusy = 0
+    @Published private(set) var subtitleLoading: String?
+    @Published private(set) var subtitleFailed: String?
+    @Published private(set) var audioSwitching: Int32?
+    /// QBB2-16: "مصدر ثاني" was pressed and the link being tried is being let go.
+    @Published private(set) var skipping = false
     /// Subtitle files the sync found to belong to this film (marked in the list, item 31).
     @Published private(set) var matchedSubtitles: Set<String> = []
     /// The sources, clean: one row per file, duplicates and links known dead before any try left out.
@@ -162,6 +177,12 @@ final class PlayerController: ObservableObject {
     private var syncRetry = 0
     private var resyncAfterSeek: Task<Void, Never>?
     private var hashedFor: URL?
+    /// QBB2-16: when the pending start / reload began and the film's second then (cleared once it moves).
+    private var pendingSince: Date?
+    private var pendingBase: Double = 0
+    private var seekDirection = 0
+    private var seekAskedAt = Date.distantPast
+    private var audioSwitchAt = Date.distantPast
 
     init(request: PlaybackRequest) {
         self.request = request
@@ -575,6 +596,7 @@ final class PlayerController: ObservableObject {
                       skippable: Bool = false) async -> (engine: PlayerEngine, missing: Bool)? {
         // A new try starts with no "مصدر ثاني" pending (one pressed for the link before never stops this one).
         skipRequested = false
+        skipping = false
         // Wait (briefly) for an older VLC copy closing the same link, so it is never opened twice at once.
         // QBB2-14: only that link waits (was: any VLC copy closing any link held every open up to 3 s).
         var waited = 0
@@ -676,6 +698,8 @@ final class PlayerController: ObservableObject {
     func skipCurrentAttempt() {
         guard attempt != nil, !userTookOver, phase == .checking else { return }
         skipRequested = true
+        skipping = true
+        attemptNote = L("يتخطى…")
         Haptics.tick()
     }
 
@@ -883,6 +907,7 @@ final class PlayerController: ObservableObject {
         guard phase == .playing else { return }
         let buf = stall.feed(wantPlaying: isPlaying && e.state != .ended, time: e.time)
         if buf != buffering { buffering = buf }
+        updateFeedback(e)
         // A long stall with nothing arriving: the same link again at the same second (the network pill does this
         // by hand); the next opens wait longer before the first frame.
         if buf {
@@ -910,6 +935,32 @@ final class PlayerController: ObservableObject {
         default:
             break
         }
+    }
+
+    /// QBB2-16: clears the in-button feedback once what it waited for happened (the film moved, the seek landed,
+    /// the sound track is the one asked for), or after a while so a ring never stays for good.
+    private func updateFeedback(_ e: PlayerEngine) {
+        if let since = pendingSince {
+            let moved = abs(e.time - pendingBase) > 0.3 && e.state == .playing
+            if moved || !isPlaying || Date().timeIntervalSince(since) > 10 {
+                pendingSince = nil
+                if startPending { startPending = false }
+                if refreshing { refreshing = false }
+            }
+        }
+        let seekShown = e.seekPending && Date().timeIntervalSince(seekAskedAt) > 0.6 ? seekDirection : 0
+        if seekShown != seekBusy { seekBusy = seekShown }
+        if let a = audioSwitching, e.currentAudio == a || Date().timeIntervalSince(audioSwitchAt) > 2 {
+            // A moment after the track is set, so the caption is seen and the sound has come back.
+            if Date().timeIntervalSince(audioSwitchAt) > 0.8 { audioSwitching = nil }
+        }
+    }
+
+    /// The film was asked to start moving (resume, watch again, reload): the play button rings until it does.
+    private func markPending(refresh: Bool = false) {
+        pendingSince = Date()
+        pendingBase = engine?.time ?? time
+        if refresh { refreshing = true } else { startPending = true }
     }
 
     private func finishFilm() {
@@ -1043,11 +1094,14 @@ final class PlayerController: ObservableObject {
     func selectSubtitle(_ t: SubtitleTrack) {
         autoPicked = true
         userPickedSubtitle = true
-        apply(t)
+        subtitleFailed = nil
+        apply(t, revertTo: currentSubtitle)
         PlaybackPrefs.shared.update(titleKind, titleID) { $0.subtitleLanguage = t.source == .off ? "off" : (t.lang ?? $0.subtitleLanguage) }
     }
 
-    private func apply(_ t: SubtitleTrack) {
+    /// `revertTo`: his pick from the list; when its file can't be fetched or read, the subtitle he had comes back
+    /// and the row says so (QBB2-16; before, the row stayed marked with no subtitle and no word).
+    private func apply(_ t: SubtitleTrack, revertTo previous: String? = nil) {
         switch t.source {
         case .off:
             engine?.selectEmbeddedSubtitle(nil)
@@ -1058,7 +1112,7 @@ final class PlayerController: ObservableObject {
             engine?.setEmbeddedSubtitleDelay(subtitleTiming.total)
         case .addon(let url):
             engine?.selectEmbeddedSubtitle(nil)
-            loadTimeline(url)
+            loadTimeline(url, trackID: t.id, revertTo: previous)
         }
         currentSubtitle = t.id
         subtitleTiming.autoOffset = 0
@@ -1090,12 +1144,32 @@ final class PlayerController: ObservableObject {
         return parsed
     }
 
-    private func loadTimeline(_ url: URL) {
+    private func loadTimeline(_ url: URL, trackID: String? = nil, revertTo previous: String? = nil) {
         clearTimeline()
+        subtitleLoading = cueCache[url] == nil ? trackID : nil
         timelineTask = Task { [weak self] in
-            guard let self, let c = await self.cues(url), !Task.isCancelled, !self.closed else { return }
+            guard let self else { return }
+            let c = await self.cues(url)
+            guard !Task.isCancelled, !self.closed else { return }
+            if self.subtitleLoading == trackID { self.subtitleLoading = nil }
+            guard let c else {
+                if let trackID, self.currentSubtitle == trackID { self.subtitleCouldNotLoad(trackID, revertTo: previous) }
+                return
+            }
             self.timeline = SubtitleTimeline(c)
             self.startSubtitleClock()
+        }
+    }
+
+    /// QBB2-16: the picked file did not come: its row says "ما قدرت أحمّل الملف" for a few seconds and the
+    /// subtitle he had before comes back (off when there was none).
+    private func subtitleCouldNotLoad(_ id: String, revertTo previous: String?) {
+        subtitleFailed = id
+        let back = subtitles.first { $0.id == previous && $0.id != id } ?? subtitles.first
+        if let back { apply(back) }
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            if self?.subtitleFailed == id { self?.subtitleFailed = nil }
         }
     }
 
@@ -1146,8 +1220,19 @@ final class PlayerController: ObservableObject {
     }
 
     /// Syncs again by hand (the same automatic sync, now).
+    /// QBB2-16: answers at once in the sync line: listening (the button turns into its ring), or why it can't now.
     func resync() {
         syncRetry = 0
+        guard case .addon = subtitles.first(where: { $0.id == currentSubtitle })?.source else {
+            syncState = .notAddonSubtitle
+            return
+        }
+        guard phase == .playing, isPlaying else {
+            syncState = .needsPlaying
+            return
+        }
+        guard PlaybackPrefs.shared.autoSync, !Services.uiTest else { return }
+        syncState = .listening
         scheduleSync(after: 0)
     }
 
@@ -1362,6 +1447,7 @@ final class PlayerController: ObservableObject {
         guard let e = engine, phase == .playing else { return }
         Haptics.press()
         e.reload(at: time)
+        markPending(refresh: true)
         stall.reset()
         stalledSince = nil
         scheduleSync(after: 6)
@@ -1433,6 +1519,9 @@ final class PlayerController: ObservableObject {
         } else {
             isPlaying = true
             e.play()
+            markPending()
+            // He pressed "أعد المزامنة" while paused: it runs now that the film plays.
+            if syncState == .needsPlaying { syncState = .idle; scheduleSync(after: 1) }
         }
     }
 
@@ -1443,10 +1532,13 @@ final class PlayerController: ObservableObject {
         isPlaying = true
         if e.state == .ended || e.state.isFailed { e.reload(at: 0) } else { e.seek(to: 0); e.play() }
         time = 0
+        markPending()
     }
 
     func seek(to seconds: Double) {
         guard let e = engine else { return }
+        seekDirection = 0
+        seekAskedAt = Date()
         let target = max(0, duration > 0 ? min(seconds, duration - 1) : seconds)
         e.seek(to: target)
         time = target
@@ -1462,12 +1554,17 @@ final class PlayerController: ObservableObject {
         }
     }
 
-    func skip(_ delta: Double) { seek(to: time + delta) }
+    func skip(_ delta: Double) {
+        seek(to: time + delta)
+        seekDirection = delta < 0 ? -1 : 1
+    }
 
     func selectAudio(_ id: Int32) {
         guard let e = engine else { return }
         e.selectAudio(id)
         currentAudio = id
+        audioSwitching = id
+        audioSwitchAt = Date()
         let lang = audioTracks.first { $0.id == id }?.lang
         PlaybackPrefs.shared.update(titleKind, titleID) { $0.audioLanguage = lang }
     }

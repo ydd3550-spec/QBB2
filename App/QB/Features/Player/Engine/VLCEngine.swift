@@ -99,6 +99,8 @@ final class VLCEngine: PlayerEngine {
     private(set) var currentEmbeddedSubtitle: Int32 = -1
     private(set) var videoHeight: Int?
     var loadedAhead: Double? { nil }
+    /// QBB2-16: the seek being held for has not landed yet.
+    var seekPending: Bool { seekHold.isPending }
 
     private var url: URL?
     private var headers: [String: String] = [:]

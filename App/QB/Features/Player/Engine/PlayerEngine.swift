@@ -64,6 +64,13 @@ protocol PlayerEngine: AnyObject {
     /// QBB2-13: fill the screen (edges cut, no black bars) or fit inside it. While filling, the black-bar crop is
     /// ignored by the engine.
     func setFill(_ on: Bool)
+    /// QBB2-16: a seek was asked for and the player has not reached it yet.
+    var seekPending: Bool { get }
+}
+
+extension PlayerEngine {
+    /// QBB2-16: a seek was asked for and the player has not reached it yet (the ±10 buttons show their ring).
+    var seekPending: Bool { false }
 }
 
 /// Holds the engine's view; the playing engine's view is on top, a replacement waits under it during a switch.

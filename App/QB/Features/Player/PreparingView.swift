@@ -306,7 +306,8 @@ struct PreparingView: View {
                     .contentShape(Capsule())
                 }
                 .buttonStyle(FlatPressStyle(haptic: false))
-                .opacity(skipVisible ? 1 : 0)
+                // QBB2-16: dimmed while the link is being let go (the pill says "يتخطى…").
+                .opacity(skipVisible ? (player.skipping ? 0.5 : 1) : 0)
                 .allowsHitTesting(skipVisible)
                 .accessibilityHidden(!skipVisible)
                 .accessibilityIdentifier("prepare.nextSource")

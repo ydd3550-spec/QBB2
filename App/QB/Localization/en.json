@@ -300,5 +300,12 @@
   "ما وصلنا للخدمة، جرّب بعد شوي": "Couldn't reach the service, try again shortly",
   "متصل": "Connected",
   "مع خدمة متصلة يشغّل التطبيق روابط التورنت من إضافاتك عبرها، الجاهز منها فقط.": "With a service connected, the app plays your add-ons' torrent links through it (ready ones only).",
-  "إخفاء روابط التورنت": "Hide torrent links"
+  "إخفاء روابط التورنت": "Hide torrent links",
+  "يتخطى…": "Skipping…",
+  "تمت المطابقة (%@ ث)": "Synced (%@ s)",
+  "شغّل الفيلم عشان أطابق الترجمة مع الكلام.": "Play the film so I can line the subtitles up with the speech.",
+  "المزامنة للترجمات الخارجية فقط. اختر ملف ترجمة من القائمة.": "Sync works on downloaded subtitles only. Pick a subtitle file from the list.",
+  "جارٍ التبديل…": "Switching…",
+  "جارٍ التحميل…": "Loading…",
+  "ما قدرت أحمّل الملف": "Couldn't load the file"
 }

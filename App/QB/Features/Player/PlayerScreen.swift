@@ -317,7 +317,7 @@ struct PlayerScreen: View {
             }
             Spacer(minLength: 12)
             HStack(spacing: 8) {
-                NetworkPill(speed: player.netSpeed, ahead: player.netAhead, warn: player.stallSoon) { player.refresh() }
+                NetworkPill(speed: player.netSpeed, ahead: player.netAhead, warn: player.stallSoon, busy: player.refreshing) { player.refresh() }
                 // QBB2-13: fill the screen (edges cut, no black bars) or fit the whole picture. Dim until the
                 // film's first frame shows (the controller moves to .playing on it; .switching keeps the old one).
                 PlayerRoundButton(icon: prefs.fillScreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
@@ -376,20 +376,26 @@ struct PlayerScreen: View {
 
     private var transport: some View {
         HStack(spacing: 56) {
-            PlayerRoundButton(icon: "gobackward.10", size: 52, label: L("رجوع 10 ثواني"), bounce: backBounce) {
+            // QBB2-16: the button itself bounces on a tap (before, only the double tap did), and rings when its seek
+            // has not landed after a moment.
+            PlayerRoundButton(icon: "gobackward.10", size: 52, label: L("رجوع 10 ثواني"), bounce: backBounce,
+                              busy: player.seekBusy == -1) {
+                backBounce += 1
                 player.skip(-10)
                 scheduleHide()
             }
             .accessibilityIdentifier("player.back10")
             PlayerRoundButton(icon: player.isPlaying ? "pause.fill" : "play.fill", size: 72,
                               label: player.isPlaying ? L("إيقاف مؤقت") : L("تشغيل"),
-                              busy: player.buffering && player.isPlaying) {
+                              busy: playBusy) {
                 player.togglePlay()
                 scheduleHide()
             }
             .accessibilityIdentifier("player.playPause")
-            .accessibilityValue(player.buffering && player.isPlaying ? "busy" : "idle")
-            PlayerRoundButton(icon: "goforward.10", size: 52, label: L("تقديم 10 ثواني"), bounce: fwdBounce) {
+            .accessibilityValue(playBusy ? "busy" : "idle")
+            PlayerRoundButton(icon: "goforward.10", size: 52, label: L("تقديم 10 ثواني"), bounce: fwdBounce,
+                              busy: player.seekBusy == 1) {
+                fwdBounce += 1
                 player.skip(10)
                 scheduleHide()
             }
@@ -397,6 +403,10 @@ struct PlayerScreen: View {
         }
         .environment(\.layoutDirection, .leftToRight)
     }
+
+    /// QBB2-16: the play button rings while the film is stalled, and right after play / watch again until the film
+    /// really moves (the first second after a resume used to show nothing).
+    private var playBusy: Bool { (player.buffering || player.startPending) && player.isPlaying }
 
     /// The end of the film: watch again from the start, or the next episode (item 24).
     private var endCard: some View {
@@ -490,7 +500,8 @@ struct PlayerScreen: View {
                     VStack(spacing: 4) {
                         if kind == .audio {
                             ForEach(Array(player.audioTracks.enumerated()), id: \.element.id) { i, t in
-                                trackRow(name: t.name, caption: nil, on: t.id == player.currentAudio) {
+                                trackRow(name: t.name, caption: player.audioSwitching == t.id ? L("جارٍ التبديل…") : nil,
+                                         on: t.id == player.currentAudio) {
                                     player.selectAudio(t.id)
                                 }
                                 .accessibilityIdentifier("audio.track.\(i)")
@@ -501,7 +512,7 @@ struct PlayerScreen: View {
                                 if files.indices.contains(idx) {
                                     let t = files[idx]
                                     trackRow(name: fileTitle(t, number: j + 1),
-                                             caption: player.matchedSubtitles.contains(t.id) ? L("مطابقة للملف") : t.from,
+                                             caption: fileCaption(t),
                                              on: t.id == player.currentSubtitle) {
                                         player.selectSubtitle(t)
                                     }
@@ -533,6 +544,14 @@ struct PlayerScreen: View {
     private func folderName(_ code: String) -> String {
         if code == "und" { return L("لغة غير معروفة") }
         return PlayerController.languageName(code) ?? code.uppercased()
+    }
+
+    /// QBB2-16: the row's small line: fetching, could not fetch, matched to the file, or where it came from.
+    private func fileCaption(_ t: PlayerController.SubtitleTrack) -> String? {
+        if player.subtitleLoading == t.id { return L("جارٍ التحميل…") }
+        if player.subtitleFailed == t.id { return L("ما قدرت أحمّل الملف") }
+        if player.matchedSubtitles.contains(t.id) { return L("مطابقة للملف") }
+        return t.from
     }
 
     private func fileTitle(_ t: PlayerController.SubtitleTrack, number: Int) -> String {
@@ -582,7 +601,8 @@ struct PlayerScreen: View {
                 HStack(spacing: 4) {
                     choice(title: L("تشغيل"), on: prefs.autoSync, id: "subs.autoOn") { player.setAutoSync(true) }
                     choice(title: L("إيقاف"), on: !prefs.autoSync, id: "subs.autoOff") { player.setAutoSync(false) }
-                    timingButton(icon: "arrow.triangle.2.circlepath", title: L("أعد المزامنة"), id: "subs.resync") { player.resync() }
+                    timingButton(icon: "arrow.triangle.2.circlepath", title: L("أعد المزامنة"), id: "subs.resync",
+                                 busy: player.syncState == .listening) { player.resync() }
                         .disabled(!prefs.autoSync)
                         .opacity(prefs.autoSync ? 1 : 0.5)
                 }
@@ -632,7 +652,12 @@ struct PlayerScreen: View {
         switch player.syncState {
         case .off: return L("المزامنة التلقائية موقفة. تقدر تعدّل التوقيت بيدك.")
         case .listening: return L("جارٍ مطابقة الترجمة مع الكلام...")
-        case .synced: return L("الترجمة مطابقة للكلام تلقائيًا.")
+        case .synced:
+            let off = player.subtitleTiming.autoOffset
+            guard abs(off) >= 0.05 else { return L("الترجمة مطابقة للكلام تلقائيًا.") }
+            return L("تمت المطابقة (%@ ث)", "\u{2066}" + String(format: "%+.1f", off) + "\u{2069}")
+        case .needsPlaying: return L("شغّل الفيلم عشان أطابق الترجمة مع الكلام.")
+        case .notAddonSubtitle: return L("المزامنة للترجمات الخارجية فقط. اختر ملف ترجمة من القائمة.")
         case .unsure: return L("ما قدرت أتأكد من التوقيت هنا. عدّله بيدك أو أعد المزامنة.")
         case .idle: return L("تتطابق الترجمة مع الكلام تلقائيًا.")
         }
@@ -684,13 +709,17 @@ struct PlayerScreen: View {
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 
-    private func timingButton(icon: String, title: String, id: String, action: @escaping () -> Void) -> some View {
+    private func timingButton(icon: String, title: String, id: String, busy: Bool = false,
+                              action: @escaping () -> Void) -> some View {
         Button {
             Haptics.tick()
             action()
         } label: {
             HStack(spacing: 4) {
-                Image(systemName: icon).font(.system(size: 11, weight: .bold))
+                ZStack {
+                    Image(systemName: icon).font(.system(size: 11, weight: .bold)).opacity(busy ? 0 : 1)
+                    if busy { RingSpinner(size: 11) }
+                }
                 Text(title).font(.system(size: 13, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
             }
             .foregroundStyle(.white)
@@ -762,6 +791,8 @@ struct NetworkPill: View {
     let speed: Double?
     let ahead: Double?
     let warn: Bool
+    /// QBB2-16: the reload it started is running (its arrow turns into the ring until the film moves again).
+    var busy = false
     let action: () -> Void
 
     var body: some View {
@@ -778,9 +809,14 @@ struct NetworkPill: View {
                     Text(L("%@ ث", "\(Int(a.rounded()))"))
                         .font(Typo.mono(12))
                 }
-                Image(systemName: "arrow.clockwise")
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(Theme.text2)
+                ZStack {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(Theme.text2)
+                        .opacity(busy ? 0 : 1)
+                    if busy { RingSpinner(size: 11) }
+                }
+                .frame(width: 12, height: 12)
             }
             .foregroundStyle(.white)
             .padding(.horizontal, 12)
@@ -790,7 +826,7 @@ struct NetworkPill: View {
         }
         .buttonStyle(FlatPressStyle())
         .accessibilityLabel(L("الشبكة"))
-        .accessibilityValue("\(NetworkMeter.speedText(speed)) \(Int(ahead ?? 0))")
+        .accessibilityValue("\(NetworkMeter.speedText(speed)) \(Int(ahead ?? 0))\(busy ? " reloading" : "")")
         .accessibilityIdentifier("player.network")
     }
 }
