@@ -14,7 +14,13 @@ struct MyBoxView: View {
         Binding(get: { SearchFilter(rawValue: filterRaw) ?? .all }, set: { filterRaw = $0.rawValue })
     }
 
-    private var continuing: [WatchHistory.Entry] { historyStore.history.continueWatching() }
+    /// QBB2-17: the الكل / أفلام / مسلسلات control at the top filters every section.
+    private var continuing: [WatchHistory.Entry] {
+        let all = historyStore.history.continueWatching()
+        guard let k = MediaKind(rawValue: filter.wrappedValue.rawValue) else { return all }
+        return all.filter { $0.item.kind == k }
+    }
+    @State private var suggested: [MediaItem] = []
 
     private var items: [MediaItem] {
         // Every saved title shows here, also the ones he is in the middle of (they used to vanish from قائمتك).
@@ -23,7 +29,8 @@ struct MyBoxView: View {
 
     private var recent: [WatchHistory.Entry] {
         let above = Set(continuing.map(\.item.id)).union(library.items.map(\.id))
-        return historyStore.history.recent().filter { !above.contains($0.item.id) }
+        let k = MediaKind(rawValue: filter.wrappedValue.rawValue)
+        return historyStore.history.recent().filter { !above.contains($0.item.id) && (k == nil || $0.item.kind == k) }
     }
 
     var body: some View {
@@ -31,33 +38,62 @@ struct MyBoxView: View {
             let col = floor((geo.size.width - Theme.pad * 2 - 16) / 3)
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: 18) {
-                    Text(L("صندوقي")).font(Typo.largeTitle()).foregroundStyle(Theme.text)
+                    // QBB2-17 (TryBox): title, a search shortcut, then الكل / أفلام / مسلسلات over every section.
+                    HStack {
+                        Text(L("صندوقي")).font(.system(size: 28, weight: .heavy)).foregroundStyle(Theme.text)
+                        Spacer(minLength: 0)
+                        Button {
+                            Haptics.tick()
+                            app.tab = .search
+                        } label: {
+                            Image(systemName: "magnifyingglass")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(Theme.text)
+                                .frame(width: 34, height: 34)
+                                .background(Color(white: 0.15), in: Circle())
+                                .frame(width: 44, height: 44)
+                        }
+                        .buttonStyle(FlatPressStyle(haptic: false))
+                        .accessibilityLabel(L("بحث"))
+                        .accessibilityIdentifier("mybox.search")
+                    }
+                    .padding(.horizontal, Theme.pad)
+                    .padding(.top, 8)
+                    Segmented(options: SearchFilter.allCases, title: { $0.title }, selection: filter, idPrefix: "mybox.filter")
                         .padding(.horizontal, Theme.pad)
-                        .padding(.top, 8)
                     if !continuing.isEmpty {
                         continueSection
                     }
-                    Segmented(options: SearchFilter.allCases, title: { $0.title }, selection: filter, idPrefix: "mybox.filter")
-                        .padding(.horizontal, Theme.pad)
                     HStack(spacing: 8) {
                         Text(L("قائمتك")).font(Typo.section()).foregroundStyle(Theme.text)
-                        if !items.isEmpty {
-                            Text("\(items.count)")
-                                .font(.system(size: 12, weight: .bold))
-                                .foregroundStyle(.black)
-                                .padding(.horizontal, 8)
-                                .frame(height: 22)
-                                .background(Color.white, in: Capsule())
-                                .contentTransition(.numericText(value: Double(items.count)))
-                                .accessibilityIdentifier("mybox.count")
-                        }
+                        Text("\(items.count)")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(Theme.text3)
+                            .contentTransition(.numericText(value: Double(items.count)))
+                            .accessibilityIdentifier("mybox.count")
                     }
                     .padding(.horizontal, Theme.pad)
                     if items.isEmpty {
-                        EmptyStateCard(icon: "bookmark.fill", title: L("قائمتك فاضية"),
-                                       message: L("أضف أعمالًا من صفحة أي عمل بزر صندوقي"))
-                            .transition(.opacity)
-                            .accessibilityIdentifier("mybox.empty")
+                        // TryBox: a slim dark card with a red bookmark, a title and one line.
+                        HStack(spacing: 12) {
+                            Image(systemName: "bookmark.fill")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(Theme.red)
+                                .frame(width: 34, height: 34)
+                                .background(Theme.redWash, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(L("قائمتك فاضية")).font(.system(size: 14, weight: .bold)).foregroundStyle(Theme.text)
+                                Text(L("أضف أعمالًا من صفحة أي عمل بزر صندوقي")).font(.system(size: 12)).foregroundStyle(Theme.text3)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .padding(14)
+                        .background(Theme.layer2, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
+                        .padding(.horizontal, Theme.pad)
+                        .transition(.opacity)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("mybox.empty")
                     } else {
                         LazyVGrid(columns: Array(repeating: GridItem(.fixed(col), spacing: 8), count: 3), spacing: 12) {
                             ForEach(Array(items.enumerated()), id: \.element.id) { i, item in
@@ -75,6 +111,7 @@ struct MyBoxView: View {
                     if !recent.isEmpty {
                         recentSection
                     }
+                    suggestedSection
                     TabBarSpacer()
                 }
                 .animation(Motion.open, value: items.map(\.id))
@@ -86,13 +123,54 @@ struct MyBoxView: View {
         .background(Theme.bg.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         .screenID("mybox")
+        .task { await loadSuggested() }
+    }
+
+    // MARK: مقترح لك (QBB2-17): this week's trending titles he has not saved, by the chosen type
+
+    private var suggestions: [MediaItem] {
+        let saved = Set(library.items.map(\.id))
+        let k = MediaKind(rawValue: filter.wrappedValue.rawValue)
+        return Array(suggested.filter { !saved.contains($0.id) && (k == nil || $0.kind == k) }.prefix(15))
+    }
+
+    @ViewBuilder
+    private var suggestedSection: some View {
+        let list = suggestions
+        if !list.isEmpty {
+            VStack(alignment: .leading, spacing: Theme.headerGap) {
+                SectionHeader(title: L("مقترح لك"))
+                ScrollView(.horizontal) {
+                    LazyHStack(spacing: 8) {
+                        ForEach(Array(list.enumerated()), id: \.element.id) { i, item in
+                            CardLink(item: item, source: "mybox-suggested|\(item.id)", identifier: "mybox.suggested.\(i)") {
+                                PosterCard(item: item, width: 112)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, Theme.pad)
+                }
+                .scrollIndicators(.hidden)
+                .frame(height: 168)
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("mybox.suggestedRow")
+        }
+    }
+
+    private func loadSuggested() async {
+        let e = Endpoint("trending/all/week")
+        if suggested.isEmpty, let cached = app.tmdb.cachedItems(e, kind: nil) { suggested = cached }
+        if let items = try? await app.tmdb.items(e, kind: nil, maxAge: Services.Age.list), items != suggested {
+            suggested = items
+        }
     }
 
     // MARK: متابعة المشاهدة
 
     private var continueSection: some View {
         VStack(alignment: .leading, spacing: Theme.headerGap) {
-            SectionHeader(title: L("متابعة المشاهدة"))
+            SectionHeader(title: L("متابعة المشاهدة"), count: continuing.count)
             ScrollView(.horizontal) {
                 LazyHStack(spacing: 12) {
                     ForEach(Array(continuing.enumerated()), id: \.element.id) { i, e in
