@@ -216,3 +216,105 @@ final class Build16ZipTests: XCTestCase {
         XCTAssertEqual(String(decoding: try Inflate.raw(stored), as: UTF8.self), "abc")
     }
 }
+
+/// QBB2-16: SubSource (names as they really come back from its API on 2026-12-07).
+final class Build16SubSourceTests: XCTestCase {
+    func testEpisodeNamesAreRead() {
+        XCTAssertEqual(SubtitleEpisode.info("The.Pit.S04E299-427.COMPLETE.1080p").episodes, 299...427)
+        XCTAssertEqual(SubtitleEpisode.info("The.Pit.S03E216-E298.1080p").season, 3)
+        XCTAssertEqual(SubtitleEpisode.info("Çukur.S04.E33 [125. Bölüm]").episodes, 33...33)
+        XCTAssertEqual(SubtitleEpisode.info("Çukur S04 EP 01").episodes, 1...1)
+        XCTAssertEqual(SubtitleEpisode.info("Çukur S04 EP 01").season, 4)
+        XCTAssertEqual(SubtitleEpisode.info("Kuruluş Osman 50. Bölüm").episodes, 50...50)
+        XCTAssertNil(SubtitleEpisode.info("Kuruluş Osman 50. Bölüm").season)
+        XCTAssertEqual(SubtitleEpisode.info("[HerokuSubs] Kuruluş Osman  - 01 [~v0][العربية]").episodes, 1...1)
+        XCTAssertEqual(SubtitleEpisode.info("Kuruluş.Osman.S01. webrip").season, 1)
+        XCTAssertNil(SubtitleEpisode.info("Kuruluş.Osman.S01. webrip").episodes)
+        XCTAssertEqual(SubtitleEpisode.info("The.Pit.S04E300[ara].ass").episodes, 300...300)
+        XCTAssertEqual(SubtitleEpisode.info("show 1x05 720p").episodes, 5...5)
+        XCTAssertEqual(SubtitleEpisode.info("مسلسل الحلقة 12").episodes, 12...12)
+        XCTAssertNil(SubtitleEpisode.info("Film.2020.1080p.WEB-DL").episodes)
+    }
+
+    func testMatchClasses() {
+        XCTAssertEqual(SubtitleEpisode.match("Kurulus.Osman.S01.E05.HDTV", season: 1, episode: 5), .exact)
+        XCTAssertEqual(SubtitleEpisode.match("Kurulus.Osman.S01.E06.HDTV", season: 1, episode: 5), .other)
+        XCTAssertEqual(SubtitleEpisode.match("Kurulus.Osman.S01.COMPLETE.1080p", season: 1, episode: 5), .pack)
+        XCTAssertEqual(SubtitleEpisode.match("The.Pit.S02E108-E215", season: 2, episode: 150), .pack)
+        XCTAssertEqual(SubtitleEpisode.match("The.Pit.S02E108-E215", season: 2, episode: 3), .other)
+        XCTAssertEqual(SubtitleEpisode.match("The.Ottoman.S04-E01", season: 1, episode: 1), .other)
+        XCTAssertEqual(SubtitleEpisode.match("Kuruluş Osman S02E50", season: 1, episode: 5, absolute: 50), .exact)
+        XCTAssertEqual(SubtitleEpisode.match("Kuruluş Osman 1. Bölüm", season: 1, episode: 1), .exact)
+        XCTAssertEqual(SubtitleEpisode.match("Some.Release.1080p", season: 1, episode: 1), .unknown)
+        XCTAssertEqual(SubtitleEpisode.match(["Kuruluş Osman 1. Bölüm", "Kuruluş.Osman.S01.E01.HDTV  [3SK]"], season: 1, episode: 1), .exact)
+    }
+
+    func testPickFileInPack() {
+        let names = (300...428).map { "The.Pit.S04E\($0)[ara].ass" } + ["readme.txt"]
+        XCTAssertEqual(SubtitleEpisode.pickFile(names, season: 4, episode: 301), 1)
+        XCTAssertNil(SubtitleEpisode.pickFile(names, season: 4, episode: 1))
+        XCTAssertEqual(SubtitleEpisode.pickFile(["Film.ar.srt", "info.nfo"], season: nil, episode: nil), 0)
+        XCTAssertEqual(SubtitleEpisode.pickFile(["Kurulus Osman 01.srt"], season: 1, episode: 1), 0)
+        XCTAssertEqual(SubtitleEpisode.pickFile(["Ep01.srt", "Ep02.srt"], season: 1, episode: 2), 1)
+        XCTAssertNil(SubtitleEpisode.pickFile(["S01E03.srt"], season: 1, episode: 2))
+    }
+
+    func testDecodeAndRank() throws {
+        let json = """
+        {"success":true,"data":[
+        {"subtitleId":1,"movieId":9,"language":"arabic","releaseInfo":["Kurulus Osman.S01.WEB.DL.1080p"],"files":27,"downloads":50},
+        {"subtitleId":2,"movieId":9,"language":"arabic","releaseInfo":["Kurulus.Osman.S01.E05.HDTV"],"downloads":10},
+        {"subtitleId":3,"movieId":9,"language":"arabic","releaseInfo":["Kurulus.Osman.S01.E06.HDTV"],"downloads":99},
+        {"subtitleId":4,"movieId":9,"language":"turkish","releaseInfo":["Kuruluş Osman 5. Bölüm"],"downloads":3},
+        {"subtitleId":5,"movieId":9,"language":"farsi_persian","releaseInfo":["x"],"downloads":1}],
+        "pagination":{"page":1}}
+        """
+        let subs = SubSource.decodeSubs(Data(json.utf8))
+        XCTAssertEqual(subs.count, 5)
+        let ranked = SubSource.rank(subs, season: 1, episode: 5, absolute: nil)
+        XCTAssertEqual(ranked.map(\.subtitleId), [2, 4, 1, 5])
+        let list = SubSource.subtitles(ranked, season: 1, episode: 5, absolute: nil)
+        XCTAssertEqual(list.map(\.lang), ["ar", "tr", "ar", "fa"])
+        XCTAssertEqual(list[0].url.absoluteString, "qbsub://subsource/2?s=1&e=5")
+        let p = try XCTUnwrap(SubSource.parse(list[0].url))
+        XCTAssertEqual(p.id, 2)
+        XCTAssertEqual(p.season, 1)
+        XCTAssertEqual(p.episode, 5)
+        XCTAssertNil(p.absolute)
+        XCTAssertNil(SubSource.parse(URL(string: "https://x.com/2")!))
+    }
+
+    func testEntriesAndTitles() {
+        let json = """
+        {"data":[{"movieId":128998,"title":"The Pit","alternateTitle":"Çukur","type":"tvseries","releaseYear":2016,"imdbId":"tt7431994","season":1,"subtitleCount":10},
+        {"movieId":99826,"title":"The Pit","alternateTitle":"Çukur","type":"tvseries","releaseYear":2016,"imdbId":"tt7431994","season":4,"subtitleCount":54},
+        {"movieId":118916,"title":"The Pit","alternateTitle":"Çukur","type":"tvseries","releaseYear":2016,"imdbId":"tt7431994","season":0,"subtitleCount":0},
+        {"movieId":5,"title":"The Pit and the Pendulum","type":"movie","releaseYear":1961,"imdbId":"tt0055304"}]}
+        """
+        let found = SubSource.decodeMovies(Data(json.utf8))
+        XCTAssertEqual(SubSource.entries(found, kind: .tv, season: 4).map(\.movieId), [99826])
+        XCTAssertEqual(SubSource.entries(found, kind: .movie, season: nil).map(\.movieId), [5])
+        XCTAssertEqual(SubSource.sameTitle(found, titles: ["Çukur", "الحفرة"], year: 2017, kind: .tv).count, 3)
+        XCTAssertEqual(SubSource.sameTitle(found, titles: ["The Pit"], year: 2016, kind: .movie).count, 0)
+        XCTAssertEqual(SubSource.fold("Kuruluş: Osman"), "kurulusosman")
+        XCTAssertEqual(SubSource.fold("DİRİLİŞ Ertuğrul"), "dirilisertugrul")
+        XCTAssertEqual(SubSource.languageCode("arabic"), "ar")
+        XCTAssertEqual(SubSource.languageCode("turkish"), "tr")
+        XCTAssertEqual(SubSource.languageCode("brazilian_portuguese"), "pt")
+    }
+
+    func testDiskCache() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("qb-subs-test-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let cache = SubtitleDiskCache(root: root)
+        let f = cache.folder(kind: .tv, tmdb: 68397, season: 1, episode: 2)
+        XCTAssertEqual(f.lastPathComponent, "tv-68397-s1-e2")
+        let list = [AddonSubtitle(url: SubSource.link(7, season: 1, episode: 2, absolute: nil), lang: "ar", addonID: "subsource", addonName: "SubSource")]
+        cache.saveList(list, provider: "subsource", in: f, now: Date(timeIntervalSince1970: 1000))
+        XCTAssertEqual(cache.list(provider: "subsource", in: f, now: Date(timeIntervalSince1970: 2000)), list)
+        XCTAssertNil(cache.list(provider: "subsource", in: f, now: Date(timeIntervalSince1970: 1000 + 8 * 24 * 3600)))
+        XCTAssertNil(cache.savedFile("7", provider: "subsource", lang: "ar", in: f))
+        cache.saveFile(Data("x".utf8), id: "7", provider: "subsource", lang: "ar", ext: "ass", in: f)
+        XCTAssertEqual(cache.savedFile("7", provider: "subsource", lang: "ar", in: f)?.lastPathComponent, "subsource-7.ass")
+    }
+}
