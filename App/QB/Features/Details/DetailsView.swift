@@ -141,7 +141,7 @@ private struct DetailsContent: View {
             if let t = pickDownload {
                 DownloadPicker(item: item, season: t.season, episode: t.episode, episodeName: t.name, details: model.details) { pickDownload = nil }
                     .environmentObject(app)
-                    .presentationDetents([.medium, .large])
+                    .presentationDetents([.large])
                     .presentationBackground(Theme.layer1)
                     .presentationCornerRadius(24)
                     .environment(\.layoutDirection, app.language.direction)

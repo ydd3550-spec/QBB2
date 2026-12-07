@@ -16,7 +16,9 @@ struct SettingsPanel: View {
     var body: some View {
         GeometryReader { geo in
             let gap = geo.safeAreaInsets.top + 10
-            let travel = geo.size.height + geo.safeAreaInsets.bottom
+            // QBB2-19: the start position never depends on a not-yet-laid-out frame (a 0 height there left the sheet
+            // stopped part-way up); it starts a full screen below and always ends fully open.
+            let travel = max(geo.size.height + geo.safeAreaInsets.bottom, UIScreen.main.bounds.height)
             ZStack(alignment: .top) {
                 // QBB2-17 (TryBox): Settings is a sheet over a dimmed page; a tap above it closes it.
                 Color.black.opacity(shown ? 0.5 * (1.0 - min(1.0, Double(drag) / 400.0)) : 0.0)
@@ -48,6 +50,11 @@ struct SettingsPanel: View {
             }
             // QBB2-14 (feel): a no-bounce spring (same pace): a drag that catches it mid-way takes over smoothly.
             withAnimation(Motion.reduceMotion ? Motion.fade : .spring(duration: 0.34, bounce: 0)) { shown = true }
+        }
+        .task {
+            // QBB2-19: if the opening animation was interrupted, the sheet still ends fully open.
+            try? await Task.sleep(nanoseconds: 450_000_000)
+            if !shown { withAnimation(.spring(duration: 0.25, bounce: 0)) { shown = true } }
         }
         .accessibilityAddTraits(.isModal)
         .accessibilityAction(.escape) { close() }

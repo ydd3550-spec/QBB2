@@ -77,7 +77,7 @@ private struct AddonCatalogRow: View {
         .task { await load() }
         .sheet(item: $ownTitle) { m in
             AddonTitleSheet(addon: addon, meta: m) { ownTitle = nil }
-                .presentationDetents([.medium, .large])
+                .presentationDetents([.large])
                 .presentationBackground(Theme.bg)
         }
     }
