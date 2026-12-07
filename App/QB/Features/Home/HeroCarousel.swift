@@ -34,7 +34,8 @@ struct HeroCarousel: View {
     /// no new one mounts until it rests.
     @State private var paging = false
 
-    static let aspect: CGFloat = 1.42   // height / width
+    /// QBB2-19: exactly 2:3, the shape of a poster, so the whole key art shows (1.42 cut the top and bottom off).
+    static let aspect: CGFloat = 1.5   // height / width
 
     private var index: Int { min(model.heroIndex, max(0, model.hero.count - 1)) }
     /// May keep playing (on screen, app active, allowed).
@@ -185,12 +186,16 @@ struct HeroCarousel: View {
         // backdrops are smaller than this frame and looked soft).
         // A frame painted around the art (a light margin and a thin line on the sides) is cropped off, so the
         // picture always runs edge to edge.
-        if let poster = art?.textlessPosterPath {
+        if let poster = art?.textlessPosterPath ?? (art != nil || model.heroArtDone ? item.posterPath : nil) {
+            // QBB2-19: always a 2:3 poster in the 2:3 card - shown whole, never a wide backdrop cut down to a strip.
+            // With no text-free poster the title's own poster is used (its title is on it, so no logo is laid over).
             RemoteImage(path: poster, kind: .poster, width: w, height: h, quality: Self.artQuality, trimFrame: true)
                 .frame(width: w, height: h)
         } else if art != nil || model.heroArtDone {
-            RemoteImage(path: item.backdropPath, kind: .backdrop, width: w, height: h, quality: Self.artQuality, trimFrame: true)
+            // No poster at all: the backdrop is shown whole (fit), centred on black.
+            RemoteImage(path: item.backdropPath, kind: .backdrop, width: w, height: w * 9 / 16, mode: .fit, quality: Self.artQuality)
                 .frame(width: w, height: h)
+                .padding(.bottom, h * 0.25)
         } else {
             Color.black.frame(width: w, height: h)
         }
@@ -320,7 +325,11 @@ struct HeroCarousel: View {
 
     @ViewBuilder
     private func titleArt(_ item: MediaItem, w: CGFloat) -> some View {
-        if let logo = model.heroArt[item.id]?.logoPath {
+        let art = model.heroArt[item.id]
+        if (art != nil || model.heroArtDone), art?.textlessPosterPath == nil, item.posterPath != nil {
+            // The title's own poster already carries its title.
+            Color.clear.frame(height: 96).accessibilityLabel(item.title)
+        } else if let logo = art?.logoPath {
             RemoteImage(path: logo, kind: .logo, width: min(264, w * 0.66), height: 96, mode: .fit)
                 .frame(width: min(264, w * 0.66), height: 96)
                 .accessibilityLabel(item.title)
@@ -408,7 +417,7 @@ struct HeroCarousel: View {
             let next = model.hero[(index + delta) % n]
             let w = width, h = w * Self.aspect
             let plan: RemoteImage.Plan
-            if let poster = model.heroArt[next.id]?.textlessPosterPath {
+            if let poster = model.heroArt[next.id]?.textlessPosterPath ?? next.posterPath {
                 plan = RemoteImage.plan(path: poster, kind: .poster, width: w, height: h, quality: Self.artQuality)
             } else {
                 plan = RemoteImage.plan(path: next.backdropPath, kind: .backdrop, width: w, height: h, quality: Self.artQuality)
