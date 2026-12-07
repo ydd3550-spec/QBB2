@@ -13,14 +13,35 @@ struct DownloadsView: View {
     var body: some View {
         ScrollView(.vertical) {
             VStack(alignment: .leading, spacing: 18) {
-                Text(L("التنزيلات")).font(Typo.largeTitle()).foregroundStyle(Theme.text)
+                PageTitle(text: L("التنزيلات"))
                     .padding(.horizontal, Theme.pad)
-                    .padding(.top, 8)
+                    .padding(.top, 4)
                 if downloads.list.items.isEmpty {
-                    EmptyStateCard(icon: "arrow.down", title: L("لا توجد تنزيلات بعد"),
-                                   message: L("الأعمال اللي تنزّلها تظهر هنا وتقدر تشاهدها بدون إنترنت"))
-                        .riseIn(0)
-                        .accessibilityIdentifier("downloads.empty")
+                    // QBB2-19 (TryBox): one raised card - a ringed download icon, the title and one line.
+                    VStack(spacing: 10) {
+                        Image(systemName: "arrow.down")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(Theme.text2)
+                            .frame(width: 44, height: 44)
+                            .overlay(Circle().strokeBorder(Color.white.opacity(0.18), lineWidth: 1))
+                            .background(Circle().fill(Color.white.opacity(0.04)))
+                            .padding(.bottom, 4)
+                        Text(L("لا توجد تنزيلات بعد")).font(.system(size: 16, weight: .bold)).foregroundStyle(Theme.text)
+                        Text(L("قم بتنزيل الأفلام والحلقات من صفحة أي عمل للمشاهدة دون اتصال بالإنترنت."))
+                            .font(.system(size: 13)).foregroundStyle(Theme.text3)
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 26)
+                    .padding(.horizontal, 20)
+                    .background(Theme.raised, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.hairline, lineWidth: Theme.hair))
+                    .padding(.horizontal, Theme.pad)
+                    .padding(.top, 20)
+                    .riseIn(0)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("downloads.empty")
                 } else {
                     storage
                     VStack(spacing: 10) {
@@ -145,17 +166,28 @@ struct DownloadRow: View {
         HStack(spacing: 12) {
             Button(action: onPlay) {
                 HStack(spacing: 12) {
+                    // QBB2-19 (TryBox-style list): a 16:9 picture with the title's logo and a play ring when saved.
                     ZStack {
-                        PosterCard(item: record.item, width: 56)
+                        RemoteImage(path: record.item.backdropPath ?? record.item.posterPath,
+                                    kind: record.item.backdropPath == nil ? .poster : .backdrop, width: CGFloat(128), height: CGFloat(72))
+                            .frame(width: 128, height: 72)
+                            .background(Theme.placeholder)
+                        if record.item.backdropPath != nil {
+                            TitleLogo(item: record.item, width: CGFloat(76), height: CGFloat(26)).padding(5)
+                        }
                         if record.state == .done {
                             Image(systemName: "play.fill")
                                 .font(.system(size: 11, weight: .bold))
-                                .foregroundStyle(.black)
-                                .frame(width: 26, height: 26)
-                                .background(Color.white, in: Circle())
+                                .foregroundStyle(.white)
+                                .offset(x: 1)
+                                .frame(width: 30, height: 30)
+                                .background(Color.black.opacity(0.35), in: Circle())
+                                .overlay(Circle().strokeBorder(Color.white, lineWidth: 1.5))
                         }
                     }
-                    .frame(width: 56, height: 84)
+                    .frame(width: 128, height: 72)
+                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Theme.hairline, lineWidth: Theme.hair))
                     VStack(alignment: .leading, spacing: 4) {
                         Text(record.item.title).font(Typo.rowTitle()).foregroundStyle(Theme.text).lineLimit(1)
                         if !detail.isEmpty {
@@ -170,8 +202,8 @@ struct DownloadRow: View {
                         // Same height in every state so the row never grows or shrinks.
                         GeometryReader { g in
                             ZStack(alignment: .leading) {
-                                Capsule().fill(Color.white.opacity(0.14))
-                                Capsule().fill(Color.white).frame(width: max(3, g.size.width * record.fraction))
+                                Capsule().fill(Color.white.opacity(0.18))
+                                Capsule().fill(Theme.red).frame(width: max(3, g.size.width * record.fraction))
                                     .animation(.linear(duration: 0.5), value: record.fraction)
                             }
                         }
@@ -199,11 +231,11 @@ struct DownloadRow: View {
                 }
                     .foregroundStyle(.white)
                     .frame(width: 40, height: 40)
-                    .siteGlass(20)
+                    .liquidGlass(Circle())
                     .frame(width: 44, height: 44)
                     .contentShape(Circle())
             }
-            .buttonStyle(FlatPressStyle(haptic: false))
+            .buttonStyle(JellyPressStyle(haptic: false))
             .shake(shakes)
             .accessibilityLabel(actionLabel)
             .accessibilityIdentifier("downloads.action.\(index)")
