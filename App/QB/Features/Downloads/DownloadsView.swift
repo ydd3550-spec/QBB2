@@ -181,7 +181,8 @@ struct DownloadRow: View {
                                 .foregroundStyle(.white)
                                 .offset(x: 1)
                                 .frame(width: 30, height: 30)
-                                .background(Color.black.opacity(0.35), in: Circle())
+                                // QBB2-19 (Liquid Glass UI Card): a control over a picture is glass on iOS 26; the dark see-through face before.
+                                .glassSurface(Circle(), style: .player) { Circle().fill(Color.black.opacity(0.35)) }
                                 .overlay(Circle().strokeBorder(Color.white, lineWidth: 1.5))
                         }
                     }

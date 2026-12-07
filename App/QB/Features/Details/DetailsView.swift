@@ -151,7 +151,7 @@ private struct DetailsContent: View {
                 DownloadPicker(item: item, season: t.season, episode: t.episode, episodeName: t.name, details: model.details) { pickDownload = nil }
                     .environmentObject(app)
                     .presentationDetents([.large])
-                    .presentationBackground(Theme.layer1)
+                    .glassSheetBackground(Theme.layer1)
                     .presentationCornerRadius(24)
                     .environment(\.layoutDirection, app.language.direction)
             }
@@ -164,7 +164,7 @@ private struct DetailsContent: View {
                 }
             }
             .presentationDetents([.large])
-            .presentationBackground(Theme.layer1)
+            .glassSheetBackground(Theme.layer1)
             .presentationCornerRadius(24)
             .environment(\.layoutDirection, app.language.direction)
             .environment(\.locale, app.language.locale)
@@ -377,6 +377,8 @@ private struct DetailsContent: View {
             .frame(maxWidth: .infinity)
         }
         .padding(.horizontal, 8)
+        // QBB2-19 (Liquid Glass UI Button Group): the four actions share one body of glass on iOS 26.
+        .modifier(ButtonGroupGlass())
     }
 
     private var firstSeason: Int {
@@ -1182,7 +1184,8 @@ private struct EpisodeDownloadIcon: View {
             DownloadRing(state: r?.state, fraction: r?.fraction ?? 0, size: 18)
                 .foregroundStyle(.white)
                 .frame(width: 34, height: 34)
-                .background(Color.black.opacity(0.55), in: Circle())
+                // QBB2-19 (Liquid Glass UI Card): a control over a picture is glass on iOS 26; the dark see-through face before.
+                .glassSurface(Circle(), style: .player) { Circle().fill(Color.black.opacity(0.55)) }
                 .overlay(Circle().strokeBorder(Color.white.opacity(0.18), lineWidth: Theme.hair))
                 .contentShape(Circle())
         }

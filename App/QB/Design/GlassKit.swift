@@ -404,3 +404,41 @@ extension AnyTransition {
         return .opacity.combined(with: .offset(y: -8))
     }
 }
+
+// MARK: - Button group: related actions in one body of glass
+
+/// The web kit's Button Group: the items lie plain in ONE body of interactive glass, and a press on any of them swells
+/// the whole body. iOS 26 only (6 pt more room above and below, 8 pt in from the sides); before, nothing changes.
+struct ButtonGroupGlass: ViewModifier {
+    var radius: CGFloat = 18
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content
+                .padding(.vertical, 6)
+                .glassEffect(Glass.regular.tint(GlassSurfaceStyle.control.tint).interactive(),
+                             in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+                .padding(.horizontal, 8)
+        } else {
+            content
+        }
+    }
+}
+
+// MARK: - Dialog: a sheet-like pane of dark glass
+
+/// The web kit's Dialog pane for the app's own sheets (Settings): on iOS 26 dark Liquid Glass tinted with the
+/// sheet colour, running under the home indicator; the solid sheet colour before.
+struct SheetGlass: View {
+    let solid: Color
+
+    var body: some View {
+        if #available(iOS 26.0, *) {
+            Color.clear
+                .ignoresSafeArea(edges: .bottom)
+                .glassEffect(Glass.regular.tint(solid.opacity(0.82)), in: Rectangle())
+        } else {
+            solid.ignoresSafeArea(edges: .bottom)
+        }
+    }
+}

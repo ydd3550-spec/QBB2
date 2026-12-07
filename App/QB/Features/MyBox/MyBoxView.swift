@@ -348,7 +348,8 @@ struct ContinueCard: View {
                         .font(.system(size: 13, weight: .bold))
                         .foregroundStyle(.white)
                         .frame(width: 28, height: 28)
-                        .background(Color.black.opacity(0.45), in: Circle())
+                        // QBB2-19 (Liquid Glass UI Card): a control over a picture is glass on iOS 26; the dark see-through face before.
+                        .glassSurface(Circle(), style: .player) { Circle().fill(Color.black.opacity(0.45)) }
                         .frame(width: 44, height: 44)
                         .contentShape(Circle())
                 }

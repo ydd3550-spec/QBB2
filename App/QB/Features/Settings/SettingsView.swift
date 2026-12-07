@@ -28,7 +28,8 @@ struct SettingsPanel: View {
                 SettingsView(onClose: { close() }, dragHandle: AnyGesture(sheetDrag(height: travel).map { _ in () }))
                     .frame(width: geo.size.width)
                     .frame(maxHeight: .infinity, alignment: .top)
-                    .background(Theme.layer1.ignoresSafeArea(edges: .bottom))
+                    // QBB2-19 (Liquid Glass UI Dialog): a pane of dark glass on iOS 26 (solid before).
+                    .background { SheetGlass(solid: Theme.layer1) }
                     .clipShape(UnevenRoundedRectangle(topLeadingRadius: Theme.sheetTopRadius, topTrailingRadius: Theme.sheetTopRadius,
                                                       style: .continuous))
                     .overlay(alignment: .top) {

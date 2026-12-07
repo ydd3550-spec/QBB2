@@ -486,7 +486,8 @@ struct TrailerModal: View {
                 .foregroundStyle(.white)
                 .contentTransition(.symbolEffect(.replace))
                 .frame(width: 28, height: 28)
-                .background(Color.black.opacity(0.55), in: Circle())
+                // QBB2-19 (Liquid Glass UI Card): a control over a picture is glass on iOS 26; the dark see-through face before.
+                .glassSurface(Circle(), style: .player) { Circle().fill(Color.black.opacity(0.55)) }
                 .overlay(Circle().strokeBorder(Color.white.opacity(0.28), lineWidth: Theme.hair))
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())

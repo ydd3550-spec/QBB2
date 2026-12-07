@@ -78,7 +78,8 @@ private struct AddonCatalogRow: View {
         .sheet(item: $ownTitle) { m in
             AddonTitleSheet(addon: addon, meta: m) { ownTitle = nil }
                 .presentationDetents([.large])
-                .presentationBackground(Theme.bg)
+                // QBB2-19 (Liquid Glass UI Dialog): the system glass sheet on iOS 26.
+                .glassSheetBackground(Theme.bg)
         }
     }
 

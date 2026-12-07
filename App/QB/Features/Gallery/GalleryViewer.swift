@@ -45,7 +45,8 @@ struct GalleryViewer: View {
                         .foregroundStyle(.white)
                         .padding(.horizontal, 12)
                         .frame(height: 30)
-                        .background(Color.black.opacity(0.55), in: Capsule())
+                        // QBB2-19 (Liquid Glass UI Card): a control over a picture is glass on iOS 26; the dark see-through face before.
+                        .glassSurface(Capsule(), style: .player) { Capsule().fill(Color.black.opacity(0.55)) }
                         .environment(\.layoutDirection, .leftToRight)
                         .accessibilityIdentifier("gallery.counter")
                     Spacer()
