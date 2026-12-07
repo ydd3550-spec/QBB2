@@ -1277,7 +1277,7 @@ struct PlayerRoundButton: View {
                     .opacity(busy ? 0 : 1)
                     .transaction { $0.animation = nil }
                 if busy {
-                    RingSpinner(size: (size * 0.36).rounded())
+                    RingSpinner(size: (size * 0.36).rounded(), tint: Theme.red)
                 }
             }
                 .frame(width: size, height: size)

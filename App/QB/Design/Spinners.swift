@@ -67,6 +67,8 @@ struct SiteSpinner: View {
 struct RingSpinner: View {
     var dark = false
     var size: CGFloat? = nil
+    /// QBB2-18: the turning arc's colour (the player's red, as in TryBox); nil = the base colour.
+    var tint: Color? = nil
 
     var body: some View {
         let s = size ?? (dark ? 18 : 22)
@@ -78,7 +80,7 @@ struct RingSpinner: View {
                 Circle().stroke(base.opacity(dark ? 0.2 : 0.25), lineWidth: 2.5)
                 Circle()
                     .trim(from: 0, to: 0.25)
-                    .stroke(base, style: StrokeStyle(lineWidth: 2.5, lineCap: .butt))
+                    .stroke(tint ?? base, style: StrokeStyle(lineWidth: 2.5, lineCap: .butt))
                     .rotationEffect(.degrees(-135))
             }
             .padding(1.25)
@@ -96,6 +98,8 @@ struct RingSpinner: View {
 struct LoadingLine: View {
     var width: CGFloat = 176
     var height: CGFloat = 4
+    /// QBB2-18: the moving segment's colour (TryBox's loading screen uses its red).
+    var tint: Color = .white
 
     static let period: Double = 1.8
     static let segment: CGFloat = 0.29
@@ -123,7 +127,7 @@ struct LoadingLine: View {
                     var stops: [Gradient.Stop] = []
                     for k in 0...40 {
                         let x = CGFloat(k) / 40
-                        stops.append(.init(color: .white.opacity(Self.alpha(at: x, centre: 0.5) * pulse), location: x))
+                        stops.append(.init(color: tint.opacity(Self.alpha(at: x, centre: 0.5) * pulse), location: x))
                     }
                     g.fill(Path(CGRect(x: 0, y: 0, width: w, height: h)),
                            with: .linearGradient(Gradient(stops: stops), startPoint: .zero, endPoint: CGPoint(x: w, y: 0)))
@@ -134,7 +138,7 @@ struct LoadingLine: View {
                     var stops: [Gradient.Stop] = []
                     for k in 0...64 {
                         let x = CGFloat(k) / 64
-                        stops.append(.init(color: .white.opacity(Self.alpha(at: x, centre: c)), location: x))
+                        stops.append(.init(color: tint.opacity(Self.alpha(at: x, centre: c)), location: x))
                     }
                     g.fill(Path(CGRect(x: 0, y: 0, width: w, height: h)),
                            with: .linearGradient(Gradient(stops: stops), startPoint: .zero, endPoint: CGPoint(x: w, y: 0)))

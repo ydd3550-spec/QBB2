@@ -41,6 +41,10 @@ struct PreparingView: View {
         return paths.prefix(6).map { (path: $0, kind: TMDBImage.Kind.backdrop) }
     }
 
+    /// QBB2-18: the title's art no longer cycles behind the first preparing (TryBox shows a black screen). Kept as
+    /// a switch so it can come back in one place.
+    static let artBehind = false
+
     static func episodeLine(_ r: PlaybackRequest) -> String? {
         guard let s = r.season, let e = r.episode else { return nil }
         let base = L("الموسم %@ · الحلقة %@", "\(s)", "\(e)")
@@ -59,7 +63,7 @@ struct PreparingView: View {
                     .position(x: geo.size.width / 2 + (geo.safeAreaInsets.trailing - geo.safeAreaInsets.leading) / 2,
                               y: geo.size.height / 2 + (geo.safeAreaInsets.bottom - geo.safeAreaInsets.top) / 2)
                 VStack(spacing: landscape ? 14 : 18) {
-                    titleArt(width: min(geo.size.width * (landscape ? 0.42 : 0.72), 380), height: landscape ? 96 : 110)
+                    titleArt(width: min(geo.size.width * (landscape ? 0.46 : 0.76), 400), height: landscape ? 110 : 128)
                     if let line = Self.episodeLine(request) {
                         Text(line)
                             .font(.system(size: 13, weight: .semibold))
@@ -96,7 +100,8 @@ struct PreparingView: View {
 
                 VStack {
                     HStack {
-                        PlayerRoundButton(icon: "xmark", size: 40, label: L("إغلاق")) { onClose() }
+                        // QBB2-18 (TryBox): a back chevron in the leading corner (right in Arabic).
+                        PlayerRoundButton(icon: "chevron.backward", size: 40, label: L("رجوع")) { onClose() }
                             .accessibilityIdentifier("prepare.close")
                             .opacity(switching ? 0 : 1)
                             .allowsHitTesting(!switching)
@@ -133,16 +138,23 @@ struct PreparingView: View {
                 // The film's own picture, slowly moving (Ken Burns), so he sees the film he was watching.
                 KenBurnsFrame(image: frame, size: size)
                     .transition(.opacity)
-            } else if !list.isEmpty {
+            } else if !list.isEmpty, Self.artBehind {
                 let a = list[slide % list.count]
                 KenBurnsImage(path: a.path, kind: a.kind, size: size)
                     .id("\(slide)-\(a.path)")
                     .transition(.opacity)
             }
-            Color.black.opacity(switching ? 0.38 : 0.52)
-            RadialGradient(colors: [.clear, .black.opacity(0.9)], center: .center,
-                           startRadius: min(size.width, size.height) * 0.25, endRadius: max(size.width, size.height) * 0.72)
-            LinearGradient(colors: [.clear, .black.opacity(0.7)], startPoint: .center, endPoint: .bottom)
+            if switching {
+                Color.black.opacity(0.38)
+                RadialGradient(colors: [.clear, .black.opacity(0.9)], center: .center,
+                               startRadius: min(size.width, size.height) * 0.25, endRadius: max(size.width, size.height) * 0.72)
+                LinearGradient(colors: [.clear, .black.opacity(0.7)], startPoint: .center, endPoint: .bottom)
+            } else {
+                // QBB2-18 (TryBox): a plain black screen with a faint grey glow behind the logo - no picture behind,
+                // so nothing soft or half-loaded ever shows while it prepares.
+                RadialGradient(colors: [Color(white: 0.09), .black], center: .center,
+                               startRadius: 0, endRadius: max(size.width, size.height) * 0.6)
+            }
         }
         .clipped()
         .allowsHitTesting(false)
@@ -240,7 +252,7 @@ struct PreparingView: View {
                 // QBB2-13: the same loading line as when the film first opens (it only ever moves forward). The bar
                 // used here before was driven by steps (0.1, 0.35, 1) and, mid-film, first shrank back from the full
                 // width it had at the start, so it looked like it went backwards and forwards.
-                LoadingLine(width: 176)
+                LoadingLine(width: 176, height: 3, tint: Theme.red)
                     .accessibilityIdentifier("prepare.bar")
                 if let line = targetLine {
                     Text(line)
@@ -257,7 +269,7 @@ struct PreparingView: View {
                         .accessibilityIdentifier("prepare.target")
                 }
             } else {
-                LoadingLine(width: 176)
+                LoadingLine(width: 176, height: 3, tint: Theme.red)
                 SourcePill(number: player.sourceNumber, status: statusLine,
                            logo: player.attempt.map { ServiceLogo.addonLogo($0.addonID) } ?? nil,
                            letter: player.attempt.map { String($0.addonName.prefix(1)) })
@@ -435,7 +447,7 @@ private struct SourcePill: View {
             TimelineView(.animation(paused: reduce)) { ctx in
                 let t = ctx.date.timeIntervalSinceReferenceDate
                 let o = reduce ? 1 : 0.55 + 0.45 * (0.5 + 0.5 * sin(2 * .pi * t / 1.4))
-                Circle().fill(Color.white).frame(width: 6, height: 6).opacity(o)
+                Circle().fill(Theme.red).frame(width: 6, height: 6).opacity(o)
             }
             .frame(width: 6, height: 6)
             if let letter { ServiceLogo(url: logo, letter: letter, size: 16) }
