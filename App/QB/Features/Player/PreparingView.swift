@@ -195,7 +195,7 @@ struct PreparingView: View {
     private var targetLine: String? {
         guard let t = player.switchTarget else { return nil }
         let q = t.qualityLabel ?? L("جودة غير معروفة")
-        return L("جارٍ تحميل %@", "\(q) · \(t.addonName)")
+        return Self.line([L("جارٍ تحميل %@", Self.isolate("\(q) · \(t.addonName)"))])
     }
 
     /// QBB2-14: the step the preparing is at, in plain words: the add-ons answering, the links found, then the one
@@ -203,9 +203,9 @@ struct PreparingView: View {
     private var statusLine: String {
         if let s = player.attempt {
             let head = L("يجرب المصدر %@ من %@", "\(max(1, player.sourceNumber))", "\(max(player.sourceNumber, player.found))")
-            if let note = player.attemptNote { return head + " · " + note }
+            if let note = player.attemptNote { return Self.line([head, note]) }
             let q = s.quality.map { $0 >= 2000 ? "4K" : "\($0)p" } ?? L("جودة غير معروفة")
-            return [head, q, s.addonName, Self.kind(s.url)].joined(separator: " · ")
+            return Self.line([head, Self.isolate(q), Self.isolate(s.addonName), Self.kind(s.url)])
         }
         guard player.phase == .searching || player.phase == .checking else { return "" }
         if player.addonsAsked > 0, player.answeredCount < player.addonsAsked {
@@ -217,9 +217,19 @@ struct PreparingView: View {
 
     /// "تورنت عبر Real-Debrid" for a torrent played through a debrid service, else "رابط مباشر".
     static func kind(_ url: URL) -> String {
-        if LinkCheck.isMagnet(url) { return L("تورنت عبر %@", DebridStore.shared.active?.service.name ?? "Debrid") }
-        if LinkCheck.isTorrent(url) { return L("تورنت عبر %@", LinkCheck.debridService(of: url) ?? "Debrid") }
+        if LinkCheck.isMagnet(url) { return L("تورنت عبر %@", isolate(DebridStore.shared.active?.service.name ?? "Debrid")) }
+        if LinkCheck.isTorrent(url) { return L("تورنت عبر %@", isolate(LinkCheck.debridService(of: url) ?? "Debrid")) }
         return L("رابط مباشر")
+    }
+
+    /// QBB2-16: a Latin part (an add-on's name, "1080p", "3.2 MB/s") kept whole inside the Arabic line (Unicode
+    /// first-strong isolate), so the line never reorders into "من63" or pushes the numbers around.
+    static func isolate(_ s: String) -> String { "\u{2068}" + s + "\u{2069}" }
+
+    /// The parts joined with " · ", starting in the app's own direction (a right-to-left mark in Arabic).
+    static func line(_ parts: [String]) -> String {
+        let text = parts.filter { !$0.isEmpty }.joined(separator: " · ")
+        return L10n.language == .arabic ? "\u{200F}" + text : text
     }
 
     private var progressBlock: some View {
@@ -235,8 +245,12 @@ struct PreparingView: View {
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Theme.text)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                        .truncationMode(.tail)
+                        .environment(\.layoutDirection, L10n.language.direction)
                         .padding(.horizontal, 14)
                         .frame(height: 30)
+                        .frame(maxWidth: 420)
                         .background(SiteGlass(shape: Capsule()))
                         .accessibilityIdentifier("prepare.target")
                 }
@@ -395,7 +409,7 @@ private struct KenBurnsImage: View {
 
 /// A dark glass capsule with a small white dot that breathes gently (Reduce Motion: still). At open it says
 /// "جارٍ تجهيز البث..."; after about 1 s the words cross-fade to "جارٍ التحميل من المصدر N..." (N = the source being
-/// opened now: 1, then 2...). Fixed height; its width eases to the new words, nothing else moves.
+/// opened now: 1, then 2...). Fixed height and a capped width (QBB2-16); nothing else moves.
 private struct SourcePill: View {
     let number: Int
     /// QBB2-14: the step in words (add-ons, links found, the link being tried); empty = the old wording.
@@ -416,20 +430,25 @@ private struct SourcePill: View {
                 Circle().fill(Color.white).frame(width: 6, height: 6).opacity(o)
             }
             .frame(width: 6, height: 6)
+            // QBB2-16: one line that never leaves its capsule: the pill is at most 420 pt wide (less when the
+            // screen gives less), the words shrink a little and then end in "…", in the app's own direction. The
+            // words swap without animating the pill's size (the old width animation left the dot over the text).
             Text(words)
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(Theme.text)
                 .monospacedDigit()
                 .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                .truncationMode(.middle)
-                .fixedSize(horizontal: status.isEmpty, vertical: false)
-                .contentTransition(.opacity)
+                .minimumScaleFactor(0.7)
+                .truncationMode(.tail)
+                .multilineTextAlignment(.center)
+                .layoutPriority(1)
+                .environment(\.layoutDirection, L10n.language.direction)
         }
         .padding(.horizontal, 14)
         .frame(height: 30)
+        .frame(maxWidth: 420)
         .background(SiteGlass(shape: Capsule()))
-        .animation(.easeInOut(duration: 0.35), value: words)
+        .transaction { $0.animation = nil }
         .task {
             try? await Task.sleep(nanoseconds: 1_000_000_000)
             loading = true
