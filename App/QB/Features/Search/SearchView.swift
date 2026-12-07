@@ -33,7 +33,7 @@ struct SearchView: View {
     var body: some View {
         ScrollView(.vertical) {
             VStack(alignment: .leading, spacing: 16) {
-                Text(L("بحث")).font(Typo.largeTitle()).foregroundStyle(Theme.text)
+                Text(L("بحث")).font(.system(size: 28, weight: .heavy)).foregroundStyle(Theme.text)
                     .padding(.horizontal, Theme.pad)
                     .padding(.top, 8)
                 field
@@ -63,7 +63,7 @@ struct SearchView: View {
 
     private var field: some View {
         HStack(spacing: 12) {
-            Image(systemName: "magnifyingglass").font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.text2)
+            Image(systemName: "magnifyingglass").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.text3)
             TextField("", text: $query, prompt: Text(L("ابحث عن أفلام ومسلسلات وممثلين…")).foregroundStyle(Theme.text3))
                 .font(.system(size: 16, weight: .medium))
                 .foregroundStyle(Theme.text)
@@ -91,11 +91,12 @@ struct SearchView: View {
                 .transition(.opacity)
             }
         }
-        .padding(.horizontal, 16)
-        .frame(height: 48)
-        .background(Theme.layer2, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
-            .strokeBorder(focused ? Color.white.opacity(0.4) : Theme.hairline, lineWidth: focused ? 1 : 0.5))
+        .padding(.horizontal, 14)
+        .frame(height: 44)
+        // QBB2-17 (TryBox): a plain grey field.
+        .background(Color(white: 0.15), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
+            .strokeBorder(focused ? Color.white.opacity(0.35) : Color.clear, lineWidth: 1))
         .animation(Motion.quickFade, value: focused)
         .padding(.horizontal, Theme.pad)
     }
@@ -376,7 +377,8 @@ private struct PersonChip: View {
     }
 }
 
-/// Result row: wide thumbnail, title, meta, chevron circle. Opens Details as a card sheet.
+/// Result row (QBB2-17, TryBox): a wide thumbnail, the title with a short meta line, and a play circle at the far
+/// side. Opens Details as a card sheet.
 struct ResultRow: View {
     let item: MediaItem
     var identifier: String? = nil
@@ -384,23 +386,23 @@ struct ResultRow: View {
     var body: some View {
         CardLink(item: item, source: "search|\(item.id)", identifier: identifier) {
             HStack(spacing: 12) {
-                RemoteImage(path: item.backdropPath ?? item.posterPath, kind: item.backdropPath == nil ? .poster : .backdrop, width: 132, height: 74)
-                    .frame(width: 132, height: 74)
+                RemoteImage(path: item.backdropPath ?? item.posterPath, kind: item.backdropPath == nil ? .poster : .backdrop, width: 120, height: 68)
+                    .frame(width: 120, height: 68)
                     .background(Theme.placeholder)
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(item.title).font(Typo.rowTitle()).foregroundStyle(Theme.text).lineLimit(2)
+                    .overlay { if item.backdropPath == nil && item.posterPath == nil { TitleFallback(title: item.title, year: item.year) } }
+                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(item.title).font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(2)
                         .multilineTextAlignment(.leading)
-                    Text(MetaLine.short(item)).readingFont(13, weight: .medium, relativeTo: .subheadline)
-                        .foregroundStyle(Theme.text2).lineLimit(1)
+                    Text(MetaLine.short(item)).readingFont(12, weight: .medium, relativeTo: .footnote)
+                        .foregroundStyle(Theme.text3).lineLimit(1)
                 }
                 Spacer(minLength: 8)
-                Image(systemName: "chevron.forward")
-                    .font(.system(size: 13, weight: .bold))
+                Image(systemName: "play.fill")
+                    .font(.system(size: 11, weight: .bold))
                     .foregroundStyle(Theme.text)
                     .frame(width: 32, height: 32)
-                    .overlay(Circle().strokeBorder(Theme.hairlineStrong, lineWidth: 1))
+                    .overlay(Circle().strokeBorder(Color.white.opacity(0.85), lineWidth: 1.2))
             }
             .contentShape(Rectangle())
         }
