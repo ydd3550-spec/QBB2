@@ -47,7 +47,7 @@ struct PlayerSegmentsLayer: View {
         .padding(.trailing, 24)
         // QBB2-19: clear of the time bar (bottom 6 + chips 36 + 10 + scrubber ~54 = ~106) with a 20 pt gap,
         // lined up with the scrubber's right end; it sat on the bar before.
-        .padding(.bottom, raised ? 126 : 28)
+        .padding(.bottom, raised ? 118 : 24)
         .environment(\.layoutDirection, .leftToRight)
         .animation(Motion.fade, value: skip?.end)
         .animation(Motion.fade, value: next)
@@ -68,13 +68,13 @@ struct PlayerSegmentsLayer: View {
         } label: {
             HStack(spacing: 8) {
                 Text(s.kind == .intro ? L("تخطي المقدمة") : L("تخطي الملخص"))
-                    .font(.system(size: 15, weight: .bold))
+                    .font(.system(size: 13, weight: .semibold))
                     .lineLimit(1)
-                Image(systemName: "forward.fill").font(.system(size: 13, weight: .bold))
+                Image(systemName: "forward.fill").font(.system(size: 11, weight: .bold))
             }
             .foregroundStyle(.white)
-            .padding(.horizontal, 18)
-            .frame(height: 44)
+            .padding(.horizontal, 14)
+            .frame(height: 34)
             .background(PlayerChrome.glass(Capsule()))
             .contentShape(Capsule())
         }
@@ -97,9 +97,9 @@ struct PlayerSegmentsLayer: View {
                 Haptics.tick()
             } label: {
                 Image(systemName: "xmark")
-                    .font(.system(size: 13, weight: .bold))
+                    .font(.system(size: 11, weight: .bold))
                     .foregroundStyle(.white)
-                    .frame(width: 44, height: 44)
+                    .frame(width: 34, height: 34)
                     .background(PlayerChrome.glass(Circle()))
                     .contentShape(Circle())
             }
@@ -120,15 +120,15 @@ struct PlayerSegmentsLayer: View {
                             .animation(.linear(duration: 0.3), value: countdown)
                         Image(systemName: "forward.end.fill").font(.system(size: 10, weight: .heavy))
                     }
-                    .frame(width: 26, height: 26)
+                    .frame(width: 22, height: 22)
                     Text(L("الحلقة الجاية"))
-                        .font(.system(size: 15, weight: .bold))
+                        .font(.system(size: 13, weight: .semibold))
                         .lineLimit(1)
                 }
                 .foregroundStyle(.black)
                 .padding(.leading, 10)
-                .padding(.trailing, 18)
-                .frame(height: 44)
+                .padding(.trailing, 14)
+                .frame(height: 34)
                 .background(Color.white, in: Capsule())
                 .contentShape(Capsule())
             }

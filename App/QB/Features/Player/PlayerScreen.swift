@@ -336,16 +336,16 @@ struct PlayerScreen: View {
     /// connection state up to three times; here it is only ever this chip). The title truncates; nothing overlaps.
     private var topBar: some View {
         HStack(spacing: 10) {
-            PlayerRoundButton(icon: "chevron.backward", size: 40, label: L("رجوع")) { close() }
+            PlayerRoundButton(icon: "chevron.backward", size: 36, label: L("رجوع")) { close() }
                 .accessibilityIdentifier("player.close")
             VStack(alignment: .leading, spacing: 2) {
                 Text(request.item.title)
-                    .font(.system(size: 17, weight: .bold))
+                    .font(.system(size: 15, weight: .bold))
                     .foregroundStyle(Theme.text)
                     .lineLimit(1)
                 if let line = PreparingView.episodeLine(request) {
                     Text(line)
-                        .font(.system(size: 13, weight: .medium))
+                        .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(Theme.text2)
                         .lineLimit(1)
                 }
@@ -385,13 +385,13 @@ struct PlayerScreen: View {
             .opacity(player.phase == .playing || player.phase == .switching ? 1 : 0.4)
             if player.engineName == "AVPlayer" {
                 AirPlayButton()
-                    .frame(width: 44, height: 40)
+                    .frame(width: 40, height: 36)
                     .accessibilityLabel("AirPlay")
                     .accessibilityIdentifier("player.airplay")
             }
         }
         .padding(.horizontal, 2)
-        .frame(height: 40)
+        .frame(height: 36)
         .background(PlayerChrome.glass(Capsule()))
         .environment(\.layoutDirection, .leftToRight)
     }
@@ -402,10 +402,10 @@ struct PlayerScreen: View {
             action()
         } label: {
             Image(systemName: icon)
-                .font(.system(size: 15, weight: .semibold))
+                .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(.white)
                 .contentTransition(.identity)
-                .frame(width: 44, height: 40)
+                .frame(width: 40, height: 36)
                 .contentShape(Rectangle())
         }
         .buttonStyle(FlatPressStyle(haptic: false))
@@ -498,12 +498,12 @@ struct PlayerScreen: View {
     private func chromeButton(icon: String, title: String, id: String, open: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 6) {
-                Image(systemName: icon).font(.system(size: 13, weight: .semibold))
-                Text(title).font(.system(size: 14, weight: .semibold)).lineLimit(1)
+                Image(systemName: icon).font(.system(size: 12, weight: .semibold))
+                Text(title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
             }
             .foregroundStyle(.white)
-            .padding(.horizontal, 14)
-            .frame(height: 36)
+            .padding(.horizontal, 12)
+            .frame(height: 32)
             .background(PlayerChrome.glass(Capsule()))
             .contentShape(Capsule())
             .opacity(open ? 0 : 1)
@@ -513,17 +513,17 @@ struct PlayerScreen: View {
     }
 
     private var transport: some View {
-        HStack(spacing: 56) {
+        HStack(spacing: 48) {
             // QBB2-16: the button itself bounces on a tap (before, only the double tap did), and rings when its seek
             // has not landed after a moment.
-            PlayerRoundButton(icon: "gobackward.10", size: 52, label: L("رجوع 10 ثواني"), bounce: backBounce,
+            PlayerRoundButton(icon: "gobackward.10", size: 46, label: L("رجوع 10 ثواني"), bounce: backBounce,
                               busy: player.seekBusy == -1) {
                 backBounce += 1
                 player.skip(-10)
                 scheduleHide()
             }
             .accessibilityIdentifier("player.back10")
-            PlayerRoundButton(icon: player.isPlaying ? "pause.fill" : "play.fill", size: 72,
+            PlayerRoundButton(icon: player.isPlaying ? "pause.fill" : "play.fill", size: 62,
                               label: player.isPlaying ? L("إيقاف مؤقت") : L("تشغيل"),
                               busy: playBusy) {
                 player.togglePlay()
@@ -531,7 +531,7 @@ struct PlayerScreen: View {
             }
             .accessibilityIdentifier("player.playPause")
             .accessibilityValue(playBusy ? "busy" : "idle")
-            PlayerRoundButton(icon: "goforward.10", size: 52, label: L("تقديم 10 ثواني"), bounce: fwdBounce,
+            PlayerRoundButton(icon: "goforward.10", size: 46, label: L("تقديم 10 ثواني"), bounce: fwdBounce,
                               busy: player.seekBusy == 1) {
                 fwdBounce += 1
                 player.skip(10)
