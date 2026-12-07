@@ -128,7 +128,7 @@ struct SettingsView: View {
         VStack(spacing: 0) {
             // QBB2-17 (TryBox): the title and a × on the sheet's header; pulling the header down closes it.
             HStack(spacing: 8) {
-                Text(L("الإعدادات")).font(.system(size: 22, weight: .heavy)).foregroundStyle(Theme.text)
+                Text(L("الإعدادات")).font(.system(size: 24, weight: .heavy)).foregroundStyle(Theme.text)
                 Spacer()
                 CircleButton(icon: "xmark", size: 32, solid: true) { onClose() }
                     .accessibilityLabel(L("إغلاق"))
@@ -166,7 +166,7 @@ struct SettingsView: View {
                                 Image(systemName: "chevron.forward").font(.system(size: 13, weight: .bold)).foregroundStyle(Theme.text3)
                             }
                             .padding(.horizontal, 14)
-                            .frame(height: 64)
+                            .frame(height: 68)
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(FlatPressStyle())
@@ -228,9 +228,13 @@ struct SettingsView: View {
                         clearHistoryRow
                         divider
                         row(icon: "info.circle", title: L("الإصدار")) {
+                            // TryBox: the version in monospace on a small dark pill.
                             Text(Services.version)
                                 .font(.system(size: 13, weight: .semibold, design: .monospaced))
                                 .foregroundStyle(Theme.text)
+                                .padding(.horizontal, 10)
+                                .frame(height: 28)
+                                .background(Theme.control2, in: Capsule())
                                 .environment(\.layoutDirection, .leftToRight)
                         }
                     }
@@ -268,17 +272,17 @@ struct SettingsView: View {
     private func card<C: View>(@ViewBuilder _ content: () -> C) -> some View {
         content()
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.layer2, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.hairline, lineWidth: Theme.hair))
+            .background(Theme.raised, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.hairline, lineWidth: Theme.hair))
     }
 
-    /// QBB2-17: a red icon on a dark red rounded square.
+    /// QBB2-19 (TryBox): a red icon on a small round dark-red wash.
     private func badge(_ icon: String) -> some View {
         Image(systemName: icon)
             .font(.system(size: 14, weight: .semibold))
             .foregroundStyle(Theme.red)
-            .frame(width: 34, height: 34)
-            .background(Theme.redWash, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .frame(width: 32, height: 32)
+            .background(Theme.redWash, in: Circle())
     }
 
     /// The app's card at the top (TryBox has a profile here; the app has no accounts, so it shows the app and says
@@ -286,9 +290,9 @@ struct SettingsView: View {
     private var profileCard: some View {
         card {
             HStack(spacing: 12) {
-                QLogoMark(progress: 1, size: 30)
-                    .frame(width: 52, height: 52)
-                    .background(Theme.red, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                QLogoMark(progress: 1, size: 32)
+                    .frame(width: 56, height: 56)
+                    .background(Theme.red, in: Squircle.shape(56))
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(verbatim: "mov").font(.system(size: 18, weight: .heavy)).foregroundStyle(Theme.text)
