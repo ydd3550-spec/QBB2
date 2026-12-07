@@ -189,3 +189,27 @@ public enum ArtFrame {
         return Insets(left: min(left, w / 5), right: min(right, w / 5), top: min(top, h / 5), bottom: min(bottom, h / 5))
     }
 }
+
+/// QBB2-16: a flag shown next to a language in the subtitle and sound lists (display only). A language is not a
+/// country, so one usual flag per language is used. (StreamRanking's table goes the other way, country → language
+/// for reading release names, where "AR" is Argentina; it is not used for this.)
+public enum LanguageFlag {
+    static let flags: [String: String] = [
+        "ar": "🇸🇦", "en": "🇺🇸", "tr": "🇹🇷", "fr": "🇫🇷", "es": "🇪🇸", "pt": "🇵🇹", "pb": "🇧🇷", "de": "🇩🇪", "it": "🇮🇹",
+        "ru": "🇷🇺", "hi": "🇮🇳", "ur": "🇵🇰", "fa": "🇮🇷", "he": "🇮🇱", "ja": "🇯🇵", "ko": "🇰🇷", "zh": "🇨🇳", "el": "🇬🇷",
+        "nl": "🇳🇱", "sv": "🇸🇪", "da": "🇩🇰", "no": "🇳🇴", "nb": "🇳🇴", "fi": "🇫🇮", "pl": "🇵🇱", "cs": "🇨🇿", "ro": "🇷🇴",
+        "hu": "🇭🇺", "uk": "🇺🇦", "id": "🇮🇩", "ms": "🇲🇾", "th": "🇹🇭", "vi": "🇻🇳", "bn": "🇧🇩", "ta": "🇮🇳", "te": "🇮🇳",
+        "ml": "🇮🇳", "kn": "🇮🇳", "hr": "🇭🇷", "sr": "🇷🇸", "sl": "🇸🇮", "bg": "🇧🇬", "sk": "🇸🇰", "ku": "🇮🇶", "az": "🇦🇿",
+        "sq": "🇦🇱", "bs": "🇧🇦", "et": "🇪🇪", "lv": "🇱🇻", "lt": "🇱🇹", "ka": "🇬🇪", "hy": "🇦🇲", "tl": "🇵🇭", "sw": "🇰🇪",
+        "pa": "🇮🇳", "mk": "🇲🇰", "is": "🇮🇸", "ca": "🇪🇸",
+    ]
+
+    /// The flag for a language as any list writes it ("ar", "ara", "Arabic", "pob" / "pt-BR" → 🇧🇷); 🌐 when unknown.
+    public static func emoji(for raw: String?) -> String {
+        guard let raw, !raw.isEmpty else { return "🌐" }
+        let t = raw.lowercased()
+        if ["pob", "pt-br", "pt_br", "ptbr", "brazilian", "brazilian portuguese", "brazilian_portuguese"].contains(t) { return "🇧🇷" }
+        guard let code = TrackName.languageCode(t) ?? (flags[t] != nil ? t : nil) else { return "🌐" }
+        return flags[code] ?? "🌐"
+    }
+}

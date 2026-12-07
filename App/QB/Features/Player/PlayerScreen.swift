@@ -452,10 +452,12 @@ struct PlayerScreen: View {
         let rows: Int
         if kind == .audio {
             rows = max(1, player.audioTracks.count)
+        } else if subFolder == Self.othersID {
+            rows = menu.others.count + 1
         } else if let f = subFolder {
             rows = (folders.first { $0.code == f }?.items.count ?? 0) + 1
         } else {
-            rows = folders.count + 1 + (noArabic ? 1 : 0)
+            rows = menu.pinned.count + (menu.others.isEmpty ? 0 : 1) + 1 + (noArabic ? 1 : 0)
         }
         let onLeft = anchor.midX < screen.width / 2
         let x0 = onLeft ? anchor.minX : anchor.maxX - Self.listWidth
@@ -489,18 +491,24 @@ struct PlayerScreen: View {
         SubtitleFolders.group(languages: Array(player.subtitles.dropFirst()).map(\.lang), preferred: subtitlePrefs.settings.language)
     }
 
+    /// QBB2-16: عربي, English and تركي at the top, every other language inside "لغات أخرى".
+    private var menu: (pinned: [SubtitleFolder], others: [SubtitleFolder]) { SubtitleMenu.top(folders) }
+    private static let othersID = "__others"
+
     @ViewBuilder
     private func list(kind: ListKind, listHeight: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 if kind == .subtitles, subFolder != nil {
                     PlayerRoundButton(icon: direction == .rightToLeft ? "chevron.right" : "chevron.left", size: 28, label: L("رجوع")) {
-                        withAnimation(Motion.smoothOut(0.25)) { subFolder = nil }
+                        // A language inside "لغات أخرى" goes back to that list; the rest to the top.
+                        let inOthers = menu.others.contains { $0.code == subFolder }
+                        withAnimation(Motion.smoothOut(0.25)) { subFolder = inOthers ? Self.othersID : nil }
                     }
                     .frame(width: 30, height: 30)
                     .accessibilityIdentifier("subs.folderBack")
                 }
-                Text(kind == .audio ? L("الصوت") : (subFolder.map { folderName($0) } ?? L("الترجمة")))
+                Text(kind == .audio ? L("الصوت") : (subFolder.map { $0 == Self.othersID ? L("لغات أخرى") : folderTitle($0) } ?? L("الترجمة")))
                     .font(.system(size: 16, weight: .bold))
                     .foregroundStyle(Theme.text)
                     .lineLimit(1)
@@ -520,11 +528,17 @@ struct PlayerScreen: View {
                     VStack(spacing: 4) {
                         if kind == .audio {
                             ForEach(Array(player.audioTracks.enumerated()), id: \.element.id) { i, t in
-                                trackRow(name: t.name, caption: player.audioSwitching == t.id ? L("جارٍ التبديل…") : nil,
+                                trackRow(name: LanguageFlag.emoji(for: t.lang) + " " + t.name,
+                                         caption: player.audioSwitching == t.id ? L("جارٍ التبديل…") : nil,
                                          on: t.id == player.currentAudio) {
                                     player.selectAudio(t.id)
                                 }
                                 .accessibilityIdentifier("audio.track.\(i)")
+                            }
+                        } else if subFolder == Self.othersID {
+                            ForEach(Array(menu.others.enumerated()), id: \.element.id) { i, f in
+                                folderRow(f)
+                                    .accessibilityIdentifier("subs.otherFolder.\(i)")
                             }
                         } else if let f = subFolder, let folder = folders.first(where: { $0.code == f }) {
                             let files = Array(player.subtitles.dropFirst())
@@ -565,9 +579,13 @@ struct PlayerScreen: View {
                                 .accessibilityElement(children: .combine)
                                 .accessibilityIdentifier("subs.noArabic")
                             }
-                            ForEach(Array(folders.enumerated()), id: \.element.id) { i, f in
+                            ForEach(Array(menu.pinned.enumerated()), id: \.element.id) { i, f in
                                 folderRow(f)
                                     .accessibilityIdentifier("subs.folder.\(i)")
+                            }
+                            if !menu.others.isEmpty {
+                                othersRow
+                                    .accessibilityIdentifier("subs.folder.others")
                             }
                             subtitleControls
                         }
@@ -584,7 +602,47 @@ struct PlayerScreen: View {
 
     private func folderName(_ code: String) -> String {
         if code == "und" { return L("لغة غير معروفة") }
-        return PlayerController.languageName(code) ?? code.uppercased()
+        // QBB2-16: the three at the top, as he names them.
+        switch code {
+        case "ar": return L("عربي")
+        case "en": return "English"
+        case "tr": return L("تركي")
+        default: return PlayerController.languageName(code) ?? code.uppercased()
+        }
+    }
+
+    /// The folder's name with its flag (QBB2-16).
+    private func folderTitle(_ code: String) -> String { LanguageFlag.emoji(for: code) + " " + folderName(code) }
+
+    /// QBB2-16: "لغات أخرى": every other language, one folder each, a level down.
+    private var othersRow: some View {
+        let files = Array(player.subtitles.dropFirst())
+        let playing = menu.others.contains { f in f.items.contains { files.indices.contains($0) && files[$0].id == player.currentSubtitle } }
+        return Button {
+            Haptics.tick()
+            withAnimation(Motion.smoothOut(0.25)) { subFolder = Self.othersID }
+        } label: {
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("🌐 " + L("لغات أخرى")).font(.system(size: 14, weight: playing ? .bold : .semibold)).lineLimit(1)
+                    Text(L("%@ لغة · %@ ملف", "\(menu.others.count)", "\(SubtitleMenu.othersCount(menu.others))"))
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(Theme.text3)
+                }
+                Spacer(minLength: 4)
+                if playing { Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)) }
+                Image(systemName: direction == .rightToLeft ? "chevron.left" : "chevron.right")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(Theme.text2)
+            }
+            .foregroundStyle(Color.white)
+            .padding(.horizontal, 12)
+            .frame(maxWidth: .infinity)
+            .frame(height: 44)
+            .background(Color.white.opacity(playing ? 0.16 : 0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+        .buttonStyle(FlatPressStyle(haptic: false))
     }
 
     /// QBB2-16: the row's small line: fetching, could not fetch, matched to the file, or where it came from.
@@ -610,7 +668,7 @@ struct PlayerScreen: View {
         } label: {
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(folderName(f.code)).font(.system(size: 14, weight: playing ? .bold : .semibold)).lineLimit(1)
+                    Text(folderTitle(f.code)).font(.system(size: 14, weight: playing ? .bold : .semibold)).lineLimit(1)
                     Text(L("%@ ملف", "\(f.items.count)"))
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(Theme.text3)

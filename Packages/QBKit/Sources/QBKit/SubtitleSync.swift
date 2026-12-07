@@ -307,3 +307,22 @@ public enum FileHash {
         return String(format: "%016llx", h)
     }
 }
+
+/// QBB2-16: the subtitle list's first level: Arabic, English and Turkish each as their own folder (every provider's
+/// files of that language together, each file its own row), then "لغات أخرى" holding one folder per other
+/// language (the most files first, unknown last). Folders with no files are not shown.
+public enum SubtitleMenu {
+    public static let pinned = ["ar", "en", "tr"]
+
+    public static func top(_ folders: [SubtitleFolder]) -> (pinned: [SubtitleFolder], others: [SubtitleFolder]) {
+        let pins = pinned.compactMap { code in folders.first { $0.code == code && !$0.items.isEmpty } }
+        let rest = folders.filter { !pinned.contains($0.code) && !$0.items.isEmpty }.sorted { a, b in
+            if (a.code == "und") != (b.code == "und") { return b.code == "und" }
+            return a.items.count != b.items.count ? a.items.count > b.items.count : a.code < b.code
+        }
+        return (pins, rest)
+    }
+
+    /// Files in all the other languages together (the "لغات أخرى (N)" count).
+    public static func othersCount(_ others: [SubtitleFolder]) -> Int { others.reduce(0) { $0 + $1.items.count } }
+}

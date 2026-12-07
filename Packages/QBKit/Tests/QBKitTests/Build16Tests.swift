@@ -318,3 +318,36 @@ final class Build16SubSourceTests: XCTestCase {
         XCTAssertEqual(cache.savedFile("7", provider: "subsource", lang: "ar", in: f)?.lastPathComponent, "subsource-7.ass")
     }
 }
+
+/// QBB2-16: the subtitle list's levels and the language flags.
+final class Build16MenuTests: XCTestCase {
+    func testPinnedArabicEnglishTurkishThenOthers() {
+        let langs: [String?] = ["fr", "ar", "en", "tr", "ar", nil, "fa", "fa", "en", "es"]
+        let folders = SubtitleFolders.group(languages: langs, preferred: "ar")
+        let menu = SubtitleMenu.top(folders)
+        XCTAssertEqual(menu.pinned.map(\.code), ["ar", "en", "tr"])
+        XCTAssertEqual(menu.pinned[0].items, [1, 4])
+        XCTAssertEqual(menu.others.map(\.code), ["fa", "es", "fr", "und"])
+        XCTAssertEqual(SubtitleMenu.othersCount(menu.others), 5)
+    }
+
+    func testMissingPinnedLanguagesAreLeftOut() {
+        let menu = SubtitleMenu.top(SubtitleFolders.group(languages: ["tr", "de"], preferred: "ar"))
+        XCTAssertEqual(menu.pinned.map(\.code), ["tr"])
+        XCTAssertEqual(menu.others.map(\.code), ["de"])
+        XCTAssertTrue(SubtitleMenu.top([]).pinned.isEmpty)
+    }
+
+    func testFlags() {
+        XCTAssertEqual(LanguageFlag.emoji(for: "ar"), "🇸🇦")
+        XCTAssertEqual(LanguageFlag.emoji(for: "ara"), "🇸🇦")
+        XCTAssertEqual(LanguageFlag.emoji(for: "Arabic"), "🇸🇦")
+        XCTAssertEqual(LanguageFlag.emoji(for: "en"), "🇺🇸")
+        XCTAssertEqual(LanguageFlag.emoji(for: "tur"), "🇹🇷")
+        XCTAssertEqual(LanguageFlag.emoji(for: "pob"), "🇧🇷")
+        XCTAssertEqual(LanguageFlag.emoji(for: "pt-BR"), "🇧🇷")
+        XCTAssertEqual(LanguageFlag.emoji(for: "und"), "🌐")
+        XCTAssertEqual(LanguageFlag.emoji(for: nil), "🌐")
+        XCTAssertEqual(LanguageFlag.emoji(for: "xx"), "🌐")
+    }
+}
