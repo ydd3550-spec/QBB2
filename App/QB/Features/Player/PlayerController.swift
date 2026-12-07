@@ -92,6 +92,9 @@ final class PlayerController: ObservableObject {
     @Published private(set) var audioSwitching: Int32?
     /// QBB2-16: "مصدر ثاني" was pressed and the link being tried is being let go.
     @Published private(set) var skipping = false
+    /// QBB2-16 (temporary diagnostic, PauseSound.showDiagnostic): VLC's sound counters after the last resume.
+    @Published private(set) var audioDiagnostic: String?
+    private var audioDiagnosticClear: Task<Void, Never>?
     /// Subtitle files the sync found to belong to this film (marked in the list, item 31).
     @Published private(set) var matchedSubtitles: Set<String> = []
     /// The sources, clean: one row per file, duplicates and links known dead before any try left out.
@@ -847,6 +850,7 @@ final class PlayerController: ObservableObject {
         meter.reset()
         readMeter.reset()
         e.onChange = { [weak self] in self?.engineChanged() }
+        (e as? VLCEngine)?.onAudioDiagnostic = { [weak self] line in self?.showAudioDiagnostic(line) }
         if currentSubtitle.hasPrefix("e") { currentSubtitle = "off" }
         readTracks()
         if let old { discard(old) }
@@ -962,6 +966,18 @@ final class PlayerController: ObservableObject {
         if let a = audioSwitching, e.currentAudio == a || Date().timeIntervalSince(audioSwitchAt) > 2 {
             // A moment after the track is set, so the caption is seen and the sound has come back.
             if Date().timeIntervalSince(audioSwitchAt) > 0.8 { audioSwitching = nil }
+        }
+    }
+
+    /// QBB2-16 (temporary): the resume's sound counters on screen for 6 s.
+    private func showAudioDiagnostic(_ line: String) {
+        audioDiagnostic = line
+        note(currentURL ?? URL(fileURLWithPath: "/"), line)
+        audioDiagnosticClear?.cancel()
+        audioDiagnosticClear = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 6_000_000_000)
+            guard !Task.isCancelled else { return }
+            self?.audioDiagnostic = nil
         }
     }
 

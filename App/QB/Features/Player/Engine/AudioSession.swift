@@ -70,10 +70,18 @@ final class AudioSession {
         }
     }
 
-    /// Before every start, resume and return to the app. Synchronous (the sound must be ready when the film starts).
+    /// Before every start, resume and return to the app. QBB2-16: setActive runs on the session's own queue, never
+    /// on the main thread (after another app took the sound it can take a long time, and the screen froze with
+    /// it). The engines also turn it on right before their sound starts, on their own command queue
+    /// (`activateHere`), so the film still never starts before the session is on.
     func activate() {
         configure()
         keepAlive?.cancel()
+        Self.queue.async { Self.activateHere() }
+    }
+
+    /// Turns the session on now, on the calling (background) queue. Never call it on the main thread.
+    nonisolated static func activateHere() {
         do { try AVAudioSession.sharedInstance().setActive(true) } catch {
             NSLog("[QB audio] activate failed: %@", "\(error)")
         }

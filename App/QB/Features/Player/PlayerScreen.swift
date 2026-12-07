@@ -44,6 +44,21 @@ struct PlayerScreen: View {
                 gestureLayer
                 SubtitleOverlay(text: player.subtitleLine, settings: subtitlePrefs.settings, raised: controls)
                     .allowsHitTesting(false)
+                // QBB2-16: temporary sound diagnostic after a resume (PauseSound.showDiagnostic turns it off).
+                if let diag = player.audioDiagnostic {
+                    Text(verbatim: diag)
+                        .font(.system(size: 10, weight: .medium, design: .monospaced))
+                        .foregroundStyle(.white.opacity(0.75))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 3)
+                        .background(Color.black.opacity(0.45), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                        .padding(.leading, 12)
+                        .padding(.bottom, 4)
+                        .environment(\.layoutDirection, .leftToRight)
+                        .allowsHitTesting(false)
+                        .accessibilityIdentifier("player.audioDiagnostic")
+                }
                 if player.buffering && !controls {
                     RingSpinner(size: 34)
                         .allowsHitTesting(false)

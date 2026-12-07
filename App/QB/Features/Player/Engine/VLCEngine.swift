@@ -134,6 +134,10 @@ final class VLCEngine: PlayerEngine {
     private var subDelay: Double = 0
     /// QBB2-12: set by pause(); the next play() checks that the sound really came back.
     private var pausedAt: Date?
+    /// QBB2-16: the second the film was paused on; the resume first goes back to it (see play()).
+    private var pausedAtMs: Int32 = 0
+    /// QBB2-16 (temporary diagnostic, PauseSound.showDiagnostic): sound counters a moment after each resume.
+    var onAudioDiagnostic: ((String) -> Void)?
     private var resumeCheck = 0
     /// QBB2-14: reloads so far (only the latest one restores its tracks) and track picks so far (a pick made while a
     /// reload waits to restore its tracks is not undone by it).
@@ -174,6 +178,7 @@ final class VLCEngine: PlayerEngine {
         commands.async {
             box.value.drawable = v.value
             box.value.media = m.value
+            AudioSession.activateHere()
             box.value.play()
             if muted { box.value.audio?.isMuted = true }
         }
@@ -372,12 +377,23 @@ final class VLCEngine: PlayerEngine {
         guard started, !shut else { return }
         wantsPlay = true
         // The session is turned on before VLC starts its sound, so sound and picture start together (item 15).
+        // QBB2-16: on VLC's command queue, right before play (never on the main thread).
         AudioSession.shared.activate()
         lastMove = Date()
         let box = Unchecked(player)
         let resuming = hasPlayed && pausedAt != nil
         pausedAt = nil
-        commands.async { box.value.play() }
+        let at = pausedAtMs
+        commands.async {
+            let p = box.value
+            AudioSession.activateHere()
+            // QBB2-16: VLC's iPhone sound output stops on pause and throws away the "late" sound on resume until
+            // it catches up (1-3 s of silence). Going to the very second it was paused on first makes VLC start
+            // sound and picture again together, from the cache (a tiny stutter instead of silence). The check
+            // below stays as a backstop.
+            if resuming, at > 0, p.isSeekable { p.time = VLCTime(int: at) }
+            p.play()
+        }
         if hasPlayed { state = .playing }
         if resuming { checkSoundAfterResume() }
     }
@@ -393,22 +409,28 @@ final class VLCEngine: PlayerEngine {
         guard !muted else { return }
         let box = Unchecked(player)
         let q = commands
-        q.asyncAfter(deadline: .now() + 0.2) {
+        q.asyncAfter(deadline: .now() + PauseSound.checkFirst) {
             let p = box.value
             guard let m = p.media else { return }
             let first = Unchecked((media: m, played: m.numberOfPlayedAudioBuffers, lost: m.numberOfLostAudioBuffers,
                                    at: p.time.intValue))
-            q.asyncAfter(deadline: .now() + 0.9) {
+            q.asyncAfter(deadline: .now() + PauseSound.checkSecond) {
                 let p = box.value
                 let f = first.value
-                guard let m = p.media, m === f.media, p.isPlaying, p.currentAudioTrackIndex >= 0 else { return }
+                guard let m = p.media, m === f.media else { return }
                 let played = m.numberOfPlayedAudioBuffers - f.played
                 let lost = m.numberOfLostAudioBuffers - f.lost
                 let moved = p.time.intValue - f.at
                 // The picture moved but no sound played, or sound was thrown away: the sound is stuck.
-                guard moved > 300, played <= 0 || lost > 2 else { return }
+                let stuck = p.isPlaying && p.currentAudioTrackIndex >= 0 && moved > 300 && (played <= 0 || lost > 2)
+                let line = String(format: "sound after resume +%.2fs: played %d, lost %d, moved %d ms%@",
+                                  PauseSound.checkFirst + PauseSound.checkSecond, Int(played), Int(lost), Int(moved),
+                                  stuck ? " → resync" : "")
                 Task { @MainActor [weak self] in
-                    guard let self, token == self.resumeCheck, self.wantsPlay, !self.shut, self.state == .playing else { return }
+                    guard let self, token == self.resumeCheck else { return }
+                    NSLog("[QB vlc] %@", line)
+                    if PauseSound.showDiagnostic { self.onAudioDiagnostic?(line) }
+                    guard stuck, self.wantsPlay, !self.shut, self.state == .playing else { return }
                     self.seek(to: self.time)
                 }
             }
@@ -421,7 +443,7 @@ final class VLCEngine: PlayerEngine {
         let box = Unchecked(player)
         // A plain pause: no seek (the paused frame must not jump).
         commands.async { box.value.pause() }
-        if hasPlayed { state = .paused; pausedAt = Date() }
+        if hasPlayed { state = .paused; pausedAt = Date(); pausedAtMs = Int32(clamping: Int(max(0, time) * 1000)) }
         resumeCheck += 1
         AudioSession.shared.keepActiveWhilePaused()
     }
@@ -501,6 +523,7 @@ final class VLCEngine: PlayerEngine {
             let p = box.value
             p.stop()
             p.media = media
+            AudioSession.activateHere()
             p.play()
             if muted { p.audio?.isMuted = true }
             // The tracks he chose come back once the new connection lists them. QBB2-14: the 1.2 s is waited on the

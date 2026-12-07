@@ -273,6 +273,12 @@ public struct FreezeWatch: Sendable {
 public enum PauseSound {
     /// When to re-activate the session after a pause (VLC turns it off from its own thread).
     public static let keepAliveDelays: [Double] = [0.15, 0.6, 1.5]
+    /// QBB2-16: the backstop check after a resume reads VLC's sound counters this long after it, then this long
+    /// later (was 0.2 s + 0.9 s: over a second of silence before any cure).
+    public static let checkFirst: Double = 0.15
+    public static let checkSecond: Double = 0.5
+    /// QBB2-16: a temporary line on the player with the sound counters after each resume (easy to turn off).
+    public static let showDiagnostic = true
 }
 
 // MARK: - Natural end
