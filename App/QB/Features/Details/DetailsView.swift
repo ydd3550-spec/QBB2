@@ -16,30 +16,42 @@ struct DetailsView: View {
     }
 }
 
-/// The title page: stretchy header art, title logo, gold-free rating ring, staggered info chips, actions that answer
-/// inside themselves, story, episodes, photos, cast, similar. The trailer opens in its own glass window
-/// (شاهد الإعلان), as on the website; nothing plays inside the page.
+/// QBB2-17 (TryBox / Netflix look): the trailer plays muted at the top of the page (× closes the page, ⤢ opens the
+/// trailer window, the speaker unmutes), then the title, one line of facts (year · rating · seasons · HD · ⓘ), a white
+/// تشغيل and a grey تنزيل, the story with المزيد, an action row (تنزيل الموسم / مشاركة / المراجعات / صندوقي), and three
+/// tabs with a red line on the chosen one: الحلقات (a season menu and one row per episode) | أعمال مشابهة | الإعلانات
+/// والمزيد. ⓘ opens a sheet with IMDb and TMDB ratings, the genres and the cast with photos.
 private struct DetailsContent: View {
     @StateObject private var model: DetailsModel
     @EnvironmentObject private var app: AppState
     @EnvironmentObject private var library: LibraryStore
     @Environment(\.present) private var present
+    @Environment(\.closeCard) private var closeCard
+    @Environment(\.cardIsTop) private var cardIsTop
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.openURL) private var openURL
+    @ObservedObject private var policy = AutoplayPolicy.shared
     @State private var storyExpanded = false
     /// Tap → page on screen, measured in the app (read by the UI latency test).
     @State private var openMs: Int?
     @State private var showRest = false
     @State private var trailerShakes = 0
     @State private var downloadShakes = 0
+    @State private var seasonShakes = 0
     /// The film or episode whose download file he is picking (the list of files, item 11).
     @State private var pickDownload: (season: Int?, episode: Int?, name: String?)?
-    /// QBB2-14: read here, watched only by the play row (DetailsPlayRow): a download's progress (twice a second)
-    /// and the watch history (every 5 s while a film plays) rebuilt every open title page, for any title.
+    /// QBB2-17: the info sheet (ⓘ).
+    @State private var showInfo = false
+    /// QBB2-17: the tab under the actions.
+    @State private var tab: DetailsTab?
+    /// QBB2-17: the trailer at the top of the page.
+    @StateObject private var engine = TrailerEngine()
+    @State private var trailerKey: String?
+    @State private var trailerDone = false
+    @State private var headerOnScreen = true
     private var downloads: DownloadManager { .shared }
-    /// False when the page opened with its full data in hand (prefetched): everything is drawn in the first frame
-    /// and rides up with the card, with no entrance animations running after it has landed. True when the data
-    /// comes later, so what arrives then still reveals.
     @State private var reveals: Bool
-    @Namespace private var seasonNS
+    @Namespace private var tabNS
 
     init(item: MediaItem, tmdb: TMDBClient) {
         _model = StateObject(wrappedValue: DetailsModel(item: item, tmdb: tmdb))
@@ -49,6 +61,11 @@ private struct DetailsContent: View {
     /// Card data at once, richer data when it arrives.
     private var item: MediaItem { model.details?.item ?? model.item }
     private var loading: Bool { model.details == nil && model.error == nil }
+    private var shownTab: DetailsTab { tab ?? (item.kind == .tv ? .episodes : .similar) }
+    /// The trailer may play: this card on top, the app in front, autoplay allowed, nothing else playing over it.
+    private var mayPlay: Bool {
+        cardIsTop && scenePhase == .active && policy.allowed && app.trailer == nil && app.playback == nil && headerOnScreen
+    }
 
     var body: some View {
         GeometryReader { geo in
@@ -56,38 +73,30 @@ private struct DetailsContent: View {
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: 0) {
                     header(w: w)
-                    // QBB2-10 (item 36): a plain stack. The lazy stack re-measured its tall, variable rows (chips that
-                    // wrap, the episodes strip, a lazy grid inside it) again and again while scrolling, which froze
-                    // the page on the way down. The sections below the fold still come a moment after the page is
-                    // on screen (showRest), and every picture still loads only when it is near the screen.
-                    VStack(alignment: .leading, spacing: 24) {
+                    VStack(alignment: .leading, spacing: 14) {
                         titleBlock
+                        metaLine
                         actions
                         if loading {
                             DetailsSkeleton()
                                 .transition(.opacity)
                         } else {
                             Group {
-                                infoRow
                                 story
                                 if let error = model.error, model.details == nil {
                                     ErrorRetry(message: error) { Task { await model.load() } }
                                 }
-                                // Below the fold: built a moment after the page is on screen, so the first
-                                // frame only carries what is visible.
+                                actionRow
                                 if showRest {
-                                    if item.kind == .tv { seasonsSection }
-                                    gallerySection
                                     castSection
-                                    similarSection(w: w)
+                                    tabsBar
+                                    tabContent(w: w)
                                 }
                             }
                             .transition(.opacity)
                         }
                     }
-                    .padding(.top, -40)
-                    // The page is exactly the screen wide: nothing inside can push the column past the edges
-                    // (the loading skeleton once did, which cut the share button off at the left).
+                    .padding(.top, 12)
                     .frame(width: w, alignment: .leading)
                     .animation(Motion.reveal, value: loading)
                     TabBarSpacer()
@@ -96,26 +105,38 @@ private struct DetailsContent: View {
             }
             .scrollIndicators(.hidden)
             .ignoresSafeArea(edges: .top)
+            .onScrollGeometryChange(for: Bool.self) { g in
+                g.contentOffset.y + g.contentInsets.top < (w * 9 / 16) * 0.8
+            } action: { _, on in
+                if on != headerOnScreen { headerOnScreen = on }
+            }
         }
         .background(Theme.bg.ignoresSafeArea())
         .toolbarBackground(.hidden, for: .navigationBar)
         .navigationBarTitleDisplayMode(.inline)
         .task {
-            // Let the card land first, then add the sections further down. They sit below the fold, so they are
-            // added as they are (a fade there was never seen, it only kept the page animating after the card landed).
             try? await Task.sleep(nanoseconds: 320_000_000)
             showRest = true
         }
         .onAppear {
             guard openMs == nil, let ms = OpenClock.sinceTap() else { return }
             OpenClock.tapAt = 0
-            // Shown on the next turn of the main loop, after the first frame of the page has been committed.
             Task { @MainActor in openMs = ms }
         }
         .task { await model.load() }
-        // The 4K check: starts once it knows what to ask (a series waits for its seasons), runs off the main
-        // thread, and is cancelled when the page closes.
         .task(id: model.uhdTargetID) { await model.checkUHD() }
+        // The trailer at the top: once the page has shown for a moment, muted, once per page.
+        .task(id: "\(model.details?.trailer?.key ?? "")-\(mayPlay)") { await mountTrailer() }
+        .onChange(of: mayPlay) { _, ok in
+            guard trailerKey != nil else { return }
+            engine.setPlaying(ok)
+        }
+        .onChange(of: engine.phase) { _, p in
+            if p == .ended || p == .failed {
+                trailerKey = nil
+                trailerDone = true
+            }
+        }
         .sheet(isPresented: Binding(get: { pickDownload != nil }, set: { if !$0 { pickDownload = nil } })) {
             if let t = pickDownload {
                 DownloadPicker(item: item, season: t.season, episode: t.episode, episodeName: t.name, details: model.details) { pickDownload = nil }
@@ -126,129 +147,175 @@ private struct DetailsContent: View {
                     .environment(\.layoutDirection, app.language.direction)
             }
         }
+        .sheet(isPresented: $showInfo) {
+            DetailsInfoSheet(item: item, details: model.details) { c in
+                showInfo = false
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                    present(.person(id: c.id, name: c.name, profilePath: c.profilePath))
+                }
+            }
+            .presentationDetents([.large])
+            .presentationBackground(Theme.layer1)
+            .presentationCornerRadius(24)
+            .environment(\.layoutDirection, app.language.direction)
+            .environment(\.locale, app.language.locale)
+        }
         .screenID("details")
     }
 
-    // MARK: header (stretchy art)
+    // MARK: header (backdrop, then the muted trailer over it)
 
     private func header(w: CGFloat) -> some View {
-        let h = (w * 1.05).rounded()
-        return ZStack(alignment: .bottom) {
-            // Picture and shading are one layer that ends in solid black, the page colour: one continuous backdrop
-            // with no seam. It scrolls with the page (no parallax: the picture used to slide out under its own
-            // shading as a dark blurred strip below the logo) and stretches from its bottom edge when pulled.
-            ZStack {
-                ZStack {
-                    Theme.placeholder
-                    // The tall header crops a wide picture to about half its width, so it needs more pixels than
-                    // the w1280 size: full-size file decoded to the exact screen pixels (small copy first).
-                    RemoteImage(path: item.backdropPath ?? model.item.backdropPath, kind: .backdrop, width: w, height: h,
-                                quality: .original(decodeScale: 1))
-                        .frame(width: w, height: h)
-                    if loading { Color.clear.shimmer() }
-                }
+        let h = (w * 9 / 16).rounded()
+        return ZStack {
+            Theme.placeholder
+            RemoteImage(path: item.backdropPath ?? model.item.backdropPath, kind: .backdrop, width: w, height: h,
+                        quality: .original(decodeScale: 1))
                 .frame(width: w, height: h)
-                .clipped()
-                LinearGradient(stops: [.init(color: .black.opacity(0.55), location: 0),
-                                       .init(color: .clear, location: 0.26),
-                                       .init(color: .clear, location: 0.42),
-                                       .init(color: .black.opacity(0.55), location: 0.66),
-                                       .init(color: .black.opacity(0.9), location: 0.86),
-                                       .init(color: .black, location: 1)],
-                               startPoint: .top, endPoint: .bottom)
-                    .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            if loading { Color.clear.shimmer() }
+            if let key = trailerKey {
+                TrailerLayer(key: key, engine: engine)
+                    .frame(width: w, height: h)
+                    .id(key)
             }
-            .frame(width: w, height: h)
-            .visualEffect { content, proxy in
-                let y = proxy.frame(in: .scrollView).minY
-                return content.scaleEffect(y > 0 ? 1 + y / max(1, proxy.size.height) : 1, anchor: .bottom)
-            }
-        }
-        .frame(width: w, height: h)
-        .accessibilityHidden(true)
-    }
-
-    // MARK: title
-
-    private var titleBlock: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if let logo = model.details?.logoPath {
-                LogoReveal(key: logo) {
-                    RemoteImage(path: logo, kind: .logo, width: 248, height: 88, mode: .fit)
-                        .frame(width: 248, height: 88, alignment: .leading)
+            LinearGradient(stops: [.init(color: .black.opacity(0.45), location: 0),
+                                   .init(color: .clear, location: 0.35),
+                                   .init(color: .clear, location: 0.75),
+                                   .init(color: .black.opacity(0.6), location: 1)],
+                           startPoint: .top, endPoint: .bottom)
+                .allowsHitTesting(false)
+            VStack {
+                HStack(spacing: 4) {
+                    CircleButton(icon: "xmark", size: 32) { closeCard() }
+                        .accessibilityLabel(L("إغلاق"))
+                        .accessibilityIdentifier("details.close")
+                    expandTrailerButton
+                    Spacer(minLength: 0)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityLabel(item.title)
-                // The logo is the title: no second copy of the name under it.
-            } else if loading {
-                SkeletonBox(width: 200, height: 56, radius: 12)
-            } else {
-                Text(item.title)
-                    .font(.system(size: 30, weight: .heavy))
-                    .foregroundStyle(Theme.text)
-                    .lineLimit(3)
-            }
-        }
-        .padding(.horizontal, Theme.pad)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("details.title")
-        .accessibilityValue(openMs.map { "open \($0) ms" } ?? "")
-    }
-
-    // MARK: rating ring + chips + genres
-
-    private var infoRow: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            // Chips wrap to a second line instead of running off the edge (a cut-off chip looked broken).
-            HStack(alignment: .center, spacing: 12) {
-                if item.ratingText != nil { RatingRing(rating: item.shownRating) }
-                FlowLayout(spacing: 8) {
-                    ForEach(Array(chips.enumerated()), id: \.offset) { i, c in
-                        InfoChip(text: c.text, icon: c.icon, strong: c.strong, index: i)
-                    }
-                    // QBB2-10: 4K, last on the line, only when one of his add-ons has it. It sits below the
-                    // buttons, so nothing above it moves; with no 4K there is no gap.
-                    if model.has4K {
-                        UHDBadge()
+                Spacer(minLength: 0)
+                HStack {
+                    Spacer(minLength: 0)
+                    if engine.visible && trailerKey != nil {
+                        MuteButton(muted: engine.muted) { engine.muted.toggle() }
+                            .accessibilityIdentifier("details.mute")
                             .transition(.opacity)
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .animation(Motion.fade, value: model.has4K)
             }
-            if let genres = model.details?.genres, !genres.isEmpty {
-                FlowLayout(spacing: 8) {
-                    ForEach(Array(genres.enumerated()), id: \.offset) { i, g in GenreChip(text: g, index: i + 2) }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 6)
+            .padding(.top, 14)
+            .padding(.bottom, 4)
+        }
+        .frame(width: w, height: h)
+        .clipped()
+        .overlay(alignment: .bottom) { Rectangle().fill(Theme.red).frame(height: 2).opacity(trailerKey != nil && engine.visible ? 1 : 0) }
+        .animation(Motion.fade, value: engine.visible)
+    }
+
+    /// ⤢ opens the trailer window over this page (the trailer the page plays, or the best one). Without a trailer it
+    /// stays honest: dim, and a gentle shake if tapped. Same id and values as the old شاهد الإعلان button.
+    private var expandTrailerButton: some View {
+        let key = model.details?.trailer?.key
+        let none = model.details != nil && key == nil
+        return Button {
+            if let key {
+                Haptics.press()
+                engine.setPlaying(false)
+                app.trailer = TrailerRequest(key: trailerKey ?? key, title: item.title, fallbacks: model.details?.trailerKeys ?? [])
+            } else if none {
+                Haptics.error()
+                trailerShakes += 1
             }
+        } label: {
+            Image(systemName: "arrow.up.left.and.arrow.down.right")
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(key == nil ? Theme.text3 : Color.white)
+                .frame(width: 32, height: 32)
+                .background(SiteGlass(shape: Circle(), dim: key == nil))
+                .frame(width: 44, height: 44)
+                .contentShape(Circle())
+        }
+        .buttonStyle(FlatPressStyle(haptic: false))
+        .shake(trailerShakes)
+        .accessibilityLabel(none ? L("لا يوجد إعلان") : L("شاهد الإعلان"))
+        .accessibilityValue(key == nil ? (none ? "none" : "loading") : "ready")
+        .accessibilityIdentifier("details.trailer")
+    }
+
+    private func mountTrailer() async {
+        guard mayPlay, trailerKey == nil, !trailerDone, let key = model.details?.trailer?.key else { return }
+        try? await Task.sleep(nanoseconds: 1_200_000_000)
+        guard !Task.isCancelled, mayPlay, trailerKey == nil else { return }
+        engine.muted = true
+        engine.start()
+        trailerKey = key
+    }
+
+    // MARK: title + one line of facts
+
+    private var titleBlock: some View {
+        Text(item.title)
+            .font(.system(size: 24, weight: .heavy))
+            .foregroundStyle(Theme.text)
+            .lineLimit(3)
+            .padding(.horizontal, Theme.pad)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("details.title")
+            .accessibilityValue(openMs.map { "open \($0) ms" } ?? "")
+    }
+
+    private var metaLine: some View {
+        HStack(spacing: 8) {
+            ForEach(Array(metaParts.enumerated()), id: \.offset) { _, t in
+                Text(t)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.text2)
+                    .lineLimit(1)
+            }
+            MetaBadge(text: "HD")
+            if let c = model.details?.certification { MetaBadge(text: c) }
+            if model.has4K {
+                UHDBadge().transition(.opacity)
+            }
+            Spacer(minLength: 0)
+            Button {
+                Haptics.press()
+                showInfo = true
+            } label: {
+                Image(systemName: "info.circle")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(Theme.text)
+                    .frame(width: 44, height: 32)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(FlatPressStyle(haptic: false))
+            .accessibilityLabel(L("معلومات"))
+            .accessibilityIdentifier("details.infoButton")
         }
         .padding(.horizontal, Theme.pad)
+        .animation(Motion.fade, value: model.has4K)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("details.info")
     }
 
-    private var chips: [(text: String, icon: String?, strong: Bool)] {
-        var out: [(String, String?, Bool)] = []
-        out.append((item.kind == .movie ? L("فيلم") : L("مسلسل"), item.kind == .movie ? "film" : "tv", true))
-        if let y = item.year { out.append((y, nil, false)) }
+    private var metaParts: [String] {
+        var out: [String] = []
+        if let y = item.year { out.append(y) }
+        if let r = item.ratingText { out.append("★ \(r)") }
         if item.kind == .movie {
-            if let r = Format.runtime(model.details?.runtime) { out.append((r, "clock", false)) }
+            if let r = Format.runtime(model.details?.runtime) { out.append(r) }
         } else if let s = Format.seasons(model.details?.seasonCount) {
-            out.append((s, "square.stack", false))
+            out.append(s)
         }
-        if let c = model.details?.certification { out.append((c, nil, false)) }
-        if item.kind == .tv, let st = Format.status(model.details?.status) { out.append((st, nil, false)) }
-        return out.map { (text: $0.0, icon: $0.1, strong: $0.2) }
+        return out
     }
 
-    // MARK: actions (each answers inside itself; no toast)
+    // MARK: Play / تنزيل
 
     private var actions: some View {
-        let saved = library.contains(item)
-        return VStack(spacing: 12) {
+        Group {
             if let release = upcomingRelease {
-                // Not in cinemas yet: a calm label in the Play button's place and size (no Play, no red).
                 CinemaSoonLabel(date: release.date, daysLeft: release.days)
                     .accessibilityIdentifier("details.cinemaSoon")
             } else {
@@ -256,55 +323,79 @@ private struct DetailsContent: View {
                                onPlay: { t in play(season: t.season, episode: t.episode, name: t.name) },
                                onDownload: { t in download(t) })
             }
-            HStack(spacing: 12) {
-                BoxButton(saved: saved) { app.toggleLibrary(item) }
-                    .accessibilityIdentifier("details.box")
-                trailerButton
-                if let url = URL(string: "https://www.themoviedb.org/\(item.kind.rawValue)/\(item.tmdbID)") {
-                    ShareIconButton(url: url, title: item.title)
-                        .accessibilityIdentifier("details.share")
-                }
-            }
         }
         .padding(.horizontal, Theme.pad)
     }
 
-    /// شاهد الإعلان, beside My Box (same size, always in place so nothing shifts when the page fills in). It opens the
-    /// trailer in its glass window over this page, as on the website. Without a trailer it stays honest: dim, and a
-    /// gentle shake if tapped.
-    private var trailerButton: some View {
-        let key = model.details?.trailer?.key
-        let none = model.details != nil && key == nil
-        return Button {
-            if let key {
+    // MARK: action row: تنزيل الموسم / مشاركة / المراجعات / صندوقي
+
+    private var actionRow: some View {
+        let saved = library.contains(item)
+        return HStack(alignment: .top, spacing: 0) {
+            if item.kind == .tv {
+                SeasonDownloadTile(item: item, season: model.season ?? firstSeason, episodes: model.episodes[model.season ?? firstSeason],
+                                   shakes: seasonShakes) { downloadSeason() }
+                    .frame(maxWidth: .infinity)
+            }
+            if let url = URL(string: "https://www.themoviedb.org/\(item.kind.rawValue)/\(item.tmdbID)") {
+                ShareLink(item: url, subject: Text(item.title)) {
+                    ActionTileLabel(icon: "paperplane", title: L("مشاركة"))
+                }
+                .buttonStyle(LiftPressStyle())
+                .accessibilityLabel(L("مشاركة"))
+                .accessibilityIdentifier("details.share")
+                .frame(maxWidth: .infinity)
+            }
+            Button {
                 Haptics.press()
-                app.trailer = TrailerRequest(key: key, title: item.title, fallbacks: model.details?.trailerKeys ?? [])
-            } else if none {
-                Haptics.error()
-                trailerShakes += 1
+                if let url = URL(string: "https://www.themoviedb.org/\(item.kind.rawValue)/\(item.tmdbID)/reviews") { openURL(url) }
+            } label: {
+                ActionTileLabel(icon: "hand.thumbsup", title: L("المراجعات"))
             }
-        } label: {
-            HStack(spacing: 8) {
-                Image(systemName: "play.rectangle.fill")
-                    .font(.system(size: 15, weight: .bold))
-                    .frame(width: 18, height: 18)
-                Text(L("شاهد الإعلان"))
-                    .font(Typo.button())
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
-            }
-            .foregroundStyle(key == nil ? Theme.text3 : Color.white)
+            .buttonStyle(FlatPressStyle(haptic: false))
+            .accessibilityIdentifier("details.reviews")
             .frame(maxWidth: .infinity)
-            .frame(height: 48)
-            .siteGlass(12, dim: key == nil)
-            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .animation(Motion.fade, value: key == nil)
+            Button {
+                Haptics.confirm()
+                app.toggleLibrary(item)
+            } label: {
+                ActionTileLabel(icon: saved ? "checkmark" : "plus", title: L("صندوقي"), on: saved)
+            }
+            .buttonStyle(FlatPressStyle(haptic: false))
+            .accessibilityLabel(saved ? L("في صندوقي") : L("أضف لصندوقي"))
+            .accessibilityValue(saved ? "saved" : "empty")
+            .accessibilityIdentifier("details.box")
+            .frame(maxWidth: .infinity)
         }
-        .buttonStyle(PressStyle(haptic: false))
-        .shake(trailerShakes)
-        .accessibilityLabel(none ? L("لا يوجد إعلان") : L("شاهد الإعلان"))
-        .accessibilityValue(key == nil ? (none ? "none" : "loading") : "ready")
-        .accessibilityIdentifier("details.trailer")
+        .padding(.horizontal, 8)
+    }
+
+    private var firstSeason: Int {
+        let seasons = model.details?.seasons ?? []
+        return seasons.first(where: { $0.number > 0 })?.number ?? seasons.first?.number ?? 1
+    }
+
+    /// تنزيل الموسم: every aired episode of the season shown that is not on the phone yet starts downloading (each
+    /// finds its own link through his add-ons, like a quick download). No add-ons: the sources page opens.
+    private func downloadSeason() {
+        let n = model.season ?? firstSeason
+        guard !app.addons.enabled.isEmpty else {
+            app.showSources = true
+            return
+        }
+        guard let eps = model.episodes[n] else {
+            Haptics.error()
+            seasonShakes += 1
+            Task { await model.loadSeason(n) }
+            return
+        }
+        let aired = eps.filter { ep in Format.date(ep.airDate).map { $0 <= Date() } ?? false }
+        guard !aired.isEmpty else { Haptics.error(); seasonShakes += 1; return }
+        Haptics.confirm()
+        for ep in aired {
+            downloads.start(item: item, season: n, episode: ep.number, episodeName: ep.name,
+                            addons: app.addons.enabled, tmdb: app.tmdb) { }
+        }
     }
 
     // MARK: play (a film, or the episode he is on)
@@ -322,11 +413,9 @@ private struct DetailsContent: View {
     }
 
     private func play(season: Int?, episode: Int?, name: String?) {
-        // From the phone when it is downloaded (works offline), otherwise from his add-ons.
+        engine.setPlaying(false)
         app.playback = downloads.playbackRequest(item: item, details: model.details, season: season, episode: episode, episodeName: name)
     }
-
-    // MARK: download (the film, or the episode the Play button would play)
 
     private func downloadKey(_ t: (season: Int?, episode: Int?, name: String?)) -> PlaybackKey {
         PlaybackKey(tmdbID: item.tmdbID, kind: item.kind, season: t.season, episode: t.episode)
@@ -359,23 +448,22 @@ private struct DetailsContent: View {
 
     private var story: some View {
         let text = Format.digits(model.details?.overview ?? item.overview)
-        return VStack(alignment: .leading, spacing: 8) {
+        return VStack(alignment: .leading, spacing: 6) {
             if let tagline = model.details?.tagline, !tagline.isEmpty {
                 Text(tagline).readingFont(14, weight: .semibold, relativeTo: .subheadline).foregroundStyle(Theme.text).italic()
             }
             if text.isEmpty {
                 Text(L("ما فيه قصة مكتوبة لهذا العمل بعد")).readingFont(15).foregroundStyle(Theme.text3)
             } else {
-                // QBB2-11 item 6: a translate button under the story when it is in another language than the app.
-                TranslatableParagraph(text: text, lineLimit: storyExpanded ? nil : 4, hasAccessory: text.count > 180) {
-                    if text.count > 180 {
+                TranslatableParagraph(text: text, lineLimit: storyExpanded ? nil : 3, hasAccessory: text.count > 140) {
+                    if text.count > 140 {
                         Button {
                             withAnimation(Motion.open) { storyExpanded.toggle() }
                         } label: {
                             Text(storyExpanded ? L("أقل") : L("المزيد"))
-                                .font(.system(size: 14, weight: .bold))
+                                .font(.system(size: 13, weight: .bold))
                                 .foregroundStyle(Theme.text)
-                                .frame(height: 32)
+                                .frame(height: 28)
                         }
                         .buttonStyle(FlatPressStyle())
                         .accessibilityIdentifier("details.more")
@@ -383,147 +471,273 @@ private struct DetailsContent: View {
                 }
                 .id(text)
             }
+            if let cast = model.details?.cast, !cast.isEmpty {
+                peopleLine(L("بطولة:"), cast.prefix(4).map(\.name))
+            }
             if let people = model.details?.directors, !people.isEmpty {
-                HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Text(item.kind == .movie ? L("إخراج:") : L("صناعة:")).foregroundStyle(Theme.text3)
-                    Text(people.joined(separator: "، ")).foregroundStyle(Theme.text2).lineLimit(2)
-                }
-                .readingFont(13, weight: .medium, relativeTo: .subheadline)
-                .padding(.top, 4)
+                peopleLine(item.kind == .movie ? L("إخراج:") : L("صناعة:"), people)
             }
         }
         .padding(.horizontal, Theme.pad)
         .riseIn(1)
     }
 
-    // MARK: seasons (sliding white indicator) and episodes (wide snapping strip, fixed height: no jumps)
+    private func peopleLine(_ label: String, _ names: [String]) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            Text(label).foregroundStyle(Theme.text3)
+            Text(names.joined(separator: "، ")).foregroundStyle(Theme.text2).lineLimit(1)
+        }
+        .readingFont(12, weight: .medium, relativeTo: .footnote)
+    }
 
-    private static let episodeW: CGFloat = 296
-    private static let episodeStripH: CGFloat = (296 * 9 / 16).rounded() + 96
+    // MARK: cast (small round photos; tap opens the person)
+
+    @ViewBuilder
+    private var castSection: some View {
+        if let cast = model.details?.cast, !cast.isEmpty {
+            ScrollView(.horizontal) {
+                LazyHStack(alignment: .top, spacing: 12) {
+                    ForEach(Array(cast.enumerated()), id: \.element.id) { i, c in
+                        Button {
+                            present(.person(id: c.id, name: c.name, profilePath: c.profilePath))
+                        } label: {
+                            VStack(spacing: 6) {
+                                RemoteImage(path: c.profilePath, kind: .profile, width: 56, height: 56)
+                                    .frame(width: 56, height: 56)
+                                    .background(Theme.cardHigh)
+                                    .overlay {
+                                        if c.profilePath == nil {
+                                            Image(systemName: "person.fill").font(.system(size: 20)).foregroundStyle(Theme.text3)
+                                        }
+                                    }
+                                    .clipShape(Circle())
+                                    .overlay(Circle().strokeBorder(Color.white.opacity(0.18), lineWidth: 0.5))
+                                Text(c.name).font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.text2)
+                                    .multilineTextAlignment(.center)
+                                    .lineLimit(2)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            .frame(width: 68, alignment: .top)
+                        }
+                        .buttonStyle(FlatPressStyle())
+                        .accessibilityIdentifier("cast.\(i)")
+                    }
+                }
+                .scrollTargetLayout()
+                .padding(.horizontal, Theme.pad)
+            }
+            .scrollIndicators(.hidden)
+            .scrollTargetBehavior(.viewAligned)
+        }
+    }
+
+    // MARK: tabs (الحلقات | أعمال مشابهة | الإعلانات والمزيد) with a red line on the chosen one
+
+    private var tabs: [DetailsTab] { item.kind == .tv ? DetailsTab.allCases : [.similar, .more] }
+
+    private var tabsBar: some View {
+        HStack(spacing: 22) {
+            ForEach(tabs) { t in
+                let on = shownTab == t
+                Button {
+                    guard !on else { return }
+                    Haptics.tick()
+                    withAnimation(Motion.snappy) { tab = t }
+                } label: {
+                    VStack(spacing: 8) {
+                        ZStack {
+                            if on {
+                                Rectangle().fill(Theme.red).frame(height: 3)
+                                    .matchedGeometryEffect(id: "tabline", in: tabNS)
+                            } else {
+                                Color.clear.frame(height: 3)
+                            }
+                        }
+                        Text(t.title)
+                            .font(.system(size: 14, weight: on ? .bold : .semibold))
+                            .foregroundStyle(on ? Theme.text : Theme.text3)
+                            .lineLimit(1)
+                            .fixedSize()
+                    }
+                    .padding(.bottom, 6)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("details.tab.\(t.rawValue)")
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, Theme.pad)
+        .overlay(alignment: .top) { Rectangle().fill(Theme.hairline).frame(height: 0.5) }
+        .padding(.top, 6)
+    }
+
+    @ViewBuilder
+    private func tabContent(w: CGFloat) -> some View {
+        switch shownTab {
+        case .episodes: seasonsSection
+        case .similar: similarSection(w: w)
+        case .more: moreSection
+        }
+    }
+
+    // MARK: الحلقات: a season menu, then one row per episode
 
     @ViewBuilder
     private var seasonsSection: some View {
         if let seasons = model.details?.seasons, !seasons.isEmpty {
-            VStack(alignment: .leading, spacing: Theme.headerGap) {
-                SectionHeader(title: L("الحلقات"))
-                ScrollView(.horizontal) {
-                    HStack(spacing: 4) {
-                        ForEach(seasons) { s in
-                            let selected = model.season == s.number
-                            Button {
-                                guard !selected else { return }
-                                Haptics.tick()
-                                withAnimation(Motion.snappy) { model.season = s.number }
-                                Task { await model.loadSeason(s.number) }
-                            } label: {
-                                Text(s.number == 0 ? L("حلقات خاصة") : L("الموسم %@", "\(s.number)"))
-                                    .font(.system(size: 14, weight: .semibold))
-                                    .foregroundStyle(selected ? Color.black : Color.white)
-                                    .padding(.horizontal, 16)
-                                    .frame(height: 36)
-                                    .background {
-                                        if selected {
-                                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                                .fill(Color.white)
-                                                .matchedGeometryEffect(id: "season", in: seasonNS)
-                                        }
-                                    }
-                                    .contentShape(Rectangle())
+            let n = model.season ?? firstSeason
+            VStack(alignment: .leading, spacing: 12) {
+                Menu {
+                    ForEach(seasons) { s in
+                        Button {
+                            guard model.season != s.number else { return }
+                            Haptics.tick()
+                            withAnimation(Motion.snappy) { model.season = s.number }
+                            Task { await model.loadSeason(s.number) }
+                        } label: {
+                            if s.number == n {
+                                Label(seasonName(s.number), systemImage: "checkmark")
+                            } else {
+                                Text(seasonName(s.number))
                             }
-                            .buttonStyle(FlatPressStyle(haptic: false))
-                            .accessibilityIdentifier("season.\(s.number)")
-                            .accessibilityAddTraits(selected ? .isSelected : [])
                         }
+                        .accessibilityIdentifier("season.\(s.number)")
                     }
-                    .padding(4)
-                    .background(Theme.layer2, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
-                    .padding(.horizontal, Theme.pad)
+                } label: {
+                    HStack(spacing: 6) {
+                        Text(seasonName(n)).font(.system(size: 14, weight: .bold))
+                        Image(systemName: "chevron.down").font(.system(size: 11, weight: .bold))
+                    }
+                    .foregroundStyle(Theme.text)
+                    .padding(.horizontal, 14)
+                    .frame(height: 36)
+                    .background(Color(white: 0.16), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
                 }
-                .scrollIndicators(.hidden)
-                episodesStrip
+                .accessibilityIdentifier("season.\(n)")
+                .padding(.horizontal, Theme.pad)
+                episodesList(n)
             }
         }
     }
 
+    private func seasonName(_ n: Int) -> String { n == 0 ? L("حلقات خاصة") : L("الموسم %@", "\(n)") }
+
     @ViewBuilder
-    private var episodesStrip: some View {
-        let n = model.season ?? 1
+    private func episodesList(_ n: Int) -> some View {
         ZStack(alignment: .topLeading) {
             if let eps = model.episodes[n] {
                 let aired = eps.filter { ep in Format.date(ep.airDate).map { $0 <= Date() } ?? false }.count
-                VStack(alignment: .leading, spacing: 12) {
-                    ScrollView(.horizontal) {
-                        LazyHStack(alignment: .top, spacing: 12) {
-                            ForEach(eps) { ep in
-                                Button {
-                                    Haptics.press()
-                                    play(season: n, episode: ep.number, name: ep.name)
-                                } label: {
-                                    EpisodeCard(episode: ep, width: Self.episodeW)
-                                }
-                                .buttonStyle(CardPressStyle(haptic: false))
-                                .accessibilityIdentifier("episode.\(ep.number)")
-                                // QBB2-16: this episode's own download (state shown; tap = the download sheet for it).
-                                .overlay(alignment: .topTrailing) {
-                                    EpisodeDownloadIcon(key: PlaybackKey(tmdbID: item.tmdbID, kind: item.kind, season: n, episode: ep.number)) {
-                                        download((season: n, episode: ep.number, name: ep.name))
-                                    }
-                                    .padding(8)
-                                    .accessibilityIdentifier("episode.download.S\(n)E\(ep.number)")
-                                }
-                                    .scrollTransition(axis: .horizontal) { content, phase in
-                                        content.opacity(1 - abs(phase.value) * 0.35)
-                                    }
-                            }
-                        }
-                        .scrollTargetLayout()
-                        .padding(.horizontal, Theme.pad)
-                    }
-                    .scrollIndicators(.hidden)
-                    .scrollTargetBehavior(.viewAligned)
-                    .frame(height: Self.episodeStripH)
+                VStack(alignment: .leading, spacing: 18) {
                     if !eps.isEmpty, aired < eps.count {
                         VStack(alignment: .leading, spacing: 8) {
                             Text(L("عُرضت %@ من %@ حلقات", "\(aired)", "\(eps.count)"))
                                 .font(Typo.caption()).foregroundStyle(Theme.text2)
-                            DrawBar(fraction: Double(aired) / Double(max(1, eps.count)), color: .white)
+                            DrawBar(fraction: Double(aired) / Double(max(1, eps.count)), color: Theme.red)
                         }
                         .padding(.horizontal, Theme.pad)
                     }
+                    LazyVStack(alignment: .leading, spacing: 18) {
+                        ForEach(eps) { ep in
+                            EpisodeRow(episode: ep,
+                                       downloadKey: PlaybackKey(tmdbID: item.tmdbID, kind: item.kind, season: n, episode: ep.number),
+                                       onPlay: {
+                                           Haptics.press()
+                                           play(season: n, episode: ep.number, name: ep.name)
+                                       },
+                                       onDownload: { download((season: n, episode: ep.number, name: ep.name)) })
+                        }
+                    }
+                    .padding(.horizontal, Theme.pad)
                 }
                 .id("season-\(n)")
                 .transition(.opacity)
             } else if let err = model.episodesError[n] {
                 ErrorRetry(message: err) { Task { await model.loadSeason(n) } }
-                    .frame(height: Self.episodeStripH)
             } else {
-                HStack(spacing: 12) {
-                    ForEach(0..<2, id: \.self) { _ in
-                        VStack(alignment: .leading, spacing: 8) {
-                            SkeletonBox(width: Self.episodeW, height: (Self.episodeW * 9 / 16).rounded(), radius: 16)
-                            SkeletonBox(width: 180, height: 12, radius: 4)
-                            SkeletonBox(width: 240, height: 10, radius: 4)
+                VStack(alignment: .leading, spacing: 18) {
+                    ForEach(0..<3, id: \.self) { _ in
+                        HStack(spacing: 12) {
+                            SkeletonBox(width: 128, height: 72, radius: 8)
+                            VStack(alignment: .leading, spacing: 8) {
+                                SkeletonBox(width: 140, height: 12, radius: 4)
+                                SkeletonBox(width: 60, height: 10, radius: 4)
+                            }
+                            Spacer(minLength: 0)
                         }
                     }
                 }
                 .padding(.horizontal, Theme.pad)
-                .frame(height: Self.episodeStripH, alignment: .topLeading)
-                .clipped()
             }
         }
         .animation(Motion.reveal, value: n)
         .animation(Motion.reveal, value: model.episodes[n] != nil)
     }
 
-    // MARK: photos
+    // MARK: أعمال مشابهة
 
     @ViewBuilder
-    private var gallerySection: some View {
-        if let gallery = model.details?.gallery, !gallery.isEmpty {
-            let logos = model.details?.logos ?? []
-            VStack(alignment: .leading, spacing: Theme.headerGap) {
-                SectionHeader(title: L("لقطات"))
+    private func similarSection(w: CGFloat) -> some View {
+        let list = Array((model.details?.similar ?? []).filter { $0.id != item.id }.prefix(18).enumerated())
+        if list.isEmpty {
+            Text(L("ما فيه أعمال مشابهة"))
+                .font(Typo.secondary()).foregroundStyle(Theme.text3)
+                .padding(.horizontal, Theme.pad)
+        } else {
+            let col = floor((w - Theme.pad * 2 - 16) / 3)
+            Grid(alignment: .topLeading, horizontalSpacing: 8, verticalSpacing: 12) {
+                ForEach(0..<((list.count + 2) / 3), id: \.self) { r in
+                    GridRow {
+                        ForEach(list[(r * 3)..<min(list.count, r * 3 + 3)], id: \.element.id) { pair in
+                            CardLink(item: pair.element, source: "similar|\(pair.element.id)", identifier: "similar.\(pair.offset)") {
+                                PosterCard(item: pair.element, width: col)
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, Theme.pad)
+        }
+    }
+
+    // MARK: الإعلانات والمزيد: the trailers, then the photos and logos
+
+    @ViewBuilder
+    private var moreSection: some View {
+        let keys = model.details?.trailerKeys ?? (model.details?.trailer.map { [$0.key] } ?? [])
+        let gallery = model.details?.gallery ?? []
+        let logos = model.details?.logos ?? []
+        VStack(alignment: .leading, spacing: 16) {
+            ForEach(Array(keys.prefix(6).enumerated()), id: \.offset) { i, key in
+                Button {
+                    Haptics.press()
+                    engine.setPlaying(false)
+                    app.trailer = TrailerRequest(key: key, title: item.title, fallbacks: keys.filter { $0 != key })
+                } label: {
+                    HStack(spacing: 12) {
+                        ZStack {
+                            RemoteImage(path: gallery.isEmpty ? item.backdropPath : gallery[i % gallery.count].path,
+                                        kind: .backdrop, width: 128, height: 72, quality: .row)
+                                .frame(width: 128, height: 72)
+                                .background(Theme.placeholder)
+                            PlayCircle(size: 30)
+                        }
+                        .frame(width: 128, height: 72)
+                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        Text(i == 0 ? L("الإعلان") : L("إعلان %@", "\(i + 1)"))
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(Theme.text)
+                        Spacer(minLength: 0)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(CardPressStyle(haptic: false))
+                .accessibilityIdentifier("details.trailerRow.\(i)")
+            }
+            if !gallery.isEmpty || !logos.isEmpty {
+                SectionHeader(title: L("لقطات")).padding(.horizontal, -Theme.pad)
                 ScrollView(.horizontal) {
                     LazyHStack(spacing: 8) {
                         ForEach(Array(gallery.enumerated()), id: \.element.id) { i, img in
@@ -531,11 +745,11 @@ private struct DetailsContent: View {
                                 Haptics.press()
                                 app.gallery = GalleryRequest(images: gallery, start: i, kind: .backdrop, title: item.title)
                             } label: {
-                                RemoteImage(path: img.path, kind: .backdrop, width: 256, height: 144, quality: .row)
-                                    .frame(width: 256, height: 144)
+                                RemoteImage(path: img.path, kind: .backdrop, width: 224, height: 126, quality: .row)
+                                    .frame(width: 224, height: 126)
                                     .background(Theme.placeholder)
-                                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
+                                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
                             }
                             .buttonStyle(CardPressStyle(haptic: false))
                             .accessibilityIdentifier("gallery.\(i)")
@@ -545,13 +759,13 @@ private struct DetailsContent: View {
                                 Haptics.press()
                                 app.gallery = GalleryRequest(images: logos, start: i, kind: .logo, title: item.title)
                             } label: {
-                                RemoteImage(path: img.path, kind: .logo, width: 200, height: 112, mode: .fit, aspect: CGFloat(img.aspect))
-                                    .frame(width: 200, height: 112)
-                                    .padding(16)
-                                    .frame(width: 256, height: 144)
+                                RemoteImage(path: img.path, kind: .logo, width: 176, height: 98, mode: .fit, aspect: CGFloat(img.aspect))
+                                    .frame(width: 176, height: 98)
+                                    .padding(14)
+                                    .frame(width: 224, height: 126)
                                     .background(Theme.layer2)
-                                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
+                                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
                             }
                             .buttonStyle(CardPressStyle(haptic: false))
                         }
@@ -561,84 +775,177 @@ private struct DetailsContent: View {
                 }
                 .scrollIndicators(.hidden)
                 .scrollTargetBehavior(.viewAligned)
-                .frame(height: 144)
+                .frame(height: 126)
+                .padding(.horizontal, -Theme.pad)
+            }
+            if keys.isEmpty && gallery.isEmpty && logos.isEmpty {
+                Text(L("ما فيه إعلانات أو لقطات")).font(Typo.secondary()).foregroundStyle(Theme.text3)
             }
         }
+        .padding(.horizontal, Theme.pad)
+    }
+}
+
+/// QBB2-17: the tabs under a title's actions.
+private enum DetailsTab: String, CaseIterable, Identifiable {
+    case episodes, similar, more
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .episodes: L("الحلقات")
+        case .similar: L("أعمال مشابهة")
+        case .more: L("الإعلانات والمزيد")
+        }
+    }
+}
+
+/// A small outlined badge in the facts line ("HD", "+15").
+private struct MetaBadge: View {
+    let text: String
+    var body: some View {
+        Text(verbatim: text)
+            .font(.system(size: 10, weight: .heavy))
+            .foregroundStyle(Theme.text2)
+            .padding(.horizontal, 5)
+            .frame(height: 17)
+            .overlay(RoundedRectangle(cornerRadius: 3, style: .continuous).strokeBorder(Theme.text3, lineWidth: 1))
+            .environment(\.layoutDirection, .leftToRight)
+            .fixedSize()
+    }
+}
+
+/// An icon over a small label (the action row under Play).
+private struct ActionTileLabel: View {
+    let icon: String
+    let title: String
+    var on = false
+    var body: some View {
+        VStack(spacing: 6) {
+            Image(systemName: icon)
+                .font(.system(size: 20, weight: .regular))
+                .contentTransition(.symbolEffect(.replace))
+                .frame(height: 24)
+            Text(title)
+                .font(.system(size: 11, weight: .medium))
+                .lineLimit(2)
+                .multilineTextAlignment(.center)
+        }
+        .foregroundStyle(on ? Theme.text : Theme.text2)
+        .frame(maxWidth: .infinity, minHeight: 52)
+        .contentShape(Rectangle())
+    }
+}
+
+/// A white-rimmed dark play circle laid over a picture.
+private struct PlayCircle: View {
+    var size: CGFloat = 30
+    var body: some View {
+        Image(systemName: "play.fill")
+            .font(.system(size: size * 0.38, weight: .bold))
+            .foregroundStyle(.white)
+            .frame(width: size, height: size)
+            .background(Color.black.opacity(0.5), in: Circle())
+            .overlay(Circle().strokeBorder(Color.white.opacity(0.85), lineWidth: 1.2))
+    }
+}
+
+/// تنزيل الموسم N: shows how many of the season's episodes are on the phone (or on their way).
+private struct SeasonDownloadTile: View {
+    let item: MediaItem
+    let season: Int
+    let episodes: [Episode]?
+    let shakes: Int
+    let action: () -> Void
+    @ObservedObject private var downloads = DownloadManager.shared
+
+    var body: some View {
+        let eps = episodes ?? []
+        let saved = eps.filter { ep in
+            downloads.record(for: PlaybackKey(tmdbID: item.tmdbID, kind: item.kind, season: season, episode: ep.number)) != nil
+        }.count
+        let all = !eps.isEmpty && saved == eps.count
+        Button(action: action) {
+            ActionTileLabel(icon: all ? "checkmark" : "arrow.down.to.line",
+                            title: saved > 0 && !all ? L("تنزيل الموسم %@ (%@/%@)", "\(season)", "\(saved)", "\(eps.count)") : L("تنزيل الموسم %@", "\(season)"),
+                            on: all)
+        }
+        .buttonStyle(FlatPressStyle(haptic: false))
+        .shake(shakes)
+        .accessibilityIdentifier("details.downloadSeason")
+        .accessibilityValue(all ? "done" : "\(saved)")
+    }
+}
+
+/// One episode (TryBox / Netflix): a still with a play circle, "N. name" and the length beside it, the download
+/// icon at the far side, then a short story (3 lines, with a translate button when it is in another language).
+private struct EpisodeRow: View {
+    let episode: Episode
+    let downloadKey: PlaybackKey
+    let onPlay: () -> Void
+    let onDownload: () -> Void
+    @StateObject private var text: TextTranslation
+
+    init(episode: Episode, downloadKey: PlaybackKey, onPlay: @escaping () -> Void, onDownload: @escaping () -> Void) {
+        self.episode = episode
+        self.downloadKey = downloadKey
+        self.onPlay = onPlay
+        self.onDownload = onDownload
+        _text = StateObject(wrappedValue: TextTranslation(Format.digits(episode.overview)))
     }
 
-    // MARK: cast (snap, character under the actor, tap opens the person)
-
-    @ViewBuilder
-    private var castSection: some View {
-        if let cast = model.details?.cast, !cast.isEmpty {
-            VStack(alignment: .leading, spacing: Theme.headerGap) {
-                SectionHeader(title: L("طاقم التمثيل"))
-                ScrollView(.horizontal) {
-                    LazyHStack(alignment: .top, spacing: 16) {
-                        ForEach(Array(cast.enumerated()), id: \.element.id) { i, c in
-                            Button {
-                                present(.person(id: c.id, name: c.name, profilePath: c.profilePath))
-                            } label: {
-                                VStack(spacing: 8) {
-                                    RemoteImage(path: c.profilePath, kind: .profile, width: 80, height: 80)
-                                        .frame(width: 80, height: 80)
-                                        .background(Theme.cardHigh)
-                                        .overlay {
-                                            if c.profilePath == nil {
-                                                Image(systemName: "person.fill").font(.system(size: 26)).foregroundStyle(Theme.text3)
-                                            }
-                                        }
-                                        .clipShape(Circle())
-                                        .overlay(Circle().strokeBorder(Color.white.opacity(0.18), lineWidth: 1))
-                                    // Full names on up to two lines (no dots); the role under it the same way.
-                                    Text(c.name).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.text)
-                                        .multilineTextAlignment(.center)
-                                        .lineLimit(2)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                    if !c.role.isEmpty {
-                                        Text(c.role).font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.text3)
-                                            .multilineTextAlignment(.center)
-                                            .lineLimit(2)
-                                            .fixedSize(horizontal: false, vertical: true)
+    var body: some View {
+        let air = Format.date(episode.airDate)
+        let upcoming = air.map { $0 > Date() } ?? false
+        let isNew = air.map { !upcoming && Date().timeIntervalSince($0) < 10 * 86_400 } ?? false
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 12) {
+                Button(action: onPlay) {
+                    HStack(spacing: 12) {
+                        ZStack {
+                            RemoteImage(path: episode.stillPath, kind: .still, width: 128, height: 72, quality: .row)
+                                .frame(width: 128, height: 72)
+                                .background(Theme.placeholder)
+                                .overlay {
+                                    if episode.stillPath == nil {
+                                        Image(systemName: "film").font(.system(size: 18)).foregroundStyle(Theme.text3)
                                     }
                                 }
-                                .frame(width: 92, alignment: .top)
-                            }
-                            .buttonStyle(FlatPressStyle())
-                            .accessibilityIdentifier("cast.\(i)")
+                            PlayCircle(size: 30)
                         }
-                    }
-                    .scrollTargetLayout()
-                    .padding(.horizontal, Theme.pad)
-                }
-                .scrollIndicators(.hidden)
-                .scrollTargetBehavior(.viewAligned)
-            }
-        }
-    }
-
-    // MARK: similar
-
-    @ViewBuilder
-    private func similarSection(w: CGFloat) -> some View {
-        if let similar = model.details?.similar, !similar.isEmpty {
-            let col = floor((w - Theme.pad * 2 - 16) / 3)
-            VStack(alignment: .leading, spacing: Theme.headerGap) {
-                SectionHeader(title: L("أعمال مشابهة"))
-                // Rows of three in a plain grid (no lazy grid inside the page: item 36).
-                let list = Array(similar.filter { $0.id != item.id }.prefix(18).enumerated())
-                Grid(alignment: .topLeading, horizontalSpacing: 8, verticalSpacing: 12) {
-                    ForEach(0..<((list.count + 2) / 3), id: \.self) { r in
-                        GridRow {
-                            ForEach(list[(r * 3)..<min(list.count, r * 3 + 3)], id: \.element.id) { pair in
-                                CardLink(item: pair.element, source: "similar|\(pair.element.id)", identifier: "similar.\(pair.offset)") {
-                                    PosterCard(item: pair.element, width: col)
+                        .frame(width: 128, height: 72)
+                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .opacity(upcoming ? 0.6 : 1)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(verbatim: "\(episode.number). " + (episode.name.isEmpty ? L("الحلقة %@", "\(episode.number)") : episode.name))
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(Theme.text)
+                                .lineLimit(2)
+                            HStack(spacing: 6) {
+                                if let r = Format.runtime(episode.runtime) {
+                                    Text(r).font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.text3)
+                                }
+                                if isNew {
+                                    Text(L("جديد")).font(.system(size: 10, weight: .heavy)).foregroundStyle(.white)
+                                        .padding(.horizontal, 6).frame(height: 18)
+                                        .background(Theme.red, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                                }
+                                if upcoming, let d = Format.day(episode.airDate) {
+                                    Text(L("يُعرض %@", d)).font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.text2)
                                 }
                             }
                         }
+                        Spacer(minLength: 0)
                     }
+                    .contentShape(Rectangle())
                 }
-                .padding(.horizontal, Theme.pad)
+                .buttonStyle(CardPressStyle(haptic: false))
+                .accessibilityIdentifier("episode.\(episode.number)")
+                EpisodeDownloadIcon(key: downloadKey, action: onDownload)
+                    .accessibilityIdentifier("episode.download.S\(downloadKey.season ?? 0)E\(episode.number)")
+            }
+            if !episode.overview.isEmpty {
+                TranslatedText(model: text, font: .system(size: 12), lineSpacing: 2, color: Theme.text3, lineLimit: 3)
+                TranslateButton(model: text, compact: true)
             }
         }
     }
@@ -695,67 +1002,6 @@ private struct DetailsSkeleton: View {
         .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
         .padding(.horizontal, Theme.pad)
         .accessibilityIdentifier("details.loading")
-    }
-}
-
-/// Episode: a large 16:9 still with a big bold number, badges, title, runtime, and a short story that fades in.
-private struct EpisodeCard: View {
-    let episode: Episode
-    let width: CGFloat
-    @State private var storyShown = false
-
-    var body: some View {
-        let h = (width * 9 / 16).rounded()
-        let air = Format.date(episode.airDate)
-        let upcoming = air.map { $0 > Date() } ?? false
-        let isNew = air.map { !upcoming && Date().timeIntervalSince($0) < 10 * 86_400 } ?? false
-        VStack(alignment: .leading, spacing: 8) {
-            ZStack(alignment: .bottomLeading) {
-                RemoteImage(path: episode.stillPath, kind: .still, width: width, height: h, quality: .row)
-                    .frame(width: width, height: h)
-                    .background(Theme.placeholder)
-                    .overlay {
-                        if episode.stillPath == nil {
-                            Image(systemName: "film").font(.system(size: 24)).foregroundStyle(Theme.text3)
-                        }
-                    }
-                LinearGradient(colors: [.clear, .black.opacity(0.75)], startPoint: .center, endPoint: .bottom)
-                HStack(alignment: .lastTextBaseline, spacing: 8) {
-                    Text("\(episode.number)")
-                        .font(.system(size: 44, weight: .black, design: .rounded))
-                        .foregroundStyle(.white)
-                        .environment(\.layoutDirection, .leftToRight)
-                    if let r = Format.runtime(episode.runtime) {
-                        Text(r).font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.text2)
-                    }
-                    Spacer(minLength: 0)
-                    if isNew {
-                        Text(L("جديد")).font(.system(size: 11, weight: .heavy)).foregroundStyle(.black)
-                            .padding(.horizontal, 8).frame(height: 22)
-                            .background(Color.white, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    }
-                    if upcoming, let d = Format.day(episode.airDate) {
-                        Text(L("يُعرض %@", d)).font(.system(size: 11, weight: .bold)).foregroundStyle(.white)
-                            .padding(.horizontal, 8).frame(height: 22)
-                            .background(Color.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    }
-                }
-                .padding(.horizontal, 12)
-                .padding(.bottom, 4)
-            }
-            .frame(width: width, height: h)
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
-            .opacity(upcoming ? 0.65 : 1)
-            // QBB2-11 item 6: a small translate button beside the name when the description is in another language.
-            EpisodeTexts(title: episode.name.isEmpty ? L("الحلقة %@", "\(episode.number)") : episode.name,
-                         overview: Format.digits(episode.overview), shown: storyShown)
-                .id(episode.overview)
-                .onAppear {
-                    withAnimation(Motion.reduceMotion ? Motion.fade : Motion.expoOut(0.3)) { storyShown = true }
-                }
-        }
-        .frame(width: width, alignment: .topLeading)
     }
 }
 
@@ -820,24 +1066,27 @@ private struct DetailsPlayRow: View {
 
     var body: some View {
         let target = playTarget
-        HStack(spacing: 12) {
-            PrimaryButton(title: downloadingTitle(target) ?? playTitle(target), icon: "play.fill") {
+        // QBB2-17 (TryBox / Netflix): a full-width white تشغيل, then a grey تنزيل beside شاهدته (same height as Play).
+        VStack(spacing: 8) {
+            PrimaryButton(title: downloadingTitle(target) ?? playTitle(target), icon: "play.fill", height: 44) {
                 onPlay(target)
             }
             .accessibilityIdentifier("details.play")
-            WatchedButton(watched: history.isWatched(item)) { history.toggleWatched(item) }
-                .accessibilityIdentifier("details.watched")
-            DownloadButton(record: downloads.record(for: downloadKey(target)), shakes: downloadShakes) {
-                onDownload(target)
-            }
-            .contextMenu {
-                if let r = downloads.record(for: downloadKey(target)), r.state != .done {
-                    Button(role: .destructive) { downloads.cancel(r.id) } label: {
-                        Label(L("إلغاء التنزيل"), systemImage: "xmark")
+            HStack(spacing: 8) {
+                DownloadButton(record: downloads.record(for: downloadKey(target)), shakes: downloadShakes, wide: true, height: 44) {
+                    onDownload(target)
+                }
+                .contextMenu {
+                    if let r = downloads.record(for: downloadKey(target)), r.state != .done {
+                        Button(role: .destructive) { downloads.cancel(r.id) } label: {
+                            Label(L("إلغاء التنزيل"), systemImage: "xmark")
+                        }
                     }
                 }
+                .accessibilityIdentifier("details.download")
+                WatchedButton(watched: history.isWatched(item), size: 44) { history.toggleWatched(item) }
+                    .accessibilityIdentifier("details.watched")
             }
-            .accessibilityIdentifier("details.download")
         }
     }
 

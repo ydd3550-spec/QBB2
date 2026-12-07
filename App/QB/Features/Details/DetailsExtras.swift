@@ -7,6 +7,8 @@ import QBKit
 /// شاهدته: an empty check that turns into a white square with a black check (like صندوقي), and back.
 struct WatchedButton: View {
     let watched: Bool
+    /// QBB2-17: as tall as Play (44 on the title page).
+    var size: CGFloat = 48
     let action: () -> Void
 
     var body: some View {
@@ -18,7 +20,7 @@ struct WatchedButton: View {
                 .font(.system(size: 19, weight: .semibold))
                 .contentTransition(.symbolEffect(.replace))
                 .foregroundStyle(watched ? Color.black : Color.white)
-                .frame(width: 48, height: 48)
+                .frame(width: size, height: size)
                 .background {
                     ZStack {
                         SiteGlass(shape: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -39,6 +41,9 @@ struct WatchedButton: View {
 struct DownloadButton: View {
     let record: DownloadList.Record?
     let shakes: Int
+    /// QBB2-17: the wide grey تنزيل of the title page (ring + a word for the state); the square is kept for others.
+    var wide = false
+    var height: CGFloat = 48
     let action: () -> Void
 
     private var state: DownloadList.State? { record?.state }
@@ -48,16 +53,38 @@ struct DownloadButton: View {
             Haptics.press()
             action()
         } label: {
-            DownloadRing(state: state, fraction: record?.fraction ?? 0, size: 24)
+            if wide {
+                HStack(spacing: 8) {
+                    DownloadRing(state: state, fraction: record?.fraction ?? 0, size: 18)
+                    Text(wideTitle).font(.system(size: 15, weight: .semibold)).lineLimit(1).monospacedDigit()
+                }
                 .foregroundStyle(.white)
-                .frame(width: 48, height: 48)
-                .siteGlass(12)
-                .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .frame(maxWidth: .infinity)
+                .frame(height: height)
+                .background(Color(white: 0.2), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            } else {
+                DownloadRing(state: state, fraction: record?.fraction ?? 0, size: 24)
+                    .foregroundStyle(.white)
+                    .frame(width: height, height: height)
+                    .siteGlass(12)
+                    .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
         }
         .buttonStyle(PressStyle(haptic: false))
         .shake(shakes)
         .accessibilityLabel(L("تنزيل"))
         .accessibilityValue(value)
+    }
+
+    private var wideTitle: String {
+        switch state {
+        case .some(.done): return L("تم التنزيل")
+        case .some(.downloading): return "\(Int(((record?.fraction ?? 0) * 100).rounded(.down)))%"
+        case .some(.finding): return L("جارٍ التجهيز")
+        case .some(.paused), .some(.stopped): return L("متوقف")
+        case .none: return L("تنزيل")
+        }
     }
 
     private var value: String {
@@ -108,5 +135,165 @@ struct DownloadRing: View {
         .frame(width: size, height: size)
         .environment(\.layoutDirection, .leftToRight)
         .transaction { $0.animation = nil }
+    }
+}
+
+// MARK: - QBB2-17: the info sheet (ⓘ on a title's page)
+
+/// The title, its IMDb rating (read from Cinemeta, the lists add-on the app already ships with; hidden when there is
+/// none) and TMDB score, the genres, age rating, status and length, the makers, then the whole cast with photos and
+/// the characters they play. A tap on a person closes the sheet and opens their page.
+struct DetailsInfoSheet: View {
+    let item: MediaItem
+    let details: MediaDetails?
+    let onPerson: (CastMember) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var imdb: String?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ZStack {
+                Text(item.title)
+                    .font(.system(size: 17, weight: .bold))
+                    .foregroundStyle(Theme.text)
+                    .lineLimit(1)
+                    .padding(.horizontal, 56)
+                HStack {
+                    CircleButton(icon: "xmark", size: 32, solid: true) { dismiss() }
+                        .accessibilityLabel(L("إغلاق"))
+                        .accessibilityIdentifier("info.close")
+                    Spacer(minLength: 0)
+                }
+            }
+            .padding(.horizontal, 8)
+            .padding(.top, 12)
+            .padding(.bottom, 8)
+            ScrollView(.vertical) {
+                VStack(alignment: .leading, spacing: 20) {
+                    ratings
+                    if let genres = details?.genres, !genres.isEmpty {
+                        block(L("التصنيف"), genres.joined(separator: " · "))
+                    }
+                    if let facts = factsLine {
+                        block(L("تفاصيل"), facts)
+                    }
+                    if let people = details?.directors, !people.isEmpty {
+                        block(item.kind == .movie ? L("إخراج") : L("صناعة"), people.joined(separator: "، "))
+                    }
+                    if let cast = details?.cast, !cast.isEmpty {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text(L("طاقم التمثيل")).font(.system(size: 17, weight: .bold)).foregroundStyle(Theme.text)
+                            ForEach(Array(cast.enumerated()), id: \.element.id) { i, c in
+                                Button { onPerson(c) } label: { castRow(c) }
+                                    .buttonStyle(FlatPressStyle())
+                                    .accessibilityIdentifier("info.cast.\(i)")
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, Theme.pad)
+                .padding(.bottom, 32)
+            }
+            .scrollIndicators(.hidden)
+        }
+        .background(Theme.layer1.ignoresSafeArea())
+        .screenID("details.infoSheet")
+        .task { await loadIMDb() }
+    }
+
+    private var ratings: some View {
+        HStack(spacing: 14) {
+            if item.ratingText != nil { RatingRing(rating: item.shownRating, size: 44) }
+            if let imdb {
+                RatingPill(label: "IMDb", value: imdb, color: Color(red: 0.96, green: 0.77, blue: 0.09))
+                    .accessibilityIdentifier("info.imdb")
+            }
+            if item.rating > 0 {
+                RatingPill(label: "TMDB", value: "\(Int((item.rating * 10).rounded()))%",
+                           color: Color(red: 0.0, green: 0.82, blue: 0.75))
+                    .accessibilityIdentifier("info.tmdb")
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    private var factsLine: String? {
+        var parts: [String] = [item.kind == .movie ? L("فيلم") : L("مسلسل")]
+        if let y = item.year { parts.append(y) }
+        if item.kind == .movie, let r = Format.runtime(details?.runtime) { parts.append(r) }
+        if item.kind == .tv, let s = Format.seasons(details?.seasonCount) { parts.append(s) }
+        if let c = details?.certification { parts.append(c) }
+        if item.kind == .tv, let st = Format.status(details?.status) { parts.append(st) }
+        return parts.joined(separator: " · ")
+    }
+
+    private func block(_ title: String, _ text: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.text3)
+            Text(text).readingFont(15, weight: .semibold).foregroundStyle(Theme.text)
+        }
+    }
+
+    private func castRow(_ c: CastMember) -> some View {
+        HStack(spacing: 12) {
+            RemoteImage(path: c.profilePath, kind: .profile, width: 44, height: 44)
+                .frame(width: 44, height: 44)
+                .background(Theme.cardHigh)
+                .overlay {
+                    if c.profilePath == nil {
+                        Image(systemName: "person.fill").font(.system(size: 16)).foregroundStyle(Theme.text3)
+                    }
+                }
+                .clipShape(Circle())
+            VStack(alignment: .leading, spacing: 2) {
+                Text(c.name).font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1)
+                if !c.role.isEmpty {
+                    Text(c.role).font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.text3).lineLimit(1)
+                }
+            }
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.forward").font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.text3)
+        }
+        .contentShape(Rectangle())
+    }
+
+    /// IMDb rating from Cinemeta (keyless, already used by the app for lists). Nothing shows when it has none.
+    private func loadIMDb() async {
+        guard let tmdb = AppState.current?.tmdb,
+              let id = try? await tmdb.imdbID(item.kind, item.tmdbID), id.hasPrefix("tt"),
+              let url = URL(string: "https://v3-cinemeta.strem.io/meta/\(item.kind == .movie ? "movie" : "series")/\(id).json")
+        else { return }
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 8
+        guard let (data, _) = try? await URLSession.shared.data(for: req),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let meta = obj["meta"] as? [String: Any] else { return }
+        let raw = (meta["imdbRating"] as? String) ?? (meta["imdbRating"] as? Double).map { String(format: "%.1f", $0) }
+        if let raw, let v = Double(raw), v > 0 {
+            withAnimation(Motion.fade) { imdb = String(format: "%.1f", v) }
+        }
+    }
+}
+
+/// A small coloured label tag and its value ("IMDb 8.4", "TMDB 82%").
+private struct RatingPill: View {
+    let label: String
+    let value: String
+    let color: Color
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(verbatim: label)
+                .font(.system(size: 11, weight: .heavy))
+                .foregroundStyle(.black)
+                .padding(.horizontal, 5)
+                .frame(height: 18)
+                .background(color, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+            Text(verbatim: value)
+                .font(.system(size: 15, weight: .bold))
+                .foregroundStyle(Theme.text)
+                .monospacedDigit()
+        }
+        .environment(\.layoutDirection, .leftToRight)
     }
 }
