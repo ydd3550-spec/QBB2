@@ -221,7 +221,42 @@ public struct ReaderSet: Sendable {
         let pool = main.isEmpty ? Array(readers.values) : main
         return pool.max { $0.order < $1.order }?.offset
     }
+
+    /// QBB2-19: where every connection reads now (the index reads at the end too), for `ChunkPlan.needed`.
+    public var offsets: [Int64] { readers.values.map(\.offset) }
 }
+
+extension ChunkPlan {
+    /// QBB2-19: the pieces a reader is reading or waiting on right now: the piece at each offset and the one after
+    /// it. These are never stopped nor dropped, wherever the play position is.
+    public func needed(offsets: [Int64]) -> Set<Int> {
+        guard fileSize > 0 else { return [] }
+        var out = Set<Int>()
+        for o in offsets where o >= 0 && o < fileSize {
+            let c = chunk(at: o)
+            out.insert(c)
+            if c + 1 < count { out.insert(c + 1) }
+        }
+        return out
+    }
+
+    /// QBB2-19: the fetches to stop: pieces far from the play position (more than one piece behind it, or past
+    /// `ahead` + one piece after it: left from before a seek) that no reader needs now (`needed`).
+    ///
+    /// Build 36-38 stopped every fetch outside the window around the play position. But since QBB2-16 the play
+    /// position ignores reads in the file's index part (its last 2 %) while another connection is open, and VLC
+    /// opens an MKV by reading its start and then its index (Cues) at the end on a second connection, keeping the
+    /// first one open. The piece at the end that VLC waited for was asked for and stopped again at once, every
+    /// time: VLC never got its index, never showed a picture, while the cache kept fetching the start at full speed
+    /// (the status line showed MB/s and the seconds went up until the try timed out, on every HdHub link).
+    public func stale(fetching: [Int], play: Int64, ahead: Int64, needed: Set<Int>) -> [Int] {
+        guard fileSize > 0 else { return [] }
+        let lo = chunk(at: max(0, play - chunkSize))
+        let hi = chunk(at: min(fileSize - 1, play + ahead)) + 1
+        return fetching.filter { ($0 < lo || $0 > hi) && !needed.contains($0) }.sorted()
+    }
+}
+
 extension ChunkPlan {
     /// QBB2-16: stored pieces to drop with a disk budget. Played pieces are kept (a rewind or a replay is served
     /// from the phone instead of being downloaded again): nothing within `keepBehind` bytes before the play

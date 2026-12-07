@@ -28,6 +28,8 @@ public final class WaitList {
 
     public var count: Int { items.count }
     public var isEmpty: Bool { items.isEmpty }
+    /// QBB2-19: the offsets the waiting reads wait for (their pieces must not be stopped).
+    public var offsets: [Int64] { items.map(\.offset) }
 
     public func add(offset: Int64, alive: @escaping () -> Bool = { true }, run: @escaping () -> Void) {
         items.append(Waiter(offset: offset, alive: alive, run: run))
