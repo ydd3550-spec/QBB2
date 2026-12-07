@@ -315,5 +315,7 @@ enum RowMetrics {
     static let wide: CGFloat = 256
     static let logoWide: CGFloat = 296
     static let platform: CGFloat = 88
+    /// QBB2-17: width of the wide platform tile.
+    static let platformWide: CGFloat = 150
     static let tile: CGFloat = 152
 }

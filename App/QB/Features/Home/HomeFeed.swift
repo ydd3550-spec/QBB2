@@ -86,7 +86,7 @@ enum HomeFeed: String, CaseIterable, Identifiable {
                 RowSpec(id: "top10", title: L("أفضل 10 اليوم"), path: "trending/all/day", query: [:], kind: nil, style: .top10),
                 RowSpec(id: "now-playing", title: L("في السينما الآن"), path: "movie/now_playing", query: ["region": "SA"], kind: .movie, style: .bigPoster),
                 RowSpec(id: "popular-tv", title: L("مسلسلات يتابعها الكل"), path: "tv/popular", query: [:], kind: .tv, style: .logoWide, hidesSeen: true),
-                RowSpec(id: "platforms", title: L("المنصات"), path: "", query: [:], kind: nil, style: .platforms),
+                RowSpec(id: "platforms", title: L("تصفح حسب المنصة"), path: "", query: [:], kind: nil, style: .platforms),
                 RowSpec(id: "ar-tv", title: L("مسلسلات عربية"), path: "discover/tv", query: Q.arabicPopularTV, kind: .tv, style: .seriesWide),
                 RowSpec(id: "top-rated", title: L("الأعلى تقييمًا"), path: "movie/top_rated", query: [:], kind: .movie, style: .poster),
                 RowSpec(id: "upcoming", title: L("قريبًا"), path: "discover/movie", query: Q.upcoming, kind: .movie, style: .upcoming)

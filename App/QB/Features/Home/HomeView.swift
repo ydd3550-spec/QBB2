@@ -12,6 +12,9 @@ struct HomeView: View {
 
     private var feed: HomeFeed { HomeFeed(rawValue: feedRaw) ?? .all }
 
+    /// QBB2-17: header height (title row + chips); the hero card starts under it.
+    static let headerHeight: CGFloat = 104
+
     var body: some View {
         ZStack(alignment: .top) {
             Theme.bg.ignoresSafeArea()
@@ -19,10 +22,6 @@ struct HomeView: View {
             // My Box tap used to redraw all of Home for nothing). A page built later still gets the list of that time.
             FeedPages(selected: feed, tmdb: app.tmdb, saved: app.library.items, headerVisible: $headerVisible)
             header
-                .opacity(headerVisible ? 1 : 0)
-                .offset(y: headerVisible ? 0 : -24)
-                .allowsHitTesting(headerVisible)
-                .animation(Motion.fade, value: headerVisible)
         }
         .toolbar(.hidden, for: .navigationBar)
         .onAppear { HomeChrome.shared.setAtTop(headerVisible) }
@@ -30,41 +29,51 @@ struct HomeView: View {
         .screenID("home")
     }
 
+    /// QBB2-17 (TryBox look): a solid black header pinned at the top - the logo and the page title stay, the chips
+    /// fold away while scrolling down and come back at the top.
     private var header: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 6) {
             HStack(spacing: 10) {
-                // As on the website: the Q mark at 30 beside a 28 pt title, 10 apart.
-                QLogoMark(progress: 1, size: 30)
+                QLogoMark(progress: 1, size: 28)
                     .accessibilityHidden(true)
                 Text(feed.title)
-                    .font(.system(size: 28, weight: .bold))
+                    .font(.system(size: 26, weight: .heavy))
                     .foregroundStyle(Theme.text)
                     .contentTransition(.opacity)
-                    // Floats over the art: a soft, tight shadow keeps it readable on a light picture.
-                    .shadow(color: .black.opacity(0.35), radius: 3, x: 0, y: 1)
                 Spacer()
                 Button { app.showSettings = true } label: {
                     Image(systemName: "person.fill")
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(.black)
-                        .frame(width: 36, height: 36)
-                        .background(Color.white, in: Circle())
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 34, height: 34)
+                        .background(Theme.red, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                         .frame(width: 44, height: 44)
                 }
                 .buttonStyle(FlatPressStyle())
                 .accessibilityLabel(L("الإعدادات"))
                 .accessibilityIdentifier("home.settings")
             }
-            pills
+            if headerVisible {
+                pills
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            }
         }
         .padding(.horizontal, Theme.pad)
-        .padding(.bottom, 16)
-        // No band behind the header: it floats over the hero, whose own thin top shade keeps it readable.
+        .padding(.bottom, 6)
+        .background {
+            Theme.bg
+                .ignoresSafeArea(edges: .top)
+                .overlay(alignment: .bottom) {
+                    Rectangle().fill(Theme.hairline).frame(height: 0.5).opacity(headerVisible ? 0 : 1)
+                }
+        }
+        .animation(Motion.fade, value: headerVisible)
     }
 
-    /// Genres live here once (التصنيفات, first), then one page per type.
-    /// The strip starts at the leading edge (right in Arabic, left in English) and only moves when he scrolls it:
-    /// a tap selects in place (the pill he tapped is already on screen), nothing scrolls by itself.
+    /// التصنيفات ▾ (the genre card) first, then أفلام / مسلسلات / عربي and the other pages, then الكل. A tap on the
+    /// selected chip goes back to the main page too. Nothing is added or removed when a chip is picked, so the strip
+    /// never shifts under his finger (UI tests check it). It starts at the leading edge (right in Arabic) and only
+    /// moves when he scrolls it.
     private var pills: some View {
         ScrollView(.horizontal) {
             HStack(spacing: 8) {
@@ -78,30 +87,33 @@ struct HomeView: View {
                 }
                 .buttonStyle(FlatPressStyle(haptic: false))
                 .accessibilityIdentifier("pill.categories")
-                ForEach([HomeFeed.all] + HomeFeed.pills) { f in
-                    Button {
-                        Haptics.tick()
-                        withAnimation(Motion.snappy) { feedRaw = (feed == f ? HomeFeed.all : f).rawValue }
-                    } label: {
-                        CategoryPill(title: f == .all ? L("الكل") : f.title, selected: feed == f, drawsSelection: false)
-                            .background {
-                                if feed == f {
-                                    RoundedRectangle(cornerRadius: Theme.Radius.pill, style: .continuous)
-                                        .fill(Color.white)
-                                        .matchedGeometryEffect(id: "pill", in: pillNS)
-                                }
-                            }
-                    }
-                    .buttonStyle(FlatPressStyle(haptic: false))
-                    .accessibilityIdentifier("pill.\(f.rawValue)")
-                    .accessibilityAddTraits(feed == f ? .isSelected : [])
-                }
+                ForEach(HomeFeed.pills + [HomeFeed.all]) { f in feedPill(f) }
             }
             .padding(.horizontal, Theme.pad)
         }
         .scrollIndicators(.hidden)
         .padding(.horizontal, -Theme.pad)
         .screenID("home.pills")
+    }
+
+    private func feedPill(_ f: HomeFeed) -> some View {
+        Button {
+            Haptics.tick()
+            withAnimation(Motion.snappy) { feedRaw = (feed == f ? HomeFeed.all : f).rawValue }
+        } label: {
+            CategoryPill(title: f == .all ? L("الكل") : f.title, selected: feed == f, drawsSelection: false)
+                .background {
+                    if feed == f {
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(Color.white)
+                            .padding(.vertical, 4)
+                            .matchedGeometryEffect(id: "pill", in: pillNS)
+                    }
+                }
+        }
+        .buttonStyle(FlatPressStyle(haptic: false))
+        .accessibilityIdentifier("pill.\(f.rawValue)")
+        .accessibilityAddTraits(feed == f ? .isSelected : [])
     }
 }
 
@@ -264,9 +276,11 @@ private struct FeedPage: View {
     var body: some View {
         ScrollView(.vertical) {
             LazyVStack(alignment: .leading, spacing: Theme.rowGap) {
+                // QBB2-17: the hero card sits under the pinned header, inset from the edges.
                 FeedHero(model: model, active: active && app.tab == .home, scroll: scroll)
+                    .padding(.horizontal, 20)
+                    .padding(.top, HomeView.headerHeight)
                 picksRow
-                    .padding(.top, -16)
                 if feed == .all {
                     HomeContinueRow()
                 }
@@ -291,7 +305,6 @@ private struct FeedPage: View {
         }
         .scrollIndicators(.hidden)
         .scrollsToTopOnReselect(.home, enabled: active)
-        .ignoresSafeArea(edges: .top)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .onScrollGeometryChange(for: CGFloat.self) { geo in
             geo.contentOffset.y + geo.contentInsets.top
@@ -299,10 +312,10 @@ private struct FeedPage: View {
             guard active else { return }
             let top = y < 60
             if top != headerVisible { headerVisible = top }
-            let heroVisible = y < 260
+            let heroVisible = y < 360
             if heroVisible != scroll.heroOnScreen { scroll.heroOnScreen = heroVisible }
-            // The hero's picture (not yet its black fade) still fills the space under the status bar.
-            HomeChrome.shared.setHeroUnderBar(y < width * HeroCarousel.aspect - 150)
+            // QBB2-17: the hero no longer runs under the status bar (the pinned header covers it).
+            HomeChrome.shared.setHeroUnderBar(false)
         }
         .onScrollPhaseChange { _, new in
             guard active else { return }

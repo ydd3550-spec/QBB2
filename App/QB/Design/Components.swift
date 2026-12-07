@@ -487,6 +487,8 @@ struct PlatformLogo: View {
     let path: String?
     let size: CGFloat
     var radius: CGFloat = 24
+    /// QBB2-17: a wide tile (TryBox's تصفح حسب المنصة) - `size` is its height, this its width; the logo is fitted.
+    var wideWidth: CGFloat? = nil
     @State private var image: UIImage?
 
     var body: some View {
@@ -494,16 +496,16 @@ struct PlatformLogo: View {
             Theme.cardHigh
             if let image {
                 let w = image.size.width, h = image.size.height
-                let square = h > 0 && abs(w / h - 1) < 0.06
+                let square = wideWidth == nil && h > 0 && abs(w / h - 1) < 0.06
                 Image(uiImage: image)
                     .resizable()
                     .interpolation(.high)
                     .aspectRatio(contentMode: square ? .fill : .fit)
-                    .padding(square ? 0 : size * 0.12)
+                    .padding(square ? 0 : size * (wideWidth == nil ? 0.12 : 0.2))
                     .transition(.opacity)
             }
         }
-        .frame(width: size, height: size)
+        .frame(width: wideWidth ?? size, height: size)
         .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Color.white.opacity(0.16), lineWidth: 0.5))
         .task(id: path) { await load() }
@@ -511,7 +513,8 @@ struct PlatformLogo: View {
     }
 
     private func load() async {
-        let plan = RemoteImage.plan(path: path, kind: .logo, width: size, height: size, aspect: 1)
+        let w = wideWidth ?? size
+        let plan = RemoteImage.plan(path: path, kind: .logo, width: w, height: size, aspect: w / size)
         guard let url = plan.url else { return }
         let key = "\(url.absoluteString)#\(plan.pixel)#color"
         if let hit = LogoTone.cached(key) { image = hit; return }

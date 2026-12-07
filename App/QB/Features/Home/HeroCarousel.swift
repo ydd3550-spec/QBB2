@@ -2,7 +2,8 @@ import SwiftUI
 import UIKit
 import QBKit
 
-/// Full-bleed hero: textless poster art (or the backdrop), the title logo revealed per slide, one dash per slide,
+/// QBB2-17: the hero is now a tall rounded card inset under the Home header (TryBox look).
+/// Hero: textless poster art (or the backdrop), the title logo revealed per slide, one dash per slide,
 /// and the trailer playing muted after the art has shown for 1.5 s. The slide never changes by itself: only a swipe,
 /// a tap on a dash changes it. Tapping the picture opens the title.
 /// QBB2-14: the slides are a native paging ScrollView (keyed by title, so a swipe never rebuilds or reloads a
@@ -97,6 +98,7 @@ struct HeroCarousel: View {
                     // Full bleed from the very top of the glass: the top corners follow the screen's own curve, the
                     // bottom ones are continuous too (they sit in the black the picture fades into, so no edge shows).
                     .clipShape(Self.shape)
+                    .overlay(Self.shape.strokeBorder(Color.white.opacity(0.10), lineWidth: 0.5))
                     .contentShape(Rectangle())
                     // QBB2-14 (feel): the same light tap feel as every other card when the picture opens the title.
                     .onTapGesture {
@@ -107,13 +109,9 @@ struct HeroCarousel: View {
                     .accessibilityLabel(item.title)
                     .accessibilityAddTraits(.isButton)
                     .accessibilityIdentifier("hero.art")
-                    .visualEffect { content, proxy in
-                        let y = proxy.frame(in: .scrollView).minY
-                        return content.scaleEffect(y > 0 ? 1 + y / max(1, proxy.size.height) : 1, anchor: .bottom)
-                    }
                     info(item, w: w)
-                        .padding(.horizontal, 24)
-                        .padding(.bottom, 16)
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 14)
                         .visualEffect { content, proxy in
                             let y = proxy.frame(in: .scrollView).minY
                             return content.opacity(Double(max(0, min(1, (y - 40) / 180))))
@@ -129,6 +127,7 @@ struct HeroCarousel: View {
                 }
             }
             .frame(width: w, height: h)
+            .clipShape(Self.shape)
             .contentShape(Rectangle())
         }
         .onAppear { syncPager(animated: false) }
@@ -233,23 +232,42 @@ struct HeroCarousel: View {
                 .id("meta-\(item.id)")
                 .transition(.opacity)
 
-            HStack(spacing: 12) {
+            // QBB2-17 (TryBox): a white تشغيل and a dark مزيد من المعلومات side by side, صندوقي as a small square.
+            HStack(spacing: 8) {
                 Button {
                     present(.title(item, source: "hero|\(item.id)"))
                 } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "play.fill").font(.system(size: 15, weight: .bold))
-                        Text(L("تشغيل")).font(Typo.button())
+                    HStack(spacing: 6) {
+                        Image(systemName: "play.fill").font(.system(size: 14, weight: .bold))
+                        Text(L("تشغيل")).font(.system(size: 15, weight: .bold))
                     }
                     .foregroundStyle(.black)
                     .frame(maxWidth: .infinity)
-                    .frame(height: 48)
-                    .background(Color.white, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .frame(height: 44)
+                    .background(Color.white, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
                 .buttonStyle(SweepPressStyle(color: Color(white: 0.45)))
                 .accessibilityIdentifier("hero.play")
 
-                BoxButton(saved: library.contains(item)) {
+                Button {
+                    Haptics.press()
+                    present(.title(item, source: "hero|\(item.id)"))
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "info.circle").font(.system(size: 14, weight: .semibold))
+                        Text(L("مزيد من المعلومات")).font(.system(size: 13, weight: .semibold))
+                            .lineLimit(1).minimumScaleFactor(0.75)
+                    }
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 44)
+                    .background(Color(white: 0.16).opacity(0.92), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.white.opacity(0.12), lineWidth: 0.5))
+                }
+                .buttonStyle(PressStyle(haptic: false))
+                .accessibilityIdentifier("hero.info")
+
+                BoxButton(saved: library.contains(item), look: .icon, height: 44) {
                     app.toggleLibrary(item)
                 }
                     .accessibilityIdentifier("hero.box")
@@ -382,10 +400,11 @@ struct HeroCarousel: View {
 
     private static let artQuality = ImageQuality.original(decodeScale: 1)
 
+    /// QBB2-17 (TryBox): the hero is a tall card inset from the screen edges, every corner rounded alike.
     static var shape: UnevenRoundedRectangle {
-        let top = Theme.screenCorner
-        return UnevenRoundedRectangle(topLeadingRadius: top, bottomLeadingRadius: 28, bottomTrailingRadius: 28,
-                                      topTrailingRadius: top, style: .continuous)
+        let r: CGFloat = 22
+        return UnevenRoundedRectangle(topLeadingRadius: r, bottomLeadingRadius: r, bottomTrailingRadius: r,
+                                      topTrailingRadius: r, style: .continuous)
     }
 }
 

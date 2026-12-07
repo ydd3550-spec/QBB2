@@ -141,7 +141,7 @@ struct HomeRow: View {
         case .wide, .seriesWide: (RowMetrics.wide * 9 / 16).rounded() + 48
         case .logoWide: (RowMetrics.logoWide * 9 / 16).rounded()
         case .bigPoster, .upcoming: RowMetrics.bigPoster * 1.5
-        case .platforms: RowMetrics.platform + 8 + 32
+        case .platforms: RowMetrics.platform
         case .poster: RowMetrics.poster * 1.5
         case .genreTiles: 88 * 2 + 8
         case .featured: (max(200, width - Theme.pad * 2) * 9 / 16).rounded() + 12 + 144
@@ -211,21 +211,13 @@ struct HomeRow: View {
             HStack(spacing: 12) {
                 if model.platforms.isEmpty {
                     ForEach(0..<6, id: \.self) { _ in
-                        SkeletonBox(width: RowMetrics.platform, height: RowMetrics.platform, radius: 20)
+                        SkeletonBox(width: RowMetrics.platformWide, height: RowMetrics.platform, radius: 14)
                     }
                 } else {
                     ForEach(Array(model.platforms.enumerated()), id: \.element.id) { i, p in
                         NavigationLink(value: Route.platform(p)) {
-                            VStack(spacing: 8) {
-                                PlatformLogo(path: p.logoPath, size: RowMetrics.platform, radius: 24)
-                                Text(PlatformList.shortName(p.name))
-                                    .font(.system(size: 12, weight: .semibold))
-                                    .foregroundStyle(Theme.text2)
-                                    .multilineTextAlignment(.center)
-                                    .lineLimit(2)
-                                    .fixedSize(horizontal: false, vertical: true)
-                                    .frame(width: RowMetrics.platform + 8, height: 32, alignment: .top)
-                            }
+                            // QBB2-17 (TryBox): a wide dark tile with the service's own logo, no caption.
+                            PlatformLogo(path: p.logoPath, size: RowMetrics.platform, radius: 14, wideWidth: RowMetrics.platformWide)
                         }
                         .buttonStyle(CardPressStyle(haptic: false))
                         .tapHaptic()
