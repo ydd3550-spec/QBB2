@@ -107,7 +107,6 @@ struct CategoriesMenu: View {
     private func link<L: View>(_ route: Route, id: String, @ViewBuilder label: () -> L) -> some View {
         NavigationLink(value: route) { label() }
             .buttonStyle(MenuRowStyle())
-            .simultaneousGesture(TapGesture().onEnded { close() })
             .accessibilityIdentifier(id)
     }
 

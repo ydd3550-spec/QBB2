@@ -37,6 +37,8 @@ struct HomeView: View {
         }
         .onChange(of: headerVisible) { _, v in if !v { closeCategories() } }
         .onChange(of: app.tab) { _, _ in closeCategories() }
+        // A genre, platform or section opened from the list: the list is closed when he comes back.
+        .onDisappear { showCategories = false }
         .toolbar(.hidden, for: .navigationBar)
         .onAppear { HomeChrome.shared.setAtTop(headerVisible) }
         .onChange(of: headerVisible) { _, top in HomeChrome.shared.setAtTop(top) }
