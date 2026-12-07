@@ -340,5 +340,15 @@
   "إخفاء": "Hide",
   "%@ د متبقية": "%@ min left",
   "مزيد من المعلومات": "More Info",
-  "تصفح حسب المنصة": "Browse by Platform"
+  "تصفح حسب المنصة": "Browse by Platform",
+  "مسلسلات %@": "%@ Series",
+  "دراما": "Drama",
+  "أنمي ورسوم متحركة": "Anime & Animation",
+  "أحدث الأفلام": "Latest Movies",
+  "أفلام تشويق": "Thriller Movies",
+  "أفلام أكشن": "Action Movies",
+  "أفلام كوميدية": "Comedy Movies",
+  "مسلسلات مميزة": "Featured Series",
+  "أفلام مميزة": "Featured Movies",
+  "كل الأعمال": "All Titles"
 }
