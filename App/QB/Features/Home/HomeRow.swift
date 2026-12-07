@@ -76,7 +76,7 @@ struct HomeRow: View {
         } else {
             let shown = Array(items.prefix(spec.style == .top10 ? 10 : 20))
             ScrollView(.horizontal) {
-                LazyHStack(alignment: .top, spacing: spec.style == .top10 ? 10 : 12) {
+                LazyHStack(alignment: .top, spacing: spec.style == .top10 ? 18 : 12) {
                     ForEach(Array(shown.enumerated()), id: \.element.id) { i, item in
                         CardLink(item: item, source: source(item), identifier: "card.\(spec.id).\(i)") {
                             card(item, rank: i + 1)

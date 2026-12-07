@@ -160,47 +160,61 @@ struct WideCard: View {
     }
 }
 
-/// Top 10: a huge outlined number with grey depth; the poster overlaps it.
+/// Top 10 (QBB2-19, measured from TryBox): a huge hollow number on the poster's leading side (right in Arabic), its
+/// height 89% of the poster's, standing on the poster's bottom line, its far edge tucked a few points behind the
+/// poster. Bold SF digits, a 2 pt mid-grey outline, the page colour inside.
 struct Top10Card: View {
     let item: MediaItem
     let rank: Int
-    var posterWidth: CGFloat = 112
+    var posterWidth: CGFloat = 123
 
-    /// Width the number takes beside the poster (the number's own outline width plus a little air).
+    /// How far the number slides under the poster's edge.
+    static let tuck: CGFloat = 8
+
+    /// Width the number takes beside the poster (its outline box less the part tucked under the poster).
     static func numberWidth(rank: Int, posterWidth: CGFloat) -> CGFloat {
+        glyphWidth(rank: rank, posterWidth: posterWidth) - tuck
+    }
+
+    static func glyphWidth(rank: Int, posterWidth: CGFloat) -> CGFloat {
         let size = numberSize(posterWidth)
         return (RankNumber.outline("\(rank)", size: size).boundingBoxOfPath.width + RankNumber.stroke * 2).rounded(.up)
     }
 
-    static func numberSize(_ posterWidth: CGFloat) -> CGFloat { (posterWidth * 1.05).rounded() }
+    /// The font size whose digits stand 89% of the poster's height (measured once on an "8").
+    static func numberSize(_ posterWidth: CGFloat) -> CGFloat {
+        let ref = RankNumber.outline("8", size: 100).boundingBoxOfPath.height
+        let target = (posterWidth * 1.5 * 0.89).rounded()
+        return ref > 0 ? (100 * target / ref).rounded() : (posterWidth * 1.8).rounded()
+    }
 
     var body: some View {
-        // The number sits fully beside the poster (never under it), on the leading side in both languages: to the
-        // right of the poster in Arabic, to the left in English. Same layout on Home, its pages and platform pages.
-        HStack(alignment: .bottom, spacing: 2) {
+        HStack(alignment: .bottom, spacing: -Self.tuck) {
             RankNumber(text: "\(rank)", size: Self.numberSize(posterWidth))
-                .frame(width: Self.numberWidth(rank: rank, posterWidth: posterWidth), height: posterWidth * 1.5, alignment: .bottom)
+                .frame(width: Self.glyphWidth(rank: rank, posterWidth: posterWidth), height: posterWidth * 1.5, alignment: .bottom)
             PosterCard(item: item, width: posterWidth)
+                .zIndex(1)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(rank). \(item.title)")
     }
 }
 
-/// Top 10 number: hollow, a thin soft grey outline around a black inside. No fill colour, no shadow, no depth layers.
-/// Drawn from the font's own glyph outlines, so it stays sharp at any size.
+/// Top 10 number: hollow - a 2 pt mid-grey outline around the page colour (TryBox). Drawn from the font's own glyph
+/// outlines, so it stays sharp at any size.
 struct RankNumber: View {
     let text: String
     let size: CGFloat
-    static let stroke: CGFloat = 1.5
+    static let stroke: CGFloat = 2
 
     var body: some View {
         let path = Self.outline(text, size: size)
         let box = path.boundingBoxOfPath
         let shape = GlyphShape(path: path)
         ZStack {
-            shape.fill(Color.black)
-            shape.stroke(Color(white: 0.62), style: StrokeStyle(lineWidth: Self.stroke, lineJoin: .round))
+            shape.fill(Theme.bg)
+            shape.stroke(Color(red: 86 / 255, green: 86 / 255, blue: 90 / 255),
+                         style: StrokeStyle(lineWidth: Self.stroke, lineJoin: .round))
         }
         .frame(width: box.width + Self.stroke * 2, height: box.height + Self.stroke * 2)
         .environment(\.layoutDirection, .leftToRight)
@@ -214,8 +228,8 @@ struct RankNumber: View {
     static func outline(_ text: String, size: CGFloat) -> CGPath {
         let key = "\(text)|\(Int(size * 10))"
         if let hit = cache[key] { return hit }
-        let font = UIFont.systemFont(ofSize: size, weight: .heavy)
-        let rounded = font.fontDescriptor.withDesign(.rounded).map { UIFont(descriptor: $0, size: size) } ?? font
+        // QBB2-19: plain SF bold, as TryBox (was rounded heavy).
+        let rounded = UIFont.systemFont(ofSize: size, weight: .bold)
         let attr = NSAttributedString(string: text, attributes: [.font: rounded as CTFont])
         let line = CTLineCreateWithAttributedString(attr)
         let glyphs = CGMutablePath()

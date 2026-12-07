@@ -311,7 +311,8 @@ extension RowSpec {
 enum RowMetrics {
     static let poster: CGFloat = 120
     static let bigPoster: CGFloat = 152
-    static let top10: CGFloat = 112
+    /// QBB2-19: TryBox's Top 10 poster width.
+    static let top10: CGFloat = 123
     static let wide: CGFloat = 256
     static let logoWide: CGFloat = 296
     static let platform: CGFloat = 88

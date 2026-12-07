@@ -225,7 +225,7 @@ private struct RegionGrid: View {
                         VStack(alignment: .leading, spacing: Theme.headerGap) {
                             SectionHeader(title: L("أفضل 10"))
                             ScrollView(.horizontal) {
-                                LazyHStack(alignment: .top, spacing: 10) {
+                                LazyHStack(alignment: .top, spacing: 18) {
                                     ForEach(Array(top.enumerated()), id: \.element.id) { i, item in
                                         CardLink(item: item, source: "region-top|\(item.id)", identifier: "region.top.\(i)") {
                                             Top10Card(item: item, rank: i + 1, posterWidth: RowMetrics.top10)
