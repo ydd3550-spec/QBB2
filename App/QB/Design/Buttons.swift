@@ -227,21 +227,39 @@ struct ShareIconButton: View {
 struct MuteButton: View {
     let muted: Bool
     let action: () -> Void
+    /// The visible circle; the 44 pt tap area is centred on it.
+    static let size: CGFloat = 30
 
     var body: some View {
         Button(action: action) {
+            // QBB2-19: small - a 30 pt circle with a 13 pt speaker (was 36 / 14), Liquid Glass on iOS 26 (dark
+            // see-through circle before). The tap area stays 44 pt.
             Image(systemName: muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
-                .font(.system(size: 14, weight: .bold))
+                .font(.system(size: 13, weight: .bold))
                 .foregroundStyle(.white)
                 .contentTransition(.symbolEffect(.replace))
-                .frame(width: 36, height: 36)
-                .background(Color.black.opacity(0.55), in: Circle())
-                .overlay(Circle().strokeBorder(Color.white.opacity(0.35), lineWidth: 1))
+                .frame(width: Self.size, height: Self.size)
+                .background { MuteButtonSurface() }
                 .frame(width: 44, height: 44)
+                .contentShape(Circle())
         }
-        .buttonStyle(FlatPressStyle())
+        .buttonStyle(JellyPressStyle(glass: true))
         .accessibilityLabel(muted ? L("تشغيل الصوت") : L("كتم الصوت"))
         .accessibilityValue(muted ? "muted" : "sound")
+    }
+}
+
+/// The mute circle's surface: system glass (dark tint so the white speaker reads on any picture) on iOS 26, the
+/// old dark see-through circle with a light rim before.
+private struct MuteButtonSurface: View {
+    var body: some View {
+        if #available(iOS 26.0, *) {
+            Color.clear
+                .glassEffect(Glass.regular.tint(Color.black.opacity(0.35)).interactive(), in: Circle())
+        } else {
+            Circle().fill(Color.black.opacity(0.55))
+                .overlay(Circle().strokeBorder(Color.white.opacity(0.35), lineWidth: 1))
+        }
     }
 }
 

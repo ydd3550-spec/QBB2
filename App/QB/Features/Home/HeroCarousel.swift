@@ -36,6 +36,8 @@ struct HeroCarousel: View {
 
     /// QBB2-19: exactly 2:3, the shape of a poster, so the whole key art shows (1.42 cut the top and bottom off).
     static let aspect: CGFloat = 1.5   // height / width
+    /// The mute circle sits 12 pt from the card's top and left edges: 12 minus the 7 pt its 44 pt tap area overhangs.
+    static let muteInset: CGFloat = CGFloat(12) - (CGFloat(44) - MuteButton.size) / CGFloat(2)
 
     private var index: Int { min(model.heroIndex, max(0, model.hero.count - 1)) }
     /// May keep playing (on screen, app active, allowed).
@@ -120,11 +122,15 @@ struct HeroCarousel: View {
                             return content.opacity(Double(max(0, min(1, (y - 40) / 180))))
                         }
                     if engine.visible {
+                        // QBB2-19: small (30 pt) in the card's top-left corner - the physical left in Arabic too -
+                        // 12 pt from both edges (the 44 pt tap area overhangs by 7), clear of the awards line,
+                        // the logo and the buttons at the bottom.
                         MuteButton(muted: engine.muted) { engine.muted.toggle() }
                             .accessibilityIdentifier("hero.mute")
-                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-                            .padding(.trailing, 12)
-                            .padding(.bottom, 112)
+                            .padding(.leading, Self.muteInset)
+                            .padding(.top, Self.muteInset)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                            .environment(\.layoutDirection, .leftToRight)
                             .transition(.opacity)
                     }
                 }

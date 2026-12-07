@@ -47,19 +47,31 @@ extension View {
     }
 }
 
-/// QBB2-19 ("jelly"): a glass button squishes under the finger - a little narrower and shorter with a slight
-/// sideways stretch - and springs back with a bounce (response 0.35, damping 0.6). Haptic on touch as before.
+/// QBB2-19 ("jelly", Liquid Glass UI's Button): a button swells under the finger - a little wider than tall, about
+/// 6 % - and springs back with the same bounce as before (response 0.35, damping 0.6). Haptic on touch as before.
+/// `glass`: the label already wears interactive system glass, which swells by itself on iOS 26, so the style adds
+/// no scale of its own there (never two effects at once). Reduce Motion: no swell, a light dim instead.
 struct JellyPressStyle: ButtonStyle {
     var haptic = true
+    var glass = false
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
+        let pressed: Bool = configuration.isPressed
+        let reduce: Bool = Motion.reduceMotion
+        let swell: Bool = pressed && !reduce && !JellyPressStyle.glassSwells(glass)
+        return configuration.label
             .contentShape(Rectangle())
-            .scaleEffect(x: configuration.isPressed ? CGFloat(0.97) : CGFloat(1),
-                         y: configuration.isPressed ? CGFloat(0.91) : CGFloat(1))
-            .animation(.spring(response: 0.35, dampingFraction: 0.6), value: configuration.isPressed)
-            .onChange(of: configuration.isPressed) { _, pressed in
-                if pressed && haptic { Haptics.press() }
+            .scaleEffect(x: swell ? CGFloat(1.06) : CGFloat(1), y: swell ? CGFloat(1.04) : CGFloat(1))
+            .opacity(pressed && reduce ? 0.8 : 1)
+            .animation(reduce ? Motion.fade : .spring(response: 0.35, dampingFraction: 0.6), value: pressed)
+            .onChange(of: configuration.isPressed) { _, down in
+                if down && haptic { Haptics.press() }
             }
+    }
+
+    /// True when the label's interactive glass does the swelling itself (iOS 26 only).
+    static func glassSwells(_ glass: Bool) -> Bool {
+        if #available(iOS 26.0, *) { return glass }
+        return false
     }
 }
