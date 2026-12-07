@@ -540,9 +540,11 @@ public struct AddonSubtitle: Hashable, Sendable, Identifiable {
     public let lang: String
     public let addonID: String
     public let addonName: String
+    /// QBB2-16: the release the file was made for, when the source says it (SubSource).
+    public var release: String? = nil
 
-    public init(url: URL, lang: String, addonID: String, addonName: String) {
-        self.url = url; self.lang = lang; self.addonID = addonID; self.addonName = addonName
+    public init(url: URL, lang: String, addonID: String, addonName: String, release: String? = nil) {
+        self.url = url; self.lang = lang; self.addonID = addonID; self.addonName = addonName; self.release = release
     }
 
     /// ISO 639-1 code when the add-on's language can be read ("ar" for "ara").

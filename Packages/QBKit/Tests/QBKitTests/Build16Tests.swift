@@ -454,3 +454,32 @@ final class Build16AddonRefreshTests: XCTestCase {
         XCTAssertFalse(list.items[0].enabled)
     }
 }
+
+/// QBB2-16: downloads keep several subtitle files; records saved before still read.
+final class Build16DownloadSubsTests: XCTestCase {
+    func testOldRecordStillDecodesAndKeepsItsSubtitle() throws {
+        var list = DownloadList()
+        let item = MediaItem(tmdbID: 1, kind: .tv, title: "T")
+        let id = list.add(item: item, season: 1, episode: 2, episodeName: nil)
+        list.subtitle(id, fileName: "\(id).sub", language: "ar")
+        var json = String(decoding: try JSONEncoder().encode(list), as: UTF8.self)
+        json = json.replacingOccurrences(of: ",\"subtitleFiles\":null", with: "")
+        XCTAssertFalse(json.contains("subtitleFiles"))
+        let back = try JSONDecoder().decode(DownloadList.self, from: Data(json.utf8))
+        let r = try XCTUnwrap(back.record(id))
+        XCTAssertNil(r.subtitleFiles)
+        XCTAssertEqual(r.allSubtitles, [SavedSubtitle(fileName: "\(id).sub", language: "ar", label: nil)])
+    }
+
+    func testPickedSubtitlesAreAddedOnce() throws {
+        var list = DownloadList()
+        let id = list.add(item: MediaItem(tmdbID: 2, kind: .movie, title: "F"), season: nil, episode: nil, episodeName: nil)
+        list.addSubtitle(id, SavedSubtitle(fileName: "a.srt", language: "ar", label: "SubSource"))
+        list.addSubtitle(id, SavedSubtitle(fileName: "b.srt", language: "en", label: "OpenSubtitles"))
+        list.addSubtitle(id, SavedSubtitle(fileName: "a.srt", language: "ar", label: "SubSource"))
+        let r = try XCTUnwrap(list.record(id))
+        XCTAssertEqual(r.allSubtitles.map(\.fileName), ["a.srt", "b.srt"])
+        let back = try JSONDecoder().decode(DownloadList.self, from: JSONEncoder().encode(list))
+        XCTAssertEqual(back.record(id)?.allSubtitles.count, 2)
+    }
+}

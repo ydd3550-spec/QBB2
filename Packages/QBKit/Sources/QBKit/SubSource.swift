@@ -266,7 +266,7 @@ public enum SubSource {
         subs.compactMap { s in
             guard let code = s.language.flatMap(languageCode) else { return nil }
             return AddonSubtitle(url: link(s.subtitleId, season: season, episode: episode, absolute: absolute), lang: code,
-                                 addonID: providerID, addonName: name)
+                                 addonID: providerID, addonName: name, release: s.releaseInfo?.first)
         }
     }
 
@@ -412,12 +412,12 @@ public struct SubtitleDiskCache: Sendable {
     struct Saved: Codable {
         let at: Double
         let items: [Item]
-        struct Item: Codable { let url: String; let lang: String; let addonID: String; let addonName: String }
+        struct Item: Codable { let url: String; let lang: String; let addonID: String; let addonName: String; var release: String? = nil }
     }
 
     public func saveList(_ list: [AddonSubtitle], provider: String, in folder: URL, now: Date = Date()) {
         let s = Saved(at: now.timeIntervalSince1970, items: list.map {
-            Saved.Item(url: $0.url.absoluteString, lang: $0.lang, addonID: $0.addonID, addonName: $0.addonName)
+            Saved.Item(url: $0.url.absoluteString, lang: $0.lang, addonID: $0.addonID, addonName: $0.addonName, release: $0.release)
         })
         guard let data = try? JSONEncoder().encode(s) else { return }
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -430,7 +430,7 @@ public struct SubtitleDiskCache: Sendable {
               let s = try? JSONDecoder().decode(Saved.self, from: data),
               now.timeIntervalSince1970 - s.at < Self.listFreshFor else { return nil }
         return s.items.compactMap { i in
-            URL(string: i.url).map { AddonSubtitle(url: $0, lang: i.lang, addonID: i.addonID, addonName: i.addonName) }
+            URL(string: i.url).map { AddonSubtitle(url: $0, lang: i.lang, addonID: i.addonID, addonName: i.addonName, release: i.release) }
         }
     }
 

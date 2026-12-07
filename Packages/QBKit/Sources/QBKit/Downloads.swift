@@ -38,6 +38,16 @@ public struct DownloadList: Codable, Hashable, Sendable {
         public var resumeFileName: String? = nil
         /// Automatic tries used since the download (or his last tap) started (QBB2-10 reliability). nil = none.
         public var attempts: Int? = nil
+        /// QBB2-16: the subtitle files he picked in the download sheet, each its own file (nil in records saved before).
+        public var subtitleFiles: [SavedSubtitle]? = nil
+
+        /// Every subtitle saved with it: the one older versions saved, then his picks.
+        public var allSubtitles: [SavedSubtitle] {
+            var out: [SavedSubtitle] = []
+            if let f = subtitleFileName { out.append(SavedSubtitle(fileName: f, language: subtitleLanguage ?? "", label: nil)) }
+            for s in subtitleFiles ?? [] where !out.contains(where: { $0.fileName == s.fileName }) { out.append(s) }
+            return out
+        }
 
         public var key: PlaybackKey { PlaybackKey(tmdbID: item.tmdbID, kind: item.kind, season: season, episode: episode) }
         public var fraction: Double { total > 0 ? min(1, Double(written) / Double(total)) : 0 }
@@ -97,6 +107,15 @@ public struct DownloadList: Codable, Hashable, Sendable {
     /// Where the download continues from (or nil: from the first byte), without changing its state.
     public mutating func setResume(_ id: String, file: String?) {
         update(id) { $0.resumeFileName = file }
+    }
+
+    /// QBB2-16: one more subtitle file saved with this download.
+    public mutating func addSubtitle(_ id: String, _ s: SavedSubtitle) {
+        update(id) { r in
+            var list = r.subtitleFiles ?? []
+            if let i = list.firstIndex(where: { $0.fileName == s.fileName }) { list[i] = s } else { list.append(s) }
+            r.subtitleFiles = list
+        }
     }
 
     public mutating func subtitle(_ id: String, fileName: String, language: String?) {
@@ -266,5 +285,18 @@ public enum ByteSize {
         if mb < 1024 { return "\(Int(mb.rounded())) MB" }
         let gb = mb / 1024
         return String(format: "%.1f GB", gb)
+    }
+}
+
+/// QBB2-16: one subtitle file kept beside a download.
+public struct SavedSubtitle: Codable, Hashable, Sendable {
+    public let fileName: String
+    /// ISO 639-1 when known.
+    public let language: String
+    /// Where it came from ("SubSource", an add-on's name).
+    public let label: String?
+
+    public init(fileName: String, language: String, label: String?) {
+        self.fileName = fileName; self.language = language; self.label = label
     }
 }
