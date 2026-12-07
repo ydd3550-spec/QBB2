@@ -94,6 +94,9 @@ final class PlayerController: ObservableObject {
     @Published private(set) var skipping = false
     /// QBB2-16 (temporary diagnostic, PauseSound.showDiagnostic): VLC's sound counters after the last resume.
     @Published private(set) var audioDiagnostic: String?
+    /// QBB2-16: every subtitle source has answered (the list can say "no Arabic subtitle found").
+    @Published private(set) var subtitlesSearchDone = false
+    private var subtitleSearches = 0
     private var audioDiagnosticClear: Task<Void, Never>?
     /// Subtitle files the sync found to belong to this film (marked in the list, item 31).
     @Published private(set) var matchedSubtitles: Set<String> = []
@@ -296,6 +299,9 @@ final class PlayerController: ObservableObject {
         let imdbSID = imdb.map { StremioID.make(imdb: $0, season: request.season, episode: request.episode) }
         let tmdbSID = StremioID.make(imdb: "tmdb:\(item.tmdbID)", season: request.season, episode: request.episode)
         loadSubtitles(addons: addons, type: type, ids: [imdbSID, tmdbSID].compactMap { $0 })
+        // QBB2-16: SubSource first (his own key), beside the subtitle add-ons.
+        loadSubSource(imdb: imdb)
+        if subtitleSearches == 0 { subtitlesSearchDone = true }
         // Every add-on is asked with every id style it accepts (IMDb and TMDB): many Arabic titles have no IMDb id,
         // and some add-ons only know TMDB ids (item 39). Answers are merged; the same link twice counts once.
         var jobs: [(InstalledAddon, String)] = []
@@ -453,6 +459,7 @@ final class PlayerController: ObservableObject {
             addonSubtitles = [local]
             buildSubtitles()
         }
+        loadSubSource(imdb: nil)
         received(s.addonName, [s], done: 1, of: 1)
         tried.insert(s.url)
         guard lock.beginSwitch(token, .preparing) else { return }
@@ -484,7 +491,8 @@ final class PlayerController: ObservableObject {
         guard let p = ExternalPlayers.preferred else { return false }
         let link = resolvedURLs[url] ?? url
         let sub: URL? = {
-            if case .addon(let u) = subtitles.first(where: { $0.id == currentSubtitle })?.source { return u }
+            // (QBB2-16: a SubSource file is not a link an outside player can open.)
+            if case .addon(let u) = subtitles.first(where: { $0.id == currentSubtitle })?.source, u.scheme != SubSource.scheme { return u }
             return nil
         }()
         guard ExternalPlayers.open(p, stream: link, subtitle: sub) else { return false }
@@ -1233,7 +1241,9 @@ final class PlayerController: ObservableObject {
         guard !jobs.isEmpty else { return }
         let client = PlaybackServices.addonClient
         let previous = subtitleTask
+        subtitleSearchStarted()
         subtitleTask = Task { [weak self] in
+            defer { self?.subtitleSearchEnded() }
             await withTaskGroup(of: [AddonSubtitle].self) { group in
                 for (a, id) in jobs {
                     group.addTask { (try? await client.subtitles(a, type: type, id: id, extra: extra, timeout: 12)) ?? [] }
@@ -1252,6 +1262,106 @@ final class PlayerController: ObservableObject {
             }
             _ = previous
         }
+    }
+
+    private func subtitleSearchStarted() { subtitleSearches += 1 }
+
+    private func subtitleSearchEnded() {
+        subtitleSearches = max(0, subtitleSearches - 1)
+        if subtitleSearches == 0, !subtitlesSearchDone { subtitlesSearchDone = true }
+    }
+
+    // MARK: QBB2-16: SubSource
+
+    /// This episode counted from the series' first one (many Turkish releases number them that way).
+    private var absoluteEpisode: Int? {
+        guard let s = request.season, let e = request.episode else { return nil }
+        let before = (request.details?.seasons ?? []).filter { $0.number >= 1 && $0.number < s }.reduce(0) { $0 + $1.episodeCount }
+        return before + e
+    }
+
+    private var subtitleFolder: URL {
+        SubtitleProviderStore.cache.folder(kind: titleKind, tmdb: titleID, season: request.season, episode: request.episode)
+    }
+
+    /// SubSource's files for this film / episode (Arabic, English, Turkish), listed only: a file downloads when he
+    /// picks it or the automatic pick turns it on. The list is kept on the phone for 7 days (a replay or a resume
+    /// asks nothing again).
+    private func loadSubSource(imdb: String?) {
+        guard let client = SubtitleProviderStore.shared.subsource else { return }
+        let folder = subtitleFolder
+        if let saved = SubtitleProviderStore.cache.list(provider: SubSource.providerID, in: folder) {
+            addSubSource(saved)
+            return
+        }
+        let item = request.item
+        // His titles: the original (Turkish) one, and the shown one when it is written in Latin letters.
+        var titles = [item.originalTitle]
+        if item.title.range(of: "[A-Za-z]", options: .regularExpression) != nil { titles.append(item.title) }
+        titles = titles.filter { !$0.isEmpty }
+        let year = item.year.flatMap { Int($0) }
+        let kind = item.kind
+        let season = request.season, episode = request.episode, absolute = absoluteEpisode
+        subtitleSearchStarted()
+        Task { [weak self] in
+            let found: [AddonSubtitle]?
+            do {
+                found = try await client.find(imdb: imdb, titles: titles, year: year, kind: kind, season: season, episode: episode,
+                                              absolute: absolute, languages: ["ar", "en", "tr"])
+            } catch {
+                found = nil
+                NSLog("[QB subs] SubSource: %@", "\(error)")
+            }
+            guard let self else { return }
+            defer { self.subtitleSearchEnded() }
+            guard !self.closed, let found else { return }
+            SubtitleProviderStore.cache.saveList(found, provider: SubSource.providerID, in: folder)
+            self.addSubSource(found)
+        }
+    }
+
+    private func addSubSource(_ list: [AddonSubtitle]) {
+        let known = Set(addonSubtitles.map(\.url))
+        let fresh = list.filter { !known.contains($0.url) }
+        let ar = list.filter { $0.languageCode == "ar" }.count
+        note(URL(fileURLWithPath: "/subsource"), "subs: subsource ar=\(ar) all=\(list.count)")
+        guard !fresh.isEmpty else { return }
+        // SubSource first (its Arabic files at the top of the Arabic folder).
+        addonSubtitles = fresh + addonSubtitles
+        buildSubtitles()
+    }
+
+    /// A SubSource file: from the phone when it was fetched before, else downloaded once (unzipped, the episode's
+    /// file taken out of a season pack) and kept.
+    private func subSourceData(_ url: URL) async -> Data? {
+        guard let p = SubSource.parse(url) else { return nil }
+        let lang = addonSubtitles.first { $0.url == url }?.languageCode ?? "und"
+        let cache = SubtitleProviderStore.cache
+        let folder = subtitleFolder
+        if let saved = cache.savedFile("\(p.id)", provider: SubSource.providerID, lang: lang, in: folder),
+           let d = try? Data(contentsOf: saved) {
+            return d
+        }
+        guard let client = SubtitleProviderStore.shared.subsource, SubtitleProviderStore.shared.takeDownload() else { return nil }
+        do {
+            let file = try await client.fetchText(url)
+            let ext = (file.name as NSString).pathExtension.lowercased()
+            cache.saveFile(file.data, id: "\(p.id)", provider: SubSource.providerID, lang: lang, ext: ext, in: folder)
+            return file.data
+        } catch {
+            NSLog("[QB subs] SubSource download %d: %@", p.id, "\(error)")
+            return nil
+        }
+    }
+
+    /// QBB2-16: the sync compares only files it may read without a new SubSource download (SubSource counts every
+    /// download; the sync used to fetch up to 8 files and loop over every file of a language).
+    private func syncable(_ url: URL) -> Bool {
+        guard url.scheme == SubSource.scheme else { return true }
+        if cueCache[url] != nil { return true }
+        guard let p = SubSource.parse(url) else { return false }
+        let lang = addonSubtitles.first { $0.url == url }?.languageCode ?? "und"
+        return SubtitleProviderStore.cache.savedFile("\(p.id)", provider: SubSource.providerID, lang: lang, in: subtitleFolder) != nil
     }
 
     /// The file's fingerprint (size + first and last 64 KB), asked once per link, then the subtitle add-ons are asked
@@ -1368,6 +1478,8 @@ final class PlayerController: ObservableObject {
         let data: Data?
         if url.isFileURL {
             data = try? Data(contentsOf: url)
+        } else if url.scheme == SubSource.scheme {
+            data = await subSourceData(url)
         } else {
             var req = URLRequest(url: url, timeoutInterval: 15)
             req.setValue("*/*", forHTTPHeaderField: "Accept")
@@ -1499,9 +1611,9 @@ final class PlayerController: ObservableObject {
         // QBB2-14: the subtitle files this sync compares are fetched while the film is being listened to (they were
         // fetched one after another only after listening). Each is fetched once and kept as before.
         let chosenLangNow = subtitles.first { $0.id == currentSubtitle }?.lang
-        var warmURLs = [chosenURL] + addonSubtitles.filter { $0.languageCode == speechLang }.prefix(4).map(\.url)
+        var warmURLs = [chosenURL] + addonSubtitles.filter { $0.languageCode == speechLang && syncable($0.url) }.prefix(4).map(\.url)
         if !userPickedSubtitle {
-            warmURLs += addonSubtitles.filter { $0.languageCode == chosenLangNow && $0.url != chosenURL }.prefix(4).map(\.url)
+            warmURLs += addonSubtitles.filter { $0.languageCode == chosenLangNow && $0.url != chosenURL && syncable($0.url) }.prefix(4).map(\.url)
         }
         let missing = Set(warmURLs).filter { cueCache[$0] == nil }
         let warm = Task { [weak self] in
@@ -1525,7 +1637,7 @@ final class PlayerController: ObservableObject {
         let chosenLang = subtitles.first { $0.id == currentSubtitle }?.lang
         // A file in the language spoken: the words give its offset directly.
         var reference: (cues: [SubtitleCue], offset: Double)?
-        let refCandidates = addonSubtitles.filter { $0.languageCode == speechLang }.prefix(4)
+        let refCandidates = addonSubtitles.filter { $0.languageCode == speechLang && syncable($0.url) }.prefix(4)
         // QBB2-14: the matching math runs off the main thread (same functions, same order, same answers); it used
         // to run on the main thread while the film played.
         for s in refCandidates {
@@ -1556,7 +1668,7 @@ final class PlayerController: ObservableObject {
         }
         // The file was picked automatically: the one of its language that fits this film best wins (item 31).
         if !userPickedSubtitle, (best?.score ?? 0) < 0.8 {
-            for s in addonSubtitles where s.languageCode == chosenLang && s.url != chosenURL {
+            for s in addonSubtitles where s.languageCode == chosenLang && s.url != chosenURL && syncable(s.url) {
                 guard !Task.isCancelled else { return }
                 guard let c = await cues(s.url), let f = await fit(c) else { continue }
                 if f.score > (best?.score ?? 0) + 0.1 { best = f; bestURL = s.url }

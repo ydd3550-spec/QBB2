@@ -312,5 +312,8 @@
   "يفحص %@ روابط…": "Checking %@ links…",
   "خدمات الترجمة": "Subtitle services",
   "يعمل تلقائيًا": "Always on",
-  "مع مفتاح SubSource تلقى ترجمات عربية أكثر، خاصة للمسلسلات التركية. المفتاح مجاني ويبقى في جوالك فقط.": "With a SubSource key you get many more Arabic subtitles, especially for Turkish series. The key is free and stays on your phone only."
+  "مع مفتاح SubSource تلقى ترجمات عربية أكثر، خاصة للمسلسلات التركية. المفتاح مجاني ويبقى في جوالك فقط.": "With a SubSource key you get many more Arabic subtitles, especially for Turkish series. The key is free and stays on your phone only.",
+  "ما لقيت ترجمة عربية لهذي الحلقة": "No Arabic subtitles found for this episode",
+  "ما لقيت ترجمة عربية لهذا الفيلم": "No Arabic subtitles found for this film",
+  "أضف مفتاح SubSource من إضافاتي": "Add a SubSource key in My add-ons"
 }

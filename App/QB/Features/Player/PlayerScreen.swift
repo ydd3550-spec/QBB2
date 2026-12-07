@@ -455,7 +455,7 @@ struct PlayerScreen: View {
         } else if let f = subFolder {
             rows = (folders.first { $0.code == f }?.items.count ?? 0) + 1
         } else {
-            rows = folders.count + 1
+            rows = folders.count + 1 + (noArabic ? 1 : 0)
         }
         let onLeft = anchor.midX < screen.width / 2
         let x0 = onLeft ? anchor.minX : anchor.maxX - Self.listWidth
@@ -478,6 +478,11 @@ struct PlayerScreen: View {
             .transition(.modifier(active: GenieFold(progress: 0, anchor: unit, reduce: Motion.reduceMotion),
                                   identity: GenieFold(progress: 1, anchor: unit, reduce: Motion.reduceMotion)))
             .zIndex(1)
+    }
+
+    /// QBB2-16: every subtitle source answered and there is no Arabic file.
+    private var noArabic: Bool {
+        player.subtitlesSearchDone && !player.subtitles.contains { $0.lang == "ar" }
     }
 
     private var folders: [SubtitleFolder] {
@@ -538,6 +543,27 @@ struct PlayerScreen: View {
                             if let off = player.subtitles.first {
                                 trackRow(name: off.name, caption: nil, on: player.currentSubtitle == "off") { player.selectSubtitle(off) }
                                     .accessibilityIdentifier("subs.track.0")
+                            }
+                            if noArabic {
+                                // QBB2-16: every source answered and none has an Arabic file: said plainly.
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(request.episode != nil ? L("ما لقيت ترجمة عربية لهذي الحلقة") : L("ما لقيت ترجمة عربية لهذا الفيلم"))
+                                        .font(.system(size: 13, weight: .semibold))
+                                        .foregroundStyle(Theme.text2)
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.8)
+                                    if !SubtitleProviderStore.shared.subsourceConnected {
+                                        Text(L("أضف مفتاح SubSource من إضافاتي"))
+                                            .font(.system(size: 11, weight: .medium))
+                                            .foregroundStyle(Theme.text3)
+                                            .lineLimit(1)
+                                    }
+                                }
+                                .padding(.horizontal, 12)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .frame(height: 44)
+                                .accessibilityElement(children: .combine)
+                                .accessibilityIdentifier("subs.noArabic")
                             }
                             ForEach(Array(folders.enumerated()), id: \.element.id) { i, f in
                                 folderRow(f)
