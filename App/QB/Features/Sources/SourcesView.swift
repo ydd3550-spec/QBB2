@@ -11,36 +11,40 @@ struct SourcesScreen: View {
     /// The link did not open (not an add-on, or no answer): said quietly inside the button for a moment.
     @State private var notOpened = false
     @FocusState private var fieldFocused: Bool
+    /// QBB2-17 (TryBox): المثبتة (his add-ons) or استكشاف (the add-ons the app suggests).
+    @State private var tab = 0
 
     var body: some View {
         ZStack(alignment: .top) {
             Theme.bg.ignoresSafeArea()
             ScrollView(.vertical) {
-                VStack(alignment: .leading, spacing: 24) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(L("المصادر"))
-                            .font(Typo.largeTitle())
-                            .foregroundStyle(Theme.text)
-                        Text(L("أضف أي إضافة برابطها، وكل إضافة تنفع في اللي فيها: تشغيل أو قوائم أو ترجمة."))
-                            .font(Typo.secondary())
-                            .foregroundStyle(Theme.text2)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .padding(.horizontal, Theme.pad)
-                    addCard
-                    if store.items.isEmpty {
-                        emptyState
+                VStack(alignment: .leading, spacing: 20) {
+                    Text(L("أضف أي إضافة برابطها، وكل إضافة تنفع في اللي فيها: تشغيل أو قوائم أو ترجمة."))
+                        .font(Typo.secondary())
+                        .foregroundStyle(Theme.text3)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, Theme.pad)
+                    Segmented(options: [0, 1], title: { $0 == 0 ? L("المثبتة (%@)", "\(store.items.count)") : L("استكشاف") },
+                              selection: $tab, idPrefix: "sources.tab")
+                        .padding(.horizontal, Theme.pad)
+                    if tab == 0 {
+                        addCard
+                        if store.items.isEmpty {
+                            emptyState
+                        } else {
+                            listSection
+                        }
+                        // QBB2-14: his debrid services (torrents played through them).
+                        DebridServicesSection()
+                        // QBB2-16: subtitle services (SubSource with his own key).
+                        SubtitleServicesSection()
+                        suggestedSection
                     } else {
-                        listSection
+                        exploreSection
                     }
-                    // QBB2-14: his debrid services (torrents played through them).
-                    DebridServicesSection()
-                    // QBB2-16: subtitle services (SubSource with his own key).
-                    SubtitleServicesSection()
-                    suggestedSection
                     Color.clear.frame(height: 24)
                 }
-                .padding(.top, 64)
+                .padding(.top, 72)
                 // Nothing on the page moves when أضف is pressed: the button answers inside itself, the new row
                 // simply fades in at the end of the list (no page-wide animation, no shake, no message under the field).
                 .transaction { $0.animation = nil }
@@ -52,17 +56,20 @@ struct SourcesScreen: View {
         .screenID("sources.screen")
     }
 
-    // MARK: header (back chevron, solid black so nothing scrolls under the clock)
+    // MARK: header (QBB2-17: the title and a ×, solid so nothing scrolls under the clock)
 
     private var header: some View {
         HStack {
-            CircleButton(icon: "chevron.backward", size: 36, solid: true) { close() }
-                .accessibilityLabel(L("رجوع"))
-                .accessibilityIdentifier("sources.back")
+            Text(L("إضافاتي")).font(.system(size: 24, weight: .heavy)).foregroundStyle(Theme.text)
+                .accessibilityAddTraits(.isHeader)
             Spacer()
+            CircleButton(icon: "xmark", size: 32, solid: true) { close() }
+                .accessibilityLabel(L("إغلاق"))
+                .accessibilityIdentifier("sources.back")
         }
-        .padding(.horizontal, 8)
-        .frame(height: 56)
+        .padding(.leading, Theme.pad)
+        .padding(.trailing, 8)
+        .frame(height: 64)
         .background(Theme.bg.ignoresSafeArea(edges: .top))
     }
 
@@ -75,61 +82,59 @@ struct SourcesScreen: View {
 
     private var addCard: some View {
         VStack(alignment: .leading, spacing: 12) {
+            Text(L("إضافة أي إضافة")).font(.system(size: 15, weight: .bold)).foregroundStyle(Theme.text)
             HStack(spacing: 8) {
-                // Paste at the left end: one tap pastes the link and adds it (the system paste button, so iOS never
-                // asks for permission).
-                PasteButton(payloadType: String.self) { strings in
-                    guard let first = strings.first else { return }
-                    Task { @MainActor in
-                        text = first.trimmingCharacters(in: .whitespacesAndNewlines)
-                        add()
+                HStack(spacing: 8) {
+                    // Paste at the left end: one tap pastes the link and adds it (the system paste button, so iOS
+                    // never asks for permission).
+                    PasteButton(payloadType: String.self) { strings in
+                        guard let first = strings.first else { return }
+                        Task { @MainActor in
+                            text = first.trimmingCharacters(in: .whitespacesAndNewlines)
+                            add()
+                        }
+                    }
+                    .labelStyle(.iconOnly)
+                    .buttonBorderShape(.circle)
+                    .tint(Theme.Site.pasteFill)
+                    .controlSize(.small)
+                    .accessibilityIdentifier("sources.paste")
+                    TextField("", text: $text, prompt: Text(verbatim: "https://…/manifest.json · stremio://…").foregroundColor(Theme.text3))
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(Theme.text)
+                        .keyboardType(.URL)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .submitLabel(.done)
+                        .focused($fieldFocused)
+                        .onSubmit { add() }
+                        .accessibilityLabel(L("الصق رابط الإضافة"))
+                        .accessibilityIdentifier("sources.field")
+                    if !text.isEmpty {
+                        Button { text = ""; notOpened = false } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.system(size: 16))
+                                .foregroundStyle(Theme.text3)
+                                .frame(width: 28, height: 44)
+                        }
+                        .buttonStyle(FlatPressStyle())
+                        .accessibilityLabel(L("مسح"))
+                        .accessibilityIdentifier("sources.clear")
                     }
                 }
-                .labelStyle(.iconOnly)
-                .buttonBorderShape(.circle)
-                .tint(Theme.Site.pasteFill)
-                .controlSize(.small)
-                .accessibilityIdentifier("sources.paste")
-                TextField("", text: $text, prompt: Text(L("الصق رابط الإضافة")).foregroundColor(Theme.text3))
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(Theme.text)
-                    .keyboardType(.URL)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .submitLabel(.done)
-                    .focused($fieldFocused)
-                    .onSubmit { add() }
-                    .accessibilityIdentifier("sources.field")
-                if !text.isEmpty {
-                    Button { text = ""; notOpened = false } label: {
-                        // QBB2-14 (feel): 44 pt tall tap area inside the 52 pt field (was 32 pt); same look.
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 16))
-                            .foregroundStyle(Theme.text3)
-                            .frame(width: 32, height: 44)
-                    }
-                    .buttonStyle(FlatPressStyle())
-                    .accessibilityLabel(L("مسح"))
-                    .accessibilityIdentifier("sources.clear")
-                }
-                Image(systemName: "link")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Theme.text2)
-                    .frame(width: 24)
-                    .accessibilityHidden(true)
+                .padding(.leading, 8)
+                .padding(.trailing, 8)
+                .frame(height: 48)
+                .background(Theme.Site.field, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(fieldFocused ? Theme.hairlineStrong : Color.clear, lineWidth: 0.5))
+                addButton
             }
-            .padding(.leading, 8)
-            .padding(.trailing, 14)
-            .frame(height: 52)
-            .background(Theme.Site.field, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous)
-                .strokeBorder(fieldFocused ? Theme.hairlineStrong : Color.clear, lineWidth: 0.5))
             .environment(\.layoutDirection, .leftToRight)
-
-            addButton
         }
         .padding(16)
         .background(Theme.Site.panel, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
         .padding(.horizontal, Theme.pad)
     }
 
@@ -142,26 +147,26 @@ struct SourcesScreen: View {
         return Button { add() } label: {
             ZStack {
                 if busy {
-                    RingSpinner(dark: true)
+                    RingSpinner()
                         .transition(.opacity)
                 } else if justAdded {
                     Image(systemName: "checkmark")
                         .font(.system(size: 16, weight: .bold))
                         .transition(.opacity)
                 } else if notOpened {
-                    Text(L("تأكد من الرابط"))
-                        .font(Typo.button())
-                        .foregroundStyle(Color(white: 0.35))
+                    Image(systemName: "exclamationmark.circle")
+                        .font(.system(size: 16, weight: .bold))
+                        .accessibilityLabel(L("تأكد من الرابط"))
                         .transition(.opacity)
                 } else {
-                    Text(L("أضف")).font(Typo.button())
+                    Text(L("إضافة")).font(.system(size: 14, weight: .bold))
                         .transition(.opacity)
                 }
             }
-            .foregroundStyle(Color.black)
-            .frame(maxWidth: .infinity)
-            .frame(height: 48)
-            .background(Color.white.opacity(empty && !justAdded ? 0.45 : 1), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+            // QBB2-17 (TryBox): a red pill beside the field, always the same size and place.
+            .foregroundStyle(Color.white)
+            .frame(width: 76, height: 44)
+            .background(Theme.red.opacity(empty && !justAdded ? 0.45 : 1), in: Capsule())
             .animation(Motion.fade, value: state)
         }
         .buttonStyle(FlatPressStyle())
@@ -203,11 +208,11 @@ struct SourcesScreen: View {
 
     private var emptyState: some View {
         VStack(spacing: 12) {
-            Image(systemName: "puzzlepiece.extension")
+            Image(systemName: "puzzlepiece.extension.fill")
                 .font(.system(size: 22, weight: .semibold))
-                .foregroundStyle(Color.white)
+                .foregroundStyle(Theme.red)
                 .frame(width: 56, height: 56)
-                .background(Color.white.opacity(0.12), in: Circle())
+                .background(Theme.redWash, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             Text(L("ما أضفت أي مصدر بعد"))
                 .font(.system(size: 17, weight: .bold))
                 .foregroundStyle(Theme.text)
@@ -221,10 +226,10 @@ struct SourcesScreen: View {
                     Image(systemName: "plus").font(.system(size: 13, weight: .bold))
                     Text(L("أضف مصدر")).font(.system(size: 15, weight: .semibold))
                 }
-                .foregroundStyle(Color.black)
+                .foregroundStyle(Color.white)
                 .padding(.horizontal, 18)
                 .frame(height: 40)
-                .background(Color.white, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .background(Theme.red, in: Capsule())
             }
             .buttonStyle(PressStyle())
             .padding(.top, 4)
@@ -264,27 +269,44 @@ struct SourcesScreen: View {
         }
     }
 
+    // MARK: استكشاف (QBB2-17): the add-ons the app suggests (official lists and subtitles only), as TryBox's
+    // catalog: a two-letter tile, name, what it gives, a tag, and a red إضافة pill (✓ when he has it).
+
+    private var exploreSection: some View {
+        VStack(spacing: 10) {
+            ForEach(Array(SuggestedAddons.all.enumerated()), id: \.element) { i, e in
+                ExploreRow(entry: e, installed: SuggestedAddons.isInstalled(e, in: store.items), index: i) { await store.install(e) }
+                    .background(Theme.Site.panel, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
+            }
+            Text(L("التطبيق ما يضم أي إضافة تشغيل. أضف اللي تبيه برابطه من المثبتة."))
+                .font(Typo.caption())
+                .foregroundStyle(Theme.text3)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, Theme.pad)
+        .screenID("sources.explore")
+    }
+
     // MARK: list
 
     private var listSection: some View {
         VStack(alignment: .leading, spacing: Theme.headerGap) {
-            Text(L("مصادرك"))
+            Text(L("إضافاتك"))
                 .font(Typo.section())
                 .foregroundStyle(Theme.text)
                 .padding(.horizontal, Theme.pad)
-            VStack(spacing: 0) {
+            // QBB2-17 (TryBox): each add-on in its own card.
+            VStack(spacing: 10) {
                 ForEach(Array(store.items.enumerated()), id: \.element.id) { i, addon in
-                    VStack(spacing: 0) {
-                        if i > 0 { Rectangle().fill(Theme.hairline).frame(height: 0.5).padding(.leading, 66) }
-                        AddonRow(addon: addon, index: i, stale: store.refreshFailed.contains(addon.id),
-                                 toggle: { on in store.setEnabled(addon.id, on) },
-                                 remove: { withAnimation(Motion.fade) { store.remove(addon.id) } })
-                    }
-                    .transition(.opacity)
+                    AddonRow(addon: addon, index: i, stale: store.refreshFailed.contains(addon.id),
+                             toggle: { on in store.setEnabled(addon.id, on) },
+                             remove: { withAnimation(Motion.fade) { store.remove(addon.id) } })
+                        .background(Theme.Site.panel, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
+                        .transition(.opacity)
                 }
             }
-            .background(Theme.Site.panel, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
             .padding(.horizontal, Theme.pad)
             Text(L("التطبيق يجرّب المصادر المفعّلة ويختار الأنسب بلغة العمل الأصلية."))
                 .font(Typo.caption())
@@ -329,13 +351,13 @@ private struct SuggestedRow: View {
                 }
             } label: {
                 ZStack {
-                    if busy { RingSpinner(dark: true) } else {
-                        Text(failed ? L("ما اشتغل") : L("أضف")).font(.system(size: 13, weight: .bold))
+                    if busy { RingSpinner() } else {
+                        Text(failed ? L("ما اشتغل") : L("إضافة")).font(.system(size: 13, weight: .bold))
                     }
                 }
-                .foregroundStyle(.black)
+                .foregroundStyle(.white)
                 .frame(width: 76, height: 32)
-                .background(Color.white.opacity(failed ? 0.5 : 1), in: Capsule())
+                .background(Theme.red.opacity(failed ? 0.5 : 1), in: Capsule())
             }
             .buttonStyle(FlatPressStyle())
             .accessibilityIdentifier("sources.suggested.\(index)")
@@ -434,7 +456,7 @@ private struct AddonRow: View {
     }
 }
 
-/// On/off switch in black and white: on = white track with a black knob, off = grey track with a white knob.
+/// On/off switch (QBB2-17, TryBox): on = red track with a white knob, off = grey track with a white knob.
 struct QSwitch: View {
     let on: Bool
     let action: () -> Void
@@ -446,10 +468,10 @@ struct QSwitch: View {
         } label: {
             ZStack(alignment: on ? .trailing : .leading) {
                 Capsule()
-                    .fill(on ? Color.white : Color.white.opacity(0.18))
+                    .fill(on ? Theme.red : Color.white.opacity(0.18))
                     .frame(width: 48, height: 28)
                 Circle()
-                    .fill(on ? Color.black : Color.white)
+                    .fill(Color.white)
                     .frame(width: 22, height: 22)
                     .padding(3)
             }
@@ -506,5 +528,71 @@ private struct RefreshAddonsButton: View {
         .disabled(busy || store.items.isEmpty)
         .accessibilityValue(busy ? "busy" : (result.map { "failed \($0)" } ?? "idle"))
         .accessibilityIdentifier("addons.refresh")
+    }
+}
+
+/// QBB2-17: one add-on in استكشاف (TryBox's catalog look).
+private struct ExploreRow: View {
+    let entry: SuggestedAddons.Entry
+    let installed: Bool
+    let index: Int
+    let add: () async -> Bool
+    @State private var busy = false
+    @State private var failed = false
+
+    private var monogram: String {
+        String(entry.name.filter { $0.isLetter }.prefix(2)).uppercased()
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Text(verbatim: monogram)
+                .font(.system(size: 13, weight: .heavy))
+                .foregroundStyle(Theme.text)
+                .frame(width: 40, height: 40)
+                .background(Color(white: 0.16), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                .environment(\.layoutDirection, .leftToRight)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(entry.name).font(Typo.rowTitle()).foregroundStyle(Theme.text).lineLimit(1)
+                Text(entry.gives == "subtitles" ? L("ترجمات مجانية بلغات كثيرة") : L("قوائم ومعلومات الأفلام والمسلسلات الرسمية"))
+                    .font(.system(size: 12)).foregroundStyle(Theme.text3).lineLimit(2)
+                Text(entry.gives == "subtitles" ? L("ترجمة") : L("قوائم"))
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(Theme.text2)
+                    .padding(.horizontal, 8)
+                    .frame(height: 20)
+                    .background(Color(white: 0.16), in: Capsule())
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Button {
+                guard !busy, !installed else { return }
+                busy = true
+                Haptics.tick()
+                Task {
+                    let ok = await add()
+                    busy = false
+                    if !ok {
+                        failed = true
+                        try? await Task.sleep(nanoseconds: 2_000_000_000)
+                        failed = false
+                    }
+                }
+            } label: {
+                ZStack {
+                    if busy { RingSpinner() } else if installed {
+                        Image(systemName: "checkmark").font(.system(size: 13, weight: .bold))
+                    } else {
+                        Text(failed ? L("ما اشتغل") : L("إضافة")).font(.system(size: 13, weight: .bold))
+                    }
+                }
+                .foregroundStyle(.white)
+                .frame(width: 76, height: 32)
+                .background(installed ? AnyShapeStyle(Color(white: 0.2)) : AnyShapeStyle(Theme.red.opacity(failed ? 0.5 : 1)), in: Capsule())
+            }
+            .buttonStyle(FlatPressStyle())
+            .accessibilityValue(installed ? "installed" : "none")
+            .accessibilityIdentifier("sources.explore.\(index)")
+        }
+        .padding(14)
     }
 }
