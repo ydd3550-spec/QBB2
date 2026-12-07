@@ -559,3 +559,59 @@ final class Build16DownloadPickTests: XCTestCase {
     }
 }
 
+/// QBB2-16: intro / credits segments and the next episode.
+final class Build16SegmentTests: XCTestCase {
+    func testTheIntroDBParses() throws {
+        let json = #"{"tmdb_id":1399,"type":"tv","season":1,"episode":2,"intro":[{"start_ms":5008,"end_ms":106018}],"recap":[{"start_ms":0,"end_ms":4000}],"credits":[{"start_ms":3251127,"end_ms":null}]}"#
+        let s = try XCTUnwrap(SegmentAPI.parseTheIntroDB(Data(json.utf8)))
+        XCTAssertEqual(s.intro, [.init(start: 5.008, end: 106.018)])
+        XCTAssertEqual(s.recap.count, 1)
+        XCTAssertEqual(s.credits, [.init(start: 3251.127, end: nil)])
+        XCTAssertNil(SegmentAPI.parseTheIntroDB(Data(#"{"code":"no_submissions"}"#.utf8)))
+        XCTAssertNil(SegmentAPI.parseTheIntroDB(Data("<html>".utf8)))
+    }
+
+    func testIntroDBParsesAndMergeFillsGaps() throws {
+        let json = #"{"imdb_id":"tt0944947","intro":{"start_sec":6,"end_sec":105,"start_ms":6000,"end_ms":105000},"recap":null,"outro":{"start_ms":3252000,"end_ms":3320000}}"#
+        let b = try XCTUnwrap(SegmentAPI.parseIntroDB(Data(json.utf8)))
+        XCTAssertEqual(b.intro, [.init(start: 6, end: 105)])
+        XCTAssertEqual(b.credits, [.init(start: 3252, end: 3320)])
+        XCTAssertNil(SegmentAPI.parseIntroDB(Data(#"{"intro":null,"recap":null,"outro":null}"#.utf8)))
+        let a = EpisodeSegments(intro: [.init(start: 5, end: 100)])
+        let m = EpisodeSegments.merge(a, b)
+        XCTAssertEqual(m.intro, [.init(start: 5, end: 100)])
+        XCTAssertEqual(m.credits, b.credits)
+        XCTAssertEqual(EpisodeSegments.merge(nil, nil), EpisodeSegments())
+        let u = try XCTUnwrap(SegmentAPI.theIntroDB(imdb: "tt1", season: 1, episode: 2)).absoluteString
+        XCTAssertEqual(u, "https://api.theintrodb.org/v3/media?imdb_id=tt1&season=1&episode=2")
+    }
+
+    func testSkipShowsOnlyInsideThePart() {
+        let s = EpisodeSegments(intro: [.init(start: 60, end: 150)], recap: [.init(start: 0, end: 50)])
+        XCTAssertEqual(s.skippable(at: 10)?.kind, .recap)
+        XCTAssertEqual(s.skippable(at: 10)?.end, 50)
+        XCTAssertNil(s.skippable(at: 55))
+        XCTAssertEqual(s.skippable(at: 100)?.kind, .intro)
+        XCTAssertNil(s.skippable(at: 149.5))
+        XCTAssertNil(EpisodeSegments(intro: [.init(start: 0, end: 2)]).skippable(at: 1))
+    }
+
+    func testNextPromptAtCreditsOrLast30s() {
+        let s = EpisodeSegments(credits: [.init(start: 2400, end: nil)])
+        XCTAssertEqual(NextEpisodePrompt.start(segments: s, duration: 2500), 2400)
+        XCTAssertEqual(NextEpisodePrompt.start(segments: nil, duration: 2500), 2470)
+        // Credits marked in the first half (a cold-open title card) are not the end credits.
+        XCTAssertEqual(NextEpisodePrompt.start(segments: EpisodeSegments(credits: [.init(start: 100, end: 160)]), duration: 2500), 2470)
+        XCTAssertNil(NextEpisodePrompt.start(segments: s, duration: 0))
+    }
+
+    func testNextEpisode() {
+        let seasons: [(number: Int, episodes: Int)] = [(0, 3), (1, 10), (2, 8), (4, 6)]
+        XCTAssertTrue(NextEpisodePrompt.next(season: 1, episode: 3, seasons: seasons)! == (1, 4))
+        XCTAssertTrue(NextEpisodePrompt.next(season: 1, episode: 10, seasons: seasons)! == (2, 1))
+        XCTAssertTrue(NextEpisodePrompt.next(season: 2, episode: 8, seasons: seasons)! == (4, 1))
+        XCTAssertNil(NextEpisodePrompt.next(season: 4, episode: 6, seasons: seasons))
+        XCTAssertNil(NextEpisodePrompt.next(season: 0, episode: 3, seasons: seasons))
+        XCTAssertTrue(NextEpisodePrompt.next(season: 1, episode: 1, seasons: [])! == (1, 2))
+    }
+}

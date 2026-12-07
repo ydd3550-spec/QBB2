@@ -152,6 +152,8 @@ final class PlaybackPrefs: ObservableObject {
     /// QBB2-14: "إخفاء روابط التورنت": the player leaves out torrent links (through a debrid service) and add-ons'
     /// debrid resolve links (off by default).
     @Published var hideTorrent: Bool { didSet { UserDefaults.standard.set(hideTorrent, forKey: "playback.hideTorrent") } }
+    /// QBB2-16: "تخطي المقدمة تلقائياً": the intro is skipped by itself when its place is known (off by default).
+    @Published var autoSkipIntro: Bool { didSet { UserDefaults.standard.set(autoSkipIntro, forKey: "playback.autoSkipIntro") } }
     /// Per film / series: subtitle language, his timing change, sound language (item 25).
     @Published private(set) var titles: TitleChoices
 
@@ -164,6 +166,7 @@ final class PlaybackPrefs: ObservableObject {
         externalPlayer = UserDefaults.standard.string(forKey: "playback.external") ?? ""
         arabicDubFirst = UserDefaults.standard.bool(forKey: "playback.arabicDubFirst")
         hideTorrent = UserDefaults.standard.bool(forKey: "playback.hideTorrent")
+        autoSkipIntro = UserDefaults.standard.bool(forKey: "playback.autoSkipIntro")
         if let d = UserDefaults.standard.data(forKey: "playback.titles"), let t = try? JSONDecoder().decode(TitleChoices.self, from: d) {
             titles = t
         } else {

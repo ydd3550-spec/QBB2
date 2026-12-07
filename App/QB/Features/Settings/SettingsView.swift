@@ -141,6 +141,11 @@ struct SettingsView: View {
                                 .accessibilityIdentifier("settings.hideTorrent")
                         }
                         divider
+                        row(icon: "forward.end", title: L("تخطي المقدمة تلقائياً")) {
+                            QSwitch(on: prefs.autoSkipIntro) { prefs.autoSkipIntro.toggle() }
+                                .accessibilityIdentifier("settings.autoSkipIntro")
+                        }
+                        divider
                         Button { app.showPlayers = true } label: {
                             row(icon: "play.rectangle", title: L("المشغّل")) {
                                 HStack(spacing: 8) {

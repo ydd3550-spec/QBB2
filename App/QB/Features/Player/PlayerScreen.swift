@@ -69,6 +69,10 @@ struct PlayerScreen: View {
                     controlsLayer
                         .transition(.opacity)
                 }
+                // QBB2-16: تخطي المقدمة / الحلقة الجاية (bottom-trailing; hidden while a list is open).
+                PlayerSegmentsLayer(player: player, clock: player.clock, raised: controls || player.ended) { playNext() }
+                    .opacity(listOpen ? 0 : 1)
+                    .allowsHitTesting(!listOpen)
                 if listOpen {
                     Color.black.opacity(0.35)
                         .ignoresSafeArea()
@@ -197,7 +201,8 @@ struct PlayerScreen: View {
         player.pick(row)
     }
 
-    /// The next episode from the end card.
+    /// The next episode from the end card, or from "الحلقة الجاية" (QBB2-16): a downloaded copy when there is one,
+    /// else the same source-choosing path as Play.
     private func playNext() {
         guard let n = player.nextEpisode else { return }
         let next = DownloadManager.shared.playbackRequest(item: request.item, details: request.details, season: n.season,
