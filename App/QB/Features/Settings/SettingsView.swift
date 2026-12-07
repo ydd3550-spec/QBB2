@@ -12,33 +12,32 @@ struct SettingsPanel: View {
     static var reopenInstantly = false
     @State private var shown = SettingsPanel.reopenInstantly
     @State private var drag: CGFloat = 0
-    @Environment(\.layoutDirection) private var direction
 
     var body: some View {
         GeometryReader { geo in
-            SettingsView { close() }
-                .frame(width: geo.size.width, height: geo.size.height)
-                .background(Theme.bg.ignoresSafeArea())
-                .offset(x: Motion.reduceMotion ? 0 : (shown ? drag : geo.size.width) * (direction == .rightToLeft ? -1 : 1))
-                .opacity(Motion.reduceMotion && !shown ? 0 : 1)
-                .gesture(
-                    DragGesture(minimumDistance: 12)
-                        .onChanged { v in
-                            let x = direction == .rightToLeft ? -v.translation.width : v.translation.width
-                            if v.startLocation.x < 40 || v.startLocation.x > geo.size.width - 40 || drag > 0 { drag = max(0, x) }
-                        }
-                        .onEnded { v in
-                            let x = direction == .rightToLeft ? -v.predictedEndTranslation.width : v.predictedEndTranslation.width
-                            // QBB2-14 (feel): the finger's speed toward the edge carries into the motion that follows.
-                            let speed = direction == .rightToLeft ? -v.velocity.width : v.velocity.width
-                            if drag > 90 || (drag > 0 && x > 240) {
-                                close(velocity: speed, remaining: geo.size.width - drag)
-                            } else {
-                                let back = FlingMotion.relativeVelocity(-Double(speed), distance: Double(drag))
-                                withAnimation(Motion.reduceMotion ? Motion.fade : .interpolatingSpring(Self.settle, initialVelocity: back)) { drag = 0 }
-                            }
-                        }
-                )
+            let gap = geo.safeAreaInsets.top + 10
+            let travel = geo.size.height + geo.safeAreaInsets.bottom
+            ZStack(alignment: .top) {
+                // QBB2-17 (TryBox): Settings is a sheet over a dimmed page; a tap above it closes it.
+                Color.black.opacity(shown ? 0.5 * (1 - min(1, drag / 400)) : 0)
+                    .ignoresSafeArea()
+                    .onTapGesture { close() }
+                    .accessibilityHidden(true)
+                SettingsView(onClose: { close() }, dragHandle: AnyGesture(sheetDrag(height: travel).map { _ in () }))
+                    .frame(width: geo.size.width)
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .background(Theme.layer1.ignoresSafeArea(edges: .bottom))
+                    .clipShape(UnevenRoundedRectangle(topLeadingRadius: Theme.sheetTopRadius, topTrailingRadius: Theme.sheetTopRadius,
+                                                      style: .continuous))
+                    .overlay(alignment: .top) {
+                        Capsule().fill(Color.white.opacity(0.35)).frame(width: 36, height: 5).padding(.top, 6)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                    .padding(.top, gap)
+                    .offset(y: Motion.reduceMotion ? 0 : (shown ? drag : travel))
+                    .opacity(Motion.reduceMotion && !shown ? 0 : 1)
+            }
         }
         .ignoresSafeArea(.keyboard)
         .onAppear {
@@ -47,11 +46,25 @@ struct SettingsPanel: View {
                 shown = true
                 return
             }
-            // QBB2-14 (feel): a no-bounce spring (same pace): an edge swipe that catches it mid-way takes over smoothly.
-            withAnimation(Motion.reduceMotion ? Motion.fade : .spring(duration: 0.32, bounce: 0)) { shown = true }
+            // QBB2-14 (feel): a no-bounce spring (same pace): a drag that catches it mid-way takes over smoothly.
+            withAnimation(Motion.reduceMotion ? Motion.fade : .spring(duration: 0.34, bounce: 0)) { shown = true }
         }
         .accessibilityAddTraits(.isModal)
         .accessibilityAction(.escape) { close() }
+    }
+
+    /// Pulling the sheet's header down follows the finger; far or fast enough closes it.
+    private func sheetDrag(height: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 8)
+            .onChanged { v in drag = max(0, v.translation.height) }
+            .onEnded { v in
+                if drag > 120 || (drag > 0 && v.predictedEndTranslation.height > 300) {
+                    close(velocity: v.velocity.height, remaining: height - drag)
+                } else {
+                    let back = FlingMotion.relativeVelocity(-Double(v.velocity.height), distance: Double(drag))
+                    withAnimation(Motion.reduceMotion ? Motion.fade : .interpolatingSpring(Self.settle, initialVelocity: back)) { drag = 0 }
+                }
+            }
     }
 
     private static let settle = Spring(duration: 0.28, bounce: 0)
@@ -75,6 +88,8 @@ struct SettingsView: View {
     @EnvironmentObject private var app: AppState
     @ObservedObject private var subtitles = SubtitlePrefs.shared
     let onClose: () -> Void
+    /// QBB2-17: the drag that pulls the sheet down (on its header).
+    var dragHandle: AnyGesture<Void>? = nil
     /// مسح السجل answers inside itself: one tap asks (the row says so for 3 s), a second clears, a check shows.
     @State private var clearStep: ClearStep = .idle
     @State private var clearReset: Task<Void, Never>?
@@ -104,23 +119,51 @@ struct SettingsView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            // QBB2-17 (TryBox): the title and a × on the sheet's header; pulling the header down closes it.
             HStack(spacing: 8) {
-                CircleButton(icon: "chevron.backward", size: 36, solid: true) { onClose() }
-                    .accessibilityLabel(L("رجوع"))
-                    .accessibilityIdentifier("settings.close")
-                Text(L("الإعدادات")).font(.system(size: 20, weight: .bold)).foregroundStyle(Theme.text)
+                Text(L("الإعدادات")).font(.system(size: 22, weight: .heavy)).foregroundStyle(Theme.text)
                 Spacer()
+                CircleButton(icon: "xmark", size: 32, solid: true) { onClose() }
+                    .accessibilityLabel(L("إغلاق"))
+                    .accessibilityIdentifier("settings.close")
             }
             .padding(.horizontal, Theme.pad - 4)
+            .padding(.top, 14)
             .frame(maxWidth: .infinity)
-            .frame(height: 56)
+            .frame(height: 64)
+            .contentShape(Rectangle())
+            .gesture(dragHandle ?? AnyGesture(DragGesture(minimumDistance: 1000).map { _ in () }))
             ScrollView(.vertical) {
-                VStack(alignment: .leading, spacing: 22) {
-                    group(L("عام")) {
-                        row(icon: "globe", title: L("اللغة")) {
+                VStack(alignment: .leading, spacing: 18) {
+                    profileCard
+                    card {
+                        VStack(alignment: .leading, spacing: 12) {
+                            HStack(spacing: 10) {
+                                badge("globe")
+                                Text(L("اللغة")).font(Typo.rowTitle()).foregroundStyle(Theme.text)
+                                Spacer(minLength: 0)
+                            }
                             Segmented(options: AppLanguage.allCases, title: { $0.nativeName }, selection: languageChoice, idPrefix: "settings.lang")
-                                .frame(width: 180)
                         }
+                        .padding(14)
+                    }
+                    card {
+                        Button { app.showSources = true } label: {
+                            HStack(spacing: 12) {
+                                badge("puzzlepiece.extension.fill")
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(L("إضافاتي")).font(Typo.rowTitle()).foregroundStyle(Theme.text)
+                                    Text(sourcesCount).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.red)
+                                }
+                                Spacer(minLength: 8)
+                                Image(systemName: "chevron.forward").font(.system(size: 13, weight: .bold)).foregroundStyle(Theme.text3)
+                            }
+                            .padding(.horizontal, 14)
+                            .frame(height: 64)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(FlatPressStyle())
+                        .accessibilityIdentifier("settings.sources")
                     }
                     group(L("التشغيل")) {
                         stackedRow(icon: "antenna.radiowaves.left.and.right", title: L("استهلاك البيانات"), detail: dataDetail) {
@@ -174,29 +217,12 @@ struct SettingsView: View {
                                 .accessibilityIdentifier("settings.autoSync")
                         }
                     }
-                    group(L("المصادر")) {
-                        Button { app.showSources = true } label: {
-                            row(icon: "puzzlepiece.extension", title: L("إضافاتي")) {
-                                HStack(spacing: 8) {
-                                    Text(sourcesCount)
-                                        .font(.system(size: 14, weight: .semibold))
-                                        .foregroundStyle(Theme.text2)
-                                    Image(systemName: "chevron.forward")
-                                        .font(.system(size: 13, weight: .bold))
-                                        .foregroundStyle(Color.white)
-                                }
-                            }
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(FlatPressStyle())
-                        .accessibilityIdentifier("settings.sources")
-                    }
                     group(L("السجل")) {
                         clearHistoryRow
                         divider
                         row(icon: "info.circle", title: L("الإصدار")) {
                             Text(Services.version)
-                                .font(.system(size: 14, weight: .semibold))
+                                .font(.system(size: 13, weight: .semibold, design: .monospaced))
                                 .foregroundStyle(Theme.text)
                                 .environment(\.layoutDirection, .leftToRight)
                         }
@@ -227,10 +253,46 @@ struct SettingsView: View {
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(Theme.text3)
                 .padding(.horizontal, 4)
-            VStack(spacing: 0) { content() }
-                .background(Theme.layer2, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
+            card { VStack(spacing: 0) { content() } }
         }
+    }
+
+    /// QBB2-17: one dark rounded card (TryBox's settings blocks).
+    private func card<C: View>(@ViewBuilder _ content: () -> C) -> some View {
+        content()
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.layer2, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
+    }
+
+    /// QBB2-17: a red icon on a dark red rounded square.
+    private func badge(_ icon: String) -> some View {
+        Image(systemName: icon)
+            .font(.system(size: 14, weight: .semibold))
+            .foregroundStyle(Theme.red)
+            .frame(width: 34, height: 34)
+            .background(Theme.redWash, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+    }
+
+    /// The app's card at the top (TryBox has a profile here; the app has no accounts, so it shows the app and says
+    /// that everything stays on the phone).
+    private var profileCard: some View {
+        card {
+            HStack(spacing: 12) {
+                QLogoMark(progress: 1, size: 30)
+                    .frame(width: 52, height: 52)
+                    .background(Theme.red, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(verbatim: "mov").font(.system(size: 18, weight: .heavy)).foregroundStyle(Theme.text)
+                    Text(L("صندوقك وسجلك محفوظة على جهازك")).font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.text3)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(14)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("settings.profile")
     }
 
     private var dataDetail: String {
@@ -257,11 +319,7 @@ struct SettingsView: View {
     private func stackedRow<C: View>(icon: String, title: String, detail: String?, @ViewBuilder control: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
-                Image(systemName: icon)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Color.white)
-                    .frame(width: 36, height: 36)
-                    .background(Color.white.opacity(0.12), in: Circle())
+                badge(icon)
                 Text(title).font(Typo.rowTitle()).foregroundStyle(Theme.text).lineLimit(1)
                 Spacer(minLength: 0)
             }
@@ -333,19 +391,15 @@ struct SettingsView: View {
         }
     }
 
-    /// "2" when he has add-ons, "لا يوجد" when none.
+    /// "N مفعّلة من M" when he has add-ons, "لا يوجد" when none.
     private var sourcesCount: String {
         let n = app.addons.items.count
-        return n == 0 ? L("لا يوجد") : "\(n)"
+        return n == 0 ? L("لا يوجد") : L("%@ مفعّلة من %@", "\(app.addons.enabled.count)", "\(n)")
     }
 
     private func row<Trailing: View>(icon: String, title: String, @ViewBuilder trailing: () -> Trailing) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: icon)
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(Color.white)
-                .frame(width: 36, height: 36)
-                .background(Color.white.opacity(0.12), in: Circle())
+            badge(icon)
             // Never wider than the card (QBB2-11 item 2: a fixed-width title in English made a row wider than the
             // screen, so the whole page was pushed off both edges). Long titles shrink a little, then end with "…".
             Text(title).font(Typo.rowTitle()).foregroundStyle(Theme.text)
