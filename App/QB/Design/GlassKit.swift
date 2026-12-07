@@ -220,8 +220,14 @@ struct ClearDroplet: View {
             .buttonStyle(FlatPressStyle())
             .accessibilityLabel(label)
             .accessibilityIdentifier(id)
-            .transition(Motion.reduceMotion ? .opacity : .scale(scale: 0.4).combined(with: .opacity))
+            .transition(ClearDroplet.appear)
         }
+    }
+
+    /// Pinches off (grows from small) and melts back; a fade with Reduce Motion.
+    static var appear: AnyTransition {
+        if Motion.reduceMotion { return AnyTransition.opacity }
+        return AnyTransition.scale(scale: 0.4).combined(with: AnyTransition.opacity)
     }
 
     @ViewBuilder
