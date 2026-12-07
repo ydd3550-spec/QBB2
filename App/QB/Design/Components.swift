@@ -499,28 +499,38 @@ struct ErrorRetry: View {
 struct PlatformLogo: View {
     let path: String?
     let size: CGFloat
-    var radius: CGFloat = 24
+    /// Ignored since QBB2-19: every logo tile is an Apple app-icon squircle, 22.37% of its shorter side.
+    var radius: CGFloat? = nil
     /// QBB2-17: a wide tile (TryBox's تصفح حسب المنصة) - `size` is its height, this its width; the logo is fitted.
     var wideWidth: CGFloat? = nil
     @State private var image: UIImage?
+    @Environment(\.displayScale) private var scale
 
     var body: some View {
+        let w = wideWidth ?? size
+        let tile = Squircle.shape(min(w, size))
         ZStack {
             Theme.cardHigh
             if let image {
-                let w = image.size.width, h = image.size.height
-                let square = wideWidth == nil && h > 0 && abs(w / h - 1) < 0.06
+                // QBB2-19: always fitted whole with air around it, never cropped or stretched, and never drawn larger
+                // than its own pixels. A square app-icon logo gets its own squircle corners inside the tile.
+                let iw = image.size.width / max(1, scale), ih = image.size.height / max(1, scale)
+                let square = ih > 0 && abs(iw / ih - 1) < 0.06
+                let inset = (min(w, size) * (wideWidth == nil ? 0.14 : 0.22)).rounded()
+                let boxW = min(w - inset * 2, iw), boxH = min(size - inset * 2, ih)
                 Image(uiImage: image)
                     .resizable()
                     .interpolation(.high)
-                    .aspectRatio(contentMode: square ? .fill : .fit)
-                    .padding(square ? 0 : size * (wideWidth == nil ? 0.12 : 0.2))
+                    .antialiased(true)
+                    .aspectRatio(contentMode: .fit)
+                    .frame(maxWidth: boxW, maxHeight: boxH)
+                    .clipShape(Squircle.shape(square ? min(boxW, boxH) : 0))
                     .transition(.opacity)
             }
         }
-        .frame(width: wideWidth ?? size, height: size)
-        .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Color.white.opacity(0.16), lineWidth: Theme.hair))
+        .frame(width: w, height: size)
+        .clipShape(tile)
+        .overlay(tile.strokeBorder(Color.white.opacity(0.12), lineWidth: Theme.hair))
         .task(id: path) { await load() }
         .accessibilityHidden(true)
     }
@@ -535,6 +545,14 @@ struct PlatformLogo: View {
         guard !Task.isCancelled else { return }
         LogoTone.store(raw, key)
         withAnimation(Motion.fade) { image = raw }
+    }
+}
+
+/// QBB2-19: the Apple app-icon corner - 22.37% of the side, continuous - for every platform and service logo tile.
+enum Squircle {
+    static func radius(_ side: CGFloat) -> CGFloat { (side * 0.2237 * 2).rounded() / 2 }
+    static func shape(_ side: CGFloat) -> RoundedRectangle {
+        RoundedRectangle(cornerRadius: radius(side), style: .continuous)
     }
 }
 

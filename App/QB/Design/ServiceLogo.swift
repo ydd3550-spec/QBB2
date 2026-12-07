@@ -16,7 +16,8 @@ struct ServiceLogo: View {
     @State private var image: UIImage?
     @Environment(\.displayScale) private var scale
 
-    private var radius: CGFloat { (size * 0.3).rounded() }
+    /// QBB2-19: the app-icon squircle (22.37% of the side).
+    private var radius: CGFloat { Squircle.radius(size) }
 
     var body: some View {
         ZStack {
@@ -24,15 +25,17 @@ struct ServiceLogo: View {
                 let w = image.size.width, h = image.size.height
                 // QBB2-18: never blown up. A small bitmap (a 32 px favicon) is drawn at most at its own pixel size,
                 // centred in the tile, instead of being stretched into a blurry square.
+                // QBB2-19: always fitted whole (a square icon fills the tile, cropped only by the squircle corners
+                // it was drawn for); anything else sits inset with air around it.
                 let sharpEnough = w >= size * scale * 0.85
                 let square = sharpEnough && h > 0 && abs(w / h - 1) < 0.06
                 Theme.cardHigh
                 Image(uiImage: image)
                     .resizable()
                     .interpolation(.high)
-                    .aspectRatio(contentMode: square ? .fill : .fit)
-                    .frame(maxWidth: square ? nil : w / scale, maxHeight: square ? nil : h / scale)
-                    .padding(square ? 0 : size * 0.12)
+                    .antialiased(true)
+                    .aspectRatio(contentMode: .fit)
+                    .frame(maxWidth: square ? nil : min(size * 0.76, w / scale), maxHeight: square ? nil : min(size * 0.76, h / scale))
                     .transition(.opacity)
             } else {
                 (on ? Color.white : Color.white.opacity(0.12))
@@ -46,6 +49,7 @@ struct ServiceLogo: View {
         }
         .frame(width: size, height: size)
         .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Color.white.opacity(0.10), lineWidth: Theme.hair))
         .task(id: (url?.absoluteString ?? "") + (appStoreID ?? "")) { await load() }
         .accessibilityHidden(true)
     }
