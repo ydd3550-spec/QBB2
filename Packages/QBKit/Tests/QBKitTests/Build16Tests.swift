@@ -63,3 +63,45 @@ final class Build16StallTests: XCTestCase {
         XCTAssertFalse(StallReload.should(stalledFor: 30, fetchRate: 50_000, readRate: 0, aheadStored: nil, online: true))
     }
 }
+
+/// QBB2-16: played pieces stay on the phone up to a budget (rewinds and replays from disk).
+final class Build16BudgetTests: XCTestCase {
+    let mb: Int64 = 1_048_576
+
+    func testPlayedPiecesAreKeptUnderTheBudget() {
+        let p = ChunkPlan(fileSize: 4000 * mb)
+        // Played 0...400 MB, now at 400 MB: nothing dropped while under budget.
+        let have = Set(0..<200)
+        XCTAssertEqual(p.evict(play: 400 * mb, keepBehind: 100 * mb, ahead: 50 * mb, budget: 1000 * mb, have: have), [])
+    }
+
+    func testOverBudgetDropsTheFarthestOutsideTheWindowFirst() {
+        let p = ChunkPlan(fileSize: 4000 * mb)
+        let have = Set(0..<200)   // 400 MB stored
+        let drop = p.evict(play: 400 * mb, keepBehind: 100 * mb, ahead: 50 * mb, budget: 390 * mb, have: have)
+        XCTAssertEqual(drop, [0, 1, 2, 3, 4])   // 10 MB over: the five pieces from the very start
+    }
+
+    func testWindowIsNeverDroppedEvenOverBudget() {
+        let p = ChunkPlan(fileSize: 4000 * mb)
+        let have = Set(150..<230)   // 300...460 MB, all within [300, 450] + 1 piece
+        XCTAssertEqual(p.evict(play: 400 * mb, keepBehind: 100 * mb, ahead: 50 * mb, budget: 10 * mb, have: have).count, 3)
+        XCTAssertTrue(p.evict(play: 400 * mb, keepBehind: 100 * mb, ahead: 50 * mb, budget: 10 * mb, have: have).allSatisfy { $0 > 226 })
+    }
+
+    func testPiecesAheadOfAnOldPositionAreKeptAfterARewind() {
+        let p = ChunkPlan(fileSize: 4000 * mb)
+        let have = Set(0..<300)   // played to 600 MB, rewound to 20 MB
+        XCTAssertEqual(p.evict(play: 20 * mb, keepBehind: 100 * mb, ahead: 50 * mb, budget: 1600 * mb, have: have), [])
+    }
+
+    func testKeepBehindIsThirtyMinutesCappedByProfileAndDisk() {
+        // 1 MB/s film: 30 min = 1800 MB, capped at 1.5 GB.
+        XCTAssertEqual(ReadAhead.keepBehind(rate: Double(mb), profile: .best, lowData: false, freeBytes: nil), 1536 * mb)
+        // 200 KB/s: 30 min = 351 MB (under the cap).
+        XCTAssertEqual(ReadAhead.keepBehind(rate: 200_000, profile: .best, lowData: false, freeBytes: nil), 360_000_000)
+        XCTAssertEqual(ReadAhead.keepBehind(rate: Double(mb), profile: .saver, lowData: false, freeBytes: nil), 300 * mb)
+        XCTAssertEqual(ReadAhead.keepBehind(rate: Double(mb), profile: .best, lowData: true, freeBytes: nil), 300 * mb)
+        XCTAssertEqual(ReadAhead.keepBehind(rate: Double(mb), profile: .best, lowData: false, freeBytes: 900 * mb), 300 * mb)
+    }
+}

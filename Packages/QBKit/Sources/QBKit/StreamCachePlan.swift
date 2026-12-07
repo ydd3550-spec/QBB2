@@ -85,7 +85,7 @@ public enum ReadAhead {
         }
     }
 
-    /// What is kept behind the picture for instant small rewinds.
+    /// What was kept behind the picture before QBB2-16 (now `keepBehind`: up to 30 minutes on a disk budget).
     public static let behindSeconds: Double = 60
 
     /// Connections to the host at once (1 when it refused more).
@@ -220,5 +220,36 @@ public struct ReaderSet: Sendable {
         let main = readers.values.filter { !Self.isTail($0.offset, size: size) }
         let pool = main.isEmpty ? Array(readers.values) : main
         return pool.max { $0.order < $1.order }?.offset
+    }
+}
+extension ChunkPlan {
+    /// QBB2-16: stored pieces to drop with a disk budget. Played pieces are kept (a rewind or a replay is served
+    /// from the phone instead of being downloaded again): nothing within `keepBehind` bytes before the play
+    /// position or `ahead` bytes after it is dropped, and pieces outside that (far back, or left ahead of an older
+    /// position after a seek back) go only while everything stored is over `budget` bytes, the farthest first.
+    public func evict(play: Int64, keepBehind: Int64, ahead: Int64, budget: Int64, have: Set<Int>) -> [Int] {
+        let lo = chunk(at: max(0, play - keepBehind))
+        let hi = chunk(at: min(fileSize - 1, play + ahead)) + 1
+        var total = Int64(have.count) * chunkSize
+        guard total > budget else { return [] }
+        let here = chunk(at: play)
+        let outside = have.filter { $0 < lo || $0 > hi }.sorted { abs($0 - here) > abs($1 - here) }
+        var drop: [Int] = []
+        for c in outside where total > budget {
+            drop.append(c)
+            total -= chunkSize
+        }
+        return drop.sorted()
+    }
+}
+
+extension ReadAhead {
+    /// QBB2-16: what is kept behind the picture: 30 minutes of film, at most 1.5 GB (300 MB on the data saver and
+    /// on Low Data Mode), and never more than a third of the phone's free space.
+    public static func keepBehind(rate: Double?, profile: DataProfile, lowData: Bool, freeBytes: Int64?) -> Int64 {
+        let cap: Int64 = (lowData || profile == .saver) ? 300 * 1_048_576 : 1536 * 1_048_576
+        var bytes = min(cap, ChunkPlan.bytes(seconds: 30 * 60, rate: rate))
+        if let free = freeBytes, free > 0 { bytes = min(bytes, free / 3) }
+        return max(0, bytes)
     }
 }

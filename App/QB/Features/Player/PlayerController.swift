@@ -629,7 +629,8 @@ final class PlayerController: ObservableObject {
         if choice == .vlc, scheme == "http" || scheme == "https", !stream.url.path.lowercased().contains(".m3u8"),
            !origin.path.lowercased().contains(".m3u8"),
            let c = StreamCache.shared.open(origin: origin, headers: stream.headers, contentType: probeInfo[stream.url]?.type,
-                                           aheadSeconds: ReadAhead.seconds(profile: PlaybackPrefs.shared.data, lowData: NetPath.shared.lowData)) {
+                                           aheadSeconds: ReadAhead.seconds(profile: PlaybackPrefs.shared.data, lowData: NetPath.shared.lowData),
+                                           profile: PlaybackPrefs.shared.data, lowData: NetPath.shared.lowData) {
             playURL = c.url
             cached = c.stream
         }

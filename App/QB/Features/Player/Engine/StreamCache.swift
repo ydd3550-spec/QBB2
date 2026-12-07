@@ -4,7 +4,7 @@ import QBKit
 
 /// Item 28: the film read through a small server inside the app (127.0.0.1, this phone only). It fetches the file
 /// in 2 MB pieces over several connections at once, keeps up to 5 minutes ahead on disk (90 s on the data saver,
-/// 60 s on Low Data Mode) and the last minute behind, and serves the player from there: a seek inside what is stored
+/// 60 s on Low Data Mode) and what was played (QBB2-16: up to 30 min / 1.5 GB), and serves the player from there: a seek inside what is stored
 /// starts at once, a network drop shorter than what is stored is never seen, and on a slow host several connections
 /// bring more than one. A host that does not answer piece requests (no 206) is played directly as before.
 final class StreamCache: @unchecked Sendable {
@@ -58,13 +58,15 @@ final class StreamCache: @unchecked Sendable {
     /// A local link for this film (nil when the inside server is not running). `size` from the quick check.
     /// The size is learned from the host's first answer (no check before the start, so the film starts as fast as
     /// a direct open).
-    func open(origin: URL, headers: [String: String], contentType: String?, aheadSeconds: Double) -> (url: URL, stream: CachedStream)? {
+    func open(origin: URL, headers: [String: String], contentType: String?, aheadSeconds: Double,
+              profile: DataProfile = .best, lowData: Bool = false) -> (url: URL, stream: CachedStream)? {
         guard ready, port != 0 else { return nil }
         let token = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
         let ext = origin.pathExtension.isEmpty ? "mkv" : origin.pathExtension
         guard let local = URL(string: "http://127.0.0.1:\(port)/s/\(token).\(ext)") else { return nil }
         let s = CachedStream(token: token, origin: origin, headers: headers,
-                             type: contentType ?? "video/x-matroska", queue: q, aheadSeconds: aheadSeconds)
+                             type: contentType ?? "video/x-matroska", queue: q, aheadSeconds: aheadSeconds,
+                             profile: profile, lowData: lowData)
         q.sync {
             streams[token] = s
             s.begin()
@@ -219,16 +221,23 @@ final class CachedStream: NSObject, URLSessionDataDelegate, @unchecked Sendable 
     /// Bytes per second of film (from the size and the length when the player knows it).
     var filmRate: Double? { didSet { q.async { self.schedule() } } }
     var aheadSeconds: Double { didSet { q.async { self.schedule() } } }
+    /// QBB2-16: what decides how much played film is kept (his data setting, Low Data Mode, the phone's free space).
+    private let profile: DataProfile
+    private let lowData: Bool
+    private var freeBytes: Int64?
     /// Bytes fetched from the host so far (the network pill's speed).
     private(set) var fetched: Int64 = 0
 
-    init(token: String, origin: URL, headers: [String: String], type: String, queue: DispatchQueue, aheadSeconds: Double) {
+    init(token: String, origin: URL, headers: [String: String], type: String, queue: DispatchQueue, aheadSeconds: Double,
+         profile: DataProfile, lowData: Bool) {
         self.token = token
         self.origin = origin
         self.headers = headers
         self.type = type
         self.q = queue
         self.aheadSeconds = aheadSeconds
+        self.profile = profile
+        self.lowData = lowData
         dir = FileManager.default.temporaryDirectory.appendingPathComponent("qb-cache-\(token)", isDirectory: true)
         super.init()
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -364,8 +373,15 @@ final class CachedStream: NSObject, URLSessionDataDelegate, @unchecked Sendable 
     private func schedule() {
         guard !closed, !failed, size > 0 else { return }
         let ahead = ChunkPlan.bytes(seconds: aheadSeconds, rate: filmRate)
-        let behind = ChunkPlan.bytes(seconds: ReadAhead.behindSeconds, rate: filmRate)
-        for c in plan.evict(play: play, behind: behind, ahead: ahead, have: have) {
+        // QBB2-16: played pieces stay (up to 30 minutes, 1.5 GB, a third of the free space): a rewind or a replay
+        // is read from the phone. Pieces go only when over that budget, the farthest from the picture first.
+        if freeBytes == nil {
+            let values = try? dir.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+            freeBytes = values?.volumeAvailableCapacityForImportantUsage ?? -1
+        }
+        let keep = ReadAhead.keepBehind(rate: filmRate, profile: profile, lowData: lowData,
+                                        freeBytes: (freeBytes ?? -1) > 0 ? freeBytes : nil)
+        for c in plan.evict(play: play, keepBehind: keep, ahead: ahead, budget: keep + ahead + plan.chunkSize, have: have) {
             have.remove(c)
             try? FileManager.default.removeItem(at: file(c))
         }
