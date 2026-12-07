@@ -172,3 +172,53 @@ public enum MiniHTTP {
         return Int64(c[c.index(after: slash)...].trimmingCharacters(in: .whitespaces))
     }
 }
+
+/// QBB2-16: the player's connections reading the film through the inside server, and which one says where the
+/// film is. Before, the play position followed whichever connection had just read, so the old connection still
+/// draining after a seek, or VLC reading the file's index near its end, flipped it back and forth; each flip dropped
+/// stored pieces and stopped the fetch the new position needed (rewind was slowest exactly over what was played).
+/// Now the newest request wins: a seek opens a new connection, so the position follows the seek and nothing else.
+/// Reads in the file's last part (the index: the last 2 %, at most 64 MB) never move it, unless nothing else reads.
+public struct ReaderSet: Sendable {
+    public struct Reader: Sendable, Equatable {
+        public var offset: Int64
+        /// Higher = asked for later.
+        public var order: Int
+    }
+
+    private var readers: [ObjectIdentifier: Reader] = [:]
+    private var counter = 0
+
+    public init() {}
+
+    public var count: Int { readers.count }
+
+    /// A request on this connection starts at `offset` (a new range: it becomes the newest).
+    public mutating func start(_ id: ObjectIdentifier, at offset: Int64) {
+        counter += 1
+        readers[id] = Reader(offset: offset, order: counter)
+    }
+
+    /// The connection read on to `offset` (keeps its place in the order; unknown ones start).
+    public mutating func move(_ id: ObjectIdentifier, to offset: Int64) {
+        if readers[id] != nil { readers[id]?.offset = offset } else { start(id, at: offset) }
+    }
+
+    /// The connection finished or is gone.
+    public mutating func end(_ id: ObjectIdentifier) { readers[id] = nil }
+
+    /// The index part at the end of the file (last 2 %, at least 4 MB, at most 64 MB).
+    public static func isTail(_ offset: Int64, size: Int64) -> Bool {
+        guard size > 0 else { return false }
+        let tail = min(64 * 1_048_576, max(4 * 1_048_576, size / 50))
+        return offset >= size - tail
+    }
+
+    /// Where the film is being played: the newest reader outside the index part, else the newest reader at all;
+    /// nil when nobody reads.
+    public func play(size: Int64) -> Int64? {
+        let main = readers.values.filter { !Self.isTail($0.offset, size: size) }
+        let pool = main.isEmpty ? Array(readers.values) : main
+        return pool.max { $0.order < $1.order }?.offset
+    }
+}

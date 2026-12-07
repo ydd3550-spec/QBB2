@@ -82,6 +82,16 @@ final class StreamCache: @unchecked Sendable {
     // MARK: serving
 
     private func accept(_ conn: NWConnection) {
+        // QBB2-16: a connection that closes or fails stops counting as a reader of every film (so an old one can
+        // never hold the play position).
+        let id = ObjectIdentifier(conn)
+        conn.stateUpdateHandler = { [weak self] st in
+            switch st {
+            case .cancelled, .failed:
+                self?.streams.values.forEach { $0.done(connection: id) }
+            default: break
+            }
+        }
         conn.start(queue: q)
         receiveRequest(conn, buffer: Data())
     }
@@ -122,8 +132,10 @@ final class StreamCache: @unchecked Sendable {
                 conn.send(content: head, completion: .contentProcessed { _ in self.receiveRequest(conn, buffer: Data()) })
                 return
             }
+            // QBB2-16: a new range on this connection is the newest request (a seek): the position follows it.
+            s.startReading(at: r.lowerBound, connection: ObjectIdentifier(conn))
             conn.send(content: head, completion: .contentProcessed { error in
-                guard error == nil else { conn.cancel(); return }
+                guard error == nil else { s.done(connection: ObjectIdentifier(conn)); conn.cancel(); return }
                 self.pump(conn, s, from: r.lowerBound, to: r.upperBound)
             })
     }
@@ -131,10 +143,15 @@ final class StreamCache: @unchecked Sendable {
     /// Sends the range piece by piece as it becomes available (the next send starts when the last one is taken).
     private func pump(_ conn: NWConnection, _ s: CachedStream, from: Int64, to: Int64) {
         if from > to {
+            s.done(connection: ObjectIdentifier(conn))
             receiveRequest(conn, buffer: Data())
             return
         }
-        if s.closed || conn.state != .ready && !isPreparing(conn) { conn.cancel(); return }
+        if s.closed || conn.state != .ready && !isPreparing(conn) {
+            s.done(connection: ObjectIdentifier(conn))
+            conn.cancel()
+            return
+        }
         s.reading(at: from, connection: ObjectIdentifier(conn))
         if let data = s.read(at: from, max: Int(min(Int64(256 * 1024), to - from + 1))), !data.isEmpty {
             conn.send(content: data, completion: .contentProcessed { [weak self] error in
@@ -142,6 +159,7 @@ final class StreamCache: @unchecked Sendable {
                 self?.pump(conn, s, from: from + Int64(data.count), to: to)
             })
         } else if s.failed {
+            s.done(connection: ObjectIdentifier(conn))
             conn.cancel()
         } else {
             // QBB2-12: the wait ends by itself when this connection is gone (no reads left behind for ever).
@@ -188,7 +206,8 @@ final class CachedStream: NSObject, URLSessionDataDelegate, @unchecked Sendable 
     /// QBB2-12: each waiting read in its own box (the old list of pairs re-wrapped every waiting closure on every
     /// piece of data; after a long wait freeing it overflowed this queue's stack and closed the app).
     private let waiters = WaitList()
-    private var readers: [ObjectIdentifier: Int64] = [:]
+    /// QBB2-16: who reads where; the play position is the newest request's (ReaderSet).
+    private var readers = ReaderSet()
     private var play: Int64 = 0
     private var allowParallel = true
     /// QBB2-13: tries whose answer was refused (not 206) once the size is known; refusals per piece; pieces waiting
@@ -243,16 +262,29 @@ final class CachedStream: NSObject, URLSessionDataDelegate, @unchecked Sendable 
         schedule()
     }
 
+    /// A new range was asked for on this connection.
+    func startReading(at offset: Int64, connection: ObjectIdentifier) {
+        readers.start(connection, at: offset)
+        follow()
+    }
+
     func reading(at offset: Int64, connection: ObjectIdentifier) {
-        readers[connection] = offset
-        let newest = offset
-        if abs(newest - play) > plan.chunkSize || newest > play {
+        readers.move(connection, to: offset)
+        follow()
+    }
+
+    func done(connection: ObjectIdentifier) { readers.end(connection) }
+
+    /// QBB2-16: the play position is the newest reader's (not whichever connection read last): an old connection
+    /// still draining after a seek, or an index read near the end, no longer pulls it back and forth (each pull
+    /// dropped stored pieces and stopped the fetch the new position needed).
+    private func follow() {
+        guard let newest = readers.play(size: size) else { return }
+        if newest != play, abs(newest - play) > plan.chunkSize || newest > play {
             play = newest
             schedule()
         }
     }
-
-    func done(connection: ObjectIdentifier) { readers[connection] = nil }
 
     func read(at offset: Int64, max: Int) -> Data? {
         let c = plan.chunk(at: offset)
