@@ -54,6 +54,8 @@ private struct DebridRow: View {
     @State private var answer: Answer?
     @State private var confirmingDisconnect = false
     @FocusState private var focused: Bool
+    /// QBB2-19: the key field and its ⨯ droplet are one glass body (iOS 26).
+    @Namespace private var fieldNS
     @Environment(\.openURL) private var openURL
 
     enum Answer { case wrongKey, noAnswer }
@@ -116,34 +118,47 @@ private struct DebridRow: View {
             if isOn {
                 disconnectButton
             } else {
-                HStack(spacing: 8) {
-                    SecureField("", text: $key, prompt: Text(L("الصق مفتاح الـ API هنا")).foregroundColor(Theme.text3))
-                        .font(.system(size: 15, weight: .medium))
-                        .foregroundStyle(Theme.text)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .textContentType(.password)
-                        .submitLabel(.go)
-                        .focused($focused)
-                        .onSubmit { connect() }
-                        .accessibilityIdentifier("debrid.key.\(service.rawValue)")
-                    PasteButton(payloadType: String.self) { strings in
-                        guard let first = strings.first else { return }
-                        Task { @MainActor in
-                            key = first.trimmingCharacters(in: .whitespacesAndNewlines)
-                            connect()
+                HStack(spacing: 6) {
+                    HStack(spacing: 8) {
+                        SecureField("", text: $key, prompt: Text(L("الصق مفتاح الـ API هنا")).foregroundColor(Theme.text3))
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundStyle(Theme.text)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .textContentType(.password)
+                            .submitLabel(.go)
+                            .focused($focused)
+                            .onSubmit { connect() }
+                            .accessibilityIdentifier("debrid.key.\(service.rawValue)")
+                        PasteButton(payloadType: String.self) { strings in
+                            guard let first = strings.first else { return }
+                            Task { @MainActor in
+                                key = first.trimmingCharacters(in: .whitespacesAndNewlines)
+                                connect()
+                            }
                         }
+                        .labelStyle(.iconOnly)
+                        .buttonBorderShape(.circle)
+                        .tint(Theme.Site.pasteFill)
+                        .controlSize(.small)
+                        .accessibilityIdentifier("debrid.paste.\(service.rawValue)")
                     }
-                    .labelStyle(.iconOnly)
-                    .buttonBorderShape(.circle)
-                    .tint(Theme.Site.pasteFill)
-                    .controlSize(.small)
-                    .accessibilityIdentifier("debrid.paste.\(service.rawValue)")
+                    .padding(.leading, 14)
+                    .padding(.trailing, 8)
+                    .frame(height: 48)
+                    // QBB2-19 (Liquid Glass UI Input): dark glass field on iOS 26 (solid before); a ⨯ droplet pinches off
+                    // its end while a key is typed and melts back in when cleared.
+                    .glassSurface(RoundedRectangle(cornerRadius: 13, style: .continuous), style: .field) {
+                        RoundedRectangle(cornerRadius: 13, style: .continuous).fill(Theme.Site.field)
+                    }
+                    .environment(\.layoutDirection, .leftToRight)
+                    ClearDroplet(visible: !key.isEmpty, tint: Theme.text3, iconSize: CGFloat(16), hitWidth: CGFloat(32),
+                                 id: "debrid.clear.\(service.rawValue)", ns: fieldNS, label: L("مسح")) {
+                        key = ""
+                    }
                 }
-                .padding(.leading, 14)
-                .padding(.trailing, 8)
-                .frame(height: 48)
-                .background(Theme.Site.field, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                .glassMorphGroup(spacing: CGFloat(8))
+                .animation(Motion.reduceMotion ? Motion.quickFade : GlassMotion.pour, value: key.isEmpty)
                 .environment(\.layoutDirection, .leftToRight)
                 connectButton
             }

@@ -27,6 +27,8 @@ struct SearchView: View {
     @State private var error: String?
     @State private var suggested: [MediaItem] = []
     @FocusState private var focused: Bool
+    /// QBB2-19: the field and its ⨯ droplet are one glass body (iOS 26).
+    @Namespace private var fieldNS
 
     private var trimmed: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
@@ -40,13 +42,19 @@ struct SearchView: View {
                 if SmartSearch.fold(trimmed).count < 2 {
                     emptyState
                 } else {
-                    Segmented(options: SearchFilter.allCases, title: { $0.title }, selection: $filter, idPrefix: "search.filter")
-                        .padding(.horizontal, Theme.pad)
-                    if filter == .all, !people.isEmpty { peopleRow }
-                    resultsList(col: floor((geo.size.width - Theme.pad * 2 - CGFloat(16)) / CGFloat(3)))
+                    // QBB2-19 (Liquid Glass UI Search): the results bud out from under the field and melt back
+                    // when it is cleared (a fade with Reduce Motion).
+                    VStack(alignment: .leading, spacing: 16) {
+                        Segmented(options: SearchFilter.allCases, title: { $0.title }, selection: $filter, idPrefix: "search.filter")
+                            .padding(.horizontal, Theme.pad)
+                        if filter == .all, !people.isEmpty { peopleRow }
+                        resultsList(col: floor((geo.size.width - Theme.pad * 2 - CGFloat(16)) / CGFloat(3)))
+                    }
+                    .transition(.pourOut(from: .top))
                 }
                 TabBarSpacer()
             }
+            .animation(GlassMotion.pour, value: SmartSearch.fold(trimmed).count < 2)
         }
         .scrollIndicators(.hidden)
         }
@@ -87,41 +95,55 @@ struct SearchView: View {
     // MARK: field
 
     private var field: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "magnifyingglass").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.text3)
-            TextField("", text: $query, prompt: Text(L("ابحث عن أفلام ومسلسلات وممثلين…")).foregroundStyle(Theme.text3))
-                .font(.system(size: 16, weight: .medium))
-                .foregroundStyle(Theme.text)
-                .focused($focused)
-                .submitLabel(.search)
-                .autocorrectionDisabled()
-                .textInputAutocapitalization(.never)
-                .onSubmit {
-                    memory.remember(trimmed)
-                    // Search pressed: the keyboard goes down so the results and actors are free to tap.
-                    focused = false
+        HStack(spacing: 6) {
+            HStack(spacing: 12) {
+                Image(systemName: "magnifyingglass").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.text3)
+                TextField("", text: $query, prompt: Text(L("ابحث عن أفلام ومسلسلات وممثلين…")).foregroundStyle(Theme.text3))
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(Theme.text)
+                    .focused($focused)
+                    .submitLabel(.search)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                    .onSubmit {
+                        memory.remember(trimmed)
+                        // Search pressed: the keyboard goes down so the results and actors are free to tap.
+                        focused = false
+                    }
+                    .accessibilityIdentifier("search.field")
+                if !GlassMotion.hasGlass && !query.isEmpty {
+                    Button {
+                        withAnimation(Motion.quickFade) { query = "" }
+                    } label: {
+                        // QBB2-14 (feel): the full height of the 48 pt field takes the tap (was 32 pt); same look.
+                        Image(systemName: "xmark.circle.fill").font(.system(size: 17)).foregroundStyle(Theme.text2)
+                            .frame(width: 32, height: 44)
+                    }
+                    .buttonStyle(FlatPressStyle())
+                    .accessibilityLabel(L("مسح"))
+                    .accessibilityIdentifier("search.clear")
+                    .transition(.opacity)
                 }
-                .accessibilityIdentifier("search.field")
-            if !query.isEmpty {
-                Button {
-                    withAnimation(Motion.quickFade) { query = "" }
-                } label: {
-                    // QBB2-14 (feel): the full height of the 48 pt field takes the tap (was 32 pt); same look.
-                    Image(systemName: "xmark.circle.fill").font(.system(size: 17)).foregroundStyle(Theme.text2)
-                        .frame(width: 32, height: 44)
+            }
+            .padding(.horizontal, 14)
+            .frame(height: 44)
+            // QBB2-17 (TryBox): a plain grey field. QBB2-19 (Liquid Glass UI Search/Input): on iOS 26 a field of dark
+            // glass; typing pinches its ⨯ off the end as a droplet (the field pulls back to make room), clearing
+            // melts it back in.
+            .glassSurface(RoundedRectangle(cornerRadius: 10, style: .continuous), style: .field) {
+                RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.Site.surface2)
+            }
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(focused ? Color.white.opacity(0.35) : Color.white.opacity(0.06), lineWidth: Theme.hair))
+            if GlassMotion.hasGlass {
+                ClearDroplet(visible: !query.isEmpty, tint: Theme.text2, iconSize: CGFloat(17), hitWidth: CGFloat(36),
+                             id: "search.clear", ns: fieldNS, label: L("مسح")) {
+                    query = ""
                 }
-                .buttonStyle(FlatPressStyle())
-                .accessibilityLabel(L("مسح"))
-                .accessibilityIdentifier("search.clear")
-                .transition(.opacity)
             }
         }
-        .padding(.horizontal, 14)
-        .frame(height: 44)
-        // QBB2-17 (TryBox): a plain grey field.
-        .background(Theme.Site.surface2, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
-            .strokeBorder(focused ? Color.white.opacity(0.35) : Color.white.opacity(0.06), lineWidth: Theme.hair))
+        .glassMorphGroup(spacing: CGFloat(8))
+        .animation(Motion.reduceMotion ? Motion.quickFade : GlassMotion.pour, value: query.isEmpty)
         .animation(Motion.quickFade, value: focused)
         .padding(.horizontal, Theme.pad)
     }

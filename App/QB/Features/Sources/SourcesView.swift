@@ -11,6 +11,8 @@ struct SourcesScreen: View {
     /// The link did not open (not an add-on, or no answer): said quietly inside the button for a moment.
     @State private var notOpened = false
     @FocusState private var fieldFocused: Bool
+    /// QBB2-19: the link field and its ⨯ droplet are one glass body (iOS 26).
+    @Namespace private var fieldNS
     /// QBB2-17 (TryBox): المثبتة (his add-ons) or استكشاف (the add-ons the app suggests).
     @State private var tab = 0
 
@@ -121,7 +123,7 @@ struct SourcesScreen: View {
                         .onSubmit { add() }
                         .accessibilityLabel(L("الصق رابط الإضافة"))
                         .accessibilityIdentifier("sources.field")
-                    if !text.isEmpty {
+                    if !GlassMotion.hasGlass && !text.isEmpty {
                         Button { text = ""; notOpened = false } label: {
                             Image(systemName: "xmark.circle.fill")
                                 .font(.system(size: 16))
@@ -136,11 +138,24 @@ struct SourcesScreen: View {
                 .padding(.leading, 8)
                 .padding(.trailing, 8)
                 .frame(height: 48)
-                .background(Theme.Site.field, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                // QBB2-19 (Liquid Glass UI Input): a field of dark glass on iOS 26; its ⨯ pinches off the end as a
+                // droplet while there is text and melts back in when cleared. The solid field before.
+                .glassSurface(RoundedRectangle(cornerRadius: 12, style: .continuous), style: .field) {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.Site.field)
+                }
                 .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .strokeBorder(fieldFocused ? Theme.hairlineStrong : Color.clear, lineWidth: Theme.hair))
+                if GlassMotion.hasGlass {
+                    ClearDroplet(visible: !text.isEmpty, tint: Theme.text3, iconSize: CGFloat(16), hitWidth: CGFloat(32),
+                                 id: "sources.clear", ns: fieldNS, label: L("مسح")) {
+                        text = ""
+                        notOpened = false
+                    }
+                }
                 addButton
             }
+            .glassMorphGroup(spacing: CGFloat(8))
+            .animation(Motion.reduceMotion ? Motion.quickFade : GlassMotion.pour, value: text.isEmpty)
             .environment(\.layoutDirection, .leftToRight)
         }
         .padding(16)
