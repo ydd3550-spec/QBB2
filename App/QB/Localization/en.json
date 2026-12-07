@@ -307,5 +307,7 @@
   "المزامنة للترجمات الخارجية فقط. اختر ملف ترجمة من القائمة.": "Sync works on downloaded subtitles only. Pick a subtitle file from the list.",
   "جارٍ التبديل…": "Switching…",
   "جارٍ التحميل…": "Loading…",
-  "ما قدرت أحمّل الملف": "Couldn't load the file"
+  "ما قدرت أحمّل الملف": "Couldn't load the file",
+  "%@ث": "%@s",
+  "يفحص %@ روابط…": "Checking %@ links…"
 }

@@ -205,9 +205,11 @@ struct PreparingView: View {
             let head = L("يجرب المصدر %@ من %@", "\(max(1, player.sourceNumber))", "\(max(player.sourceNumber, player.found))")
             if let note = player.attemptNote { return Self.line([head, note]) }
             let q = s.quality.map { $0 >= 2000 ? "4K" : "\($0)p" } ?? L("جودة غير معروفة")
-            return Self.line([head, Self.isolate(q), Self.isolate(s.addonName), Self.kind(s.url)])
+            // QBB2-16: and how long it has been trying and how fast it reads, so it never looks frozen.
+            return Self.line([head, Self.isolate(q), Self.isolate(s.addonName), Self.kind(s.url), player.attemptLive ?? ""])
         }
         guard player.phase == .searching || player.phase == .checking else { return "" }
+        if player.measuringCount > 0 { return Self.line([L("يفحص %@ روابط…", "\(player.measuringCount)")]) }
         if player.addonsAsked > 0, player.answeredCount < player.addonsAsked {
             return L("يدوّر بالإضافات %@/%@", "\(player.answeredCount)", "\(player.addonsAsked)")
         }

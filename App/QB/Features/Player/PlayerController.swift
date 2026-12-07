@@ -120,6 +120,10 @@ final class PlayerController: ObservableObject {
     @Published private(set) var attemptNote: String?
     @Published private(set) var addonsAsked = 0
     @Published private(set) var answeredCount = 0
+    /// QBB2-16: the try's live words for the status line ("7ث · 3.2 MB/s"), and how many links are being measured
+    /// while the first pick waits for them ("يفحص 8 روابط…").
+    @Published private(set) var attemptLive: String?
+    @Published private(set) var measuringCount = 0
     /// QBB2-14: "مصدر ثاني" on the preparing screen: the link being tried is let go now and the next one starts.
     private var skipRequested = false
 
@@ -150,6 +154,12 @@ final class PlayerController: ObservableObject {
     private var addonsDone = false
     private var probes: [URL: Probe] = [:]
     private var probeInfo: [URL: (size: Int64?, type: String?)] = [:]
+    /// QBB2-16: measured probes (answer time and speed) of the best few links, the ones still out, and when the
+    /// first link was found (the first pick waits at most SourcePick.waitSeconds from then).
+    private var measures: [URL: ProbeMeasure] = [:]
+    private var measuring: Set<URL> = []
+    private var measureStarted: Set<URL> = []
+    private var firstFoundAt: Date?
     /// QBB2-14: where a link finally leads after its redirects (read once: by the quick check, or for a debrid link
     /// when it is opened), so the cache and the player ask the file's host directly instead of the redirect each time.
     private var resolvedURLs: [URL: URL] = [:]
@@ -305,6 +315,11 @@ final class PlayerController: ObservableObject {
         addonOrder = []
         candidates = []
         probes = [:]
+        measures = [:]
+        measuring = []
+        measureStarted = []
+        firstFoundAt = nil
+        measuringCount = 0
         tried = []
         tryLog = []
         demotedTiers = []
@@ -362,9 +377,13 @@ final class PlayerController: ObservableObject {
             guard lock.beginSwitch(token, tried.count == 1 ? .preparing : .languageMismatch) else { break }
             attempt = s
             attemptNote = nil
-            let outcome = await open(s, at: start, timeout: limit, skippable: true)
+            measuringCount = 0
+            let raced = await openWithRace(s, index: next, at: start, timeout: limit)
+            let outcome = raced.map { (engine: $0.engine, missing: $0.missing) }
+            let won = raced?.index ?? next
             attempt = nil
             attemptNote = nil
+            attemptLive = nil
             lock.endSwitch(token)
             // A 4K link that timed out: the other 4K links go to the end (the likeliest to time out too).
             // (A torrent the debrid service did not have ready says nothing about the other 4K links.)
@@ -383,11 +402,11 @@ final class PlayerController: ObservableObject {
                 continue
             }
             if o.missing {
-                if fallback == nil { fallback = (o.engine, next) } else { discard(o.engine); afterFallback += 1 }
+                if fallback == nil { fallback = (o.engine, won) } else { discard(o.engine); afterFallback += 1 }
                 if afterFallback >= 3 { break }
                 continue
             }
-            chosen = (o.engine, next)
+            chosen = (o.engine, won)
             break
         }
         if chosen != nil, let f = fallback {
@@ -505,7 +524,11 @@ final class PlayerController: ObservableObject {
             candidates = done + ranked.filter { !doneSet.contains($0.url) }
         }
         refreshRows()
-        for c in candidates where probes[c.url] == nil { probe(c) }
+        if firstFoundAt == nil, !candidates.isEmpty { firstFoundAt = Date() }
+        let toMeasure = measureSet()
+        for c in candidates where probes[c.url] == nil { probe(c, measure: toMeasure.contains(c.url)) }
+        // Links that became one of the best few after their plain check started are measured too.
+        for c in candidates where toMeasure.contains(c.url) && !measureStarted.contains(c.url) { probe(c, measure: true) }
         withAnimation(Motion.reduceMotion ? Motion.fade : Motion.smoothOut(0.25)) {
             if !streams.isEmpty && !answered.contains(name) { answered.append(name) }
             found = rows.count
@@ -522,11 +545,127 @@ final class PlayerController: ObservableObject {
     /// The best link to open now. The first link opens at once, without waiting for its check (old QB's speed); a
     /// check that comes back dead stops it while it opens. Later links skip the ones known dead.
     private func nextCandidate() -> Int? {
+        var rankFirst: Int?
         for (i, c) in candidates.enumerated() where !tried.contains(c.url) {
             if case .some(.dead) = probes[c.url] { continue }
+            rankFirst = i
+            break
+        }
+        guard let rankFirst else { return nil }
+        // QBB2-16: the highest picture whose link was measured fast enough for its bitrate; the first pick waits
+        // up to 2.5 s for the measurements, then (or when nothing is fast enough) the rank order as before.
+        guard SourcePick.enabled, let found = firstFoundAt else { return rankFirst }
+        let pool = pickerPool()
+        switch SourcePick.choose(pool.candidates, measures: pool.measures, pending: pool.pending, skip: pool.skip,
+                                 profile: PlaybackPrefs.shared.data, filmSeconds: duration > 60 ? duration : nil,
+                                 waited: Date().timeIntervalSince(found)) {
+        case .pick(let i):
+            measuringCount = 0
+            if i != rankFirst { note(candidates[i].url, "picked by measure (rank first was #\(rankFirst + 1))") }
+            return i
+        case .wait:
+            measuringCount = pool.pending.count
+            return nil
+        case .rankOrder:
+            measuringCount = 0
+            return rankFirst
+        }
+    }
+
+    /// QBB2-16: links never measured: torrents, debrid resolve links (each request adds the torrent), not http.
+    private func measurable(_ s: AddonStream) -> Bool {
+        guard let scheme = s.url.scheme?.lowercased(), scheme == "http" || scheme == "https" else { return false }
+        return !LinkCheck.isTorrent(s.url) && !LinkCheck.isDebridResolve(s.url) && !LinkCheck.isMagnet(s.url)
+    }
+
+    /// The candidates as the picker sees them. With "شغّل المدبلج العربي أول" on, only the Arabic-dub links are
+    /// picked among while there are any (the language comes before the picture, as in the try order).
+    private func pickerPool() -> (candidates: [SourcePick.Candidate], measures: [Int: ProbeMeasure], pending: Set<Int>, skip: Set<Int>) {
+        let arabicOnly = arabicDubFirst && !installed && candidates.contains { SourceList.row($0).languages.contains("ar") }
+        var list: [SourcePick.Candidate] = []
+        var m: [Int: ProbeMeasure] = [:]
+        var pending = Set<Int>()
+        var skip = Set<Int>()
+        for (i, c) in candidates.enumerated() {
+            list.append(SourcePick.Candidate(tier: SourceTier.of(c.quality), host: c.url.host ?? "", measurable: measurable(c),
+                                             size: c.videoSize ?? probeInfo[c.url]?.size ?? nil))
+            if let x = measures[c.url] { m[i] = x }
+            if measuring.contains(c.url) { pending.insert(i) }
+            var out = tried.contains(c.url)
+            if case .some(.dead) = probes[c.url] { out = true }
+            if arabicOnly, !SourceList.row(c).languages.contains("ar") { out = true }
+            if out { skip.insert(i) }
+        }
+        return (list, m, pending, skip)
+    }
+
+    /// The links to measure now (the best few of each picture group, two per host), never more than the budget.
+    private func measureSet() -> Set<URL> {
+        guard SourcePick.enabled, !installed else { return [] }
+        let budget = SourcePick.budget(profile: PlaybackPrefs.shared.data, lowData: NetPath.shared.lowData)
+        let left = budget.count - measureStarted.count
+        guard left > 0 else { return [] }
+        let open = candidates.filter { !tried.contains($0.url) && !measureStarted.contains($0.url) }
+        let list = open.map { SourcePick.Candidate(tier: SourceTier.of($0.quality), host: $0.url.host ?? "",
+                                                    measurable: measurable($0), size: $0.videoSize) }
+        return Set(SourcePick.toMeasure(list, profile: PlaybackPrefs.shared.data, count: left).map { open[$0].url })
+    }
+
+    /// QBB2-16: the link raced beside one that shows no picture after 5 s: the picker's best other link (fast
+    /// measured first), never a torrent or a debrid link.
+    private func raceCandidate(excluding url: URL) -> Int? {
+        let pool = pickerPool()
+        var skip = pool.skip
+        for (i, c) in candidates.enumerated() where c.url == url || !measurable(c) { skip.insert(i) }
+        if case .pick(let i) = SourcePick.choose(pool.candidates, measures: pool.measures, pending: [], skip: skip,
+                                                 profile: PlaybackPrefs.shared.data, filmSeconds: nil, waited: 99) {
             return i
         }
-        return nil
+        return candidates.indices.first { !skip.contains($0) }
+    }
+
+    /// QBB2-16: the try, and if it shows no picture after 5 s, the next good link opened beside it (muted, hidden);
+    /// the first with a picture wins and the other is let go. A first link that fails before 5 s ends the try
+    /// as before (the loop goes on to the next).
+    private func openWithRace(_ s: AddonStream, index: Int, at start: Double, timeout: TimeInterval) async
+        -> (engine: PlayerEngine, missing: Bool, index: Int)? {
+        final class Flag { var raced = false }
+        let flag = Flag()
+        return await withTaskGroup(of: (Int, (engine: PlayerEngine, missing: Bool)?).self,
+                                   returning: ((engine: PlayerEngine, missing: Bool, index: Int)?).self) { group in
+            group.addTask { @MainActor [weak self] in
+                guard let self else { return (index, nil) }
+                return (index, await self.open(s, at: start, timeout: timeout, skippable: true))
+            }
+            group.addTask { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                guard let self, !Task.isCancelled, !self.closed, !self.userTookOver, SourcePick.enabled,
+                      !self.skipRequested, timeout > 8, let j = self.raceCandidate(excluding: s.url) else { return (-1, nil) }
+                flag.raced = true
+                let r = self.candidates[j]
+                self.tried.insert(r.url)
+                self.sourceNumber = self.tried.count
+                self.note(r.url, "no picture after 5 s: opened beside it")
+                return (j, await self.open(r, at: start, timeout: max(6, timeout - 5), racing: true))
+            }
+            var winner: (engine: PlayerEngine, missing: Bool, index: Int)?
+            var extra: [PlayerEngine] = []
+            for await (i, o) in group {
+                if let o {
+                    if winner == nil {
+                        winner = (o.engine, o.missing, i)
+                        group.cancelAll()
+                    } else {
+                        extra.append(o.engine)
+                    }
+                } else if i == index && !flag.raced {
+                    group.cancelAll()
+                }
+            }
+            extra.forEach { discard($0) }
+            if let w = winner, w.index != index { note(candidates[w.index].url, "won the race") }
+            return winner
+        }
     }
 
     private var probesPending: Bool {
@@ -550,7 +689,17 @@ final class PlayerController: ObservableObject {
         return URLSession(configuration: c)
     }()
 
-    private func probe(_ s: AddonStream) {
+    /// QBB2-16: the measuring checks: two per host at most.
+    private static let measureSession: URLSession = {
+        let c = URLSessionConfiguration.ephemeral
+        c.timeoutIntervalForRequest = 4
+        c.timeoutIntervalForResource = 5
+        c.httpMaximumConnectionsPerHost = 2
+        c.requestCachePolicy = .reloadIgnoringLocalCacheData
+        return URLSession(configuration: c)
+    }()
+
+    private func probe(_ s: AddonStream, measure: Bool = false) {
         if LinkCheck.expired(s.url) {
             probes[s.url] = .dead
             removed.insert(s.url)
@@ -566,20 +715,42 @@ final class PlayerController: ObservableObject {
             probes[s.url] = .unknown
             return
         }
-        probes[s.url] = .pending(Date())
         let url = s.url
         let headers = s.headers
-        let session = Self.probeSession
+        let measureBytes = measure ? SourcePick.budget(profile: PlaybackPrefs.shared.data, lowData: NetPath.shared.lowData).bytes : 0
+        if measure {
+            measureStarted.insert(url)
+            measuring.insert(url)
+        }
+        let already = probes[url] != nil
+        if !already { probes[url] = .pending(Date()) }
+        let session = measure ? Self.measureSession : Self.probeSession
         Task { [weak self] in
             // QBB2-13: the same single quick request also reads the first 1 KB of the answer (off the main thread),
             // so a web page sent with a video-looking type (or a tiny error file) is skipped like a dead link.
-            let h = await LinkCheck.readHead(url: url, headers: headers, session: session, timeout: 4)
+            // QBB2-16: for the best few links it reads a little more and times the host (answer and speed).
+            var h: LinkCheck.Head
+            var ttfb: Int?
+            var kbps: Double?
+            if measure {
+                let m = await LinkCheck.measure(url: url, headers: headers, session: session, timeout: 4, bytes: measureBytes)
+                (h, ttfb, kbps) = (m.head, m.firstByteMs, m.kbps)
+            } else {
+                h = await LinkCheck.readHead(url: url, headers: headers, session: session, timeout: 4)
+            }
             let status = h.status
             let type = h.contentType
             let size = h.size
             guard let self else { return }
-            self.probeInfo[url] = (size, type)
             let verdict = LinkCheck.verdict(h, url: url)
+            if measure {
+                self.measuring.remove(url)
+                self.measures[url] = ProbeMeasure(alive: verdict == .alive, firstByteMs: ttfb, kbps: kbps, size: size)
+                self.note(url, "measure \(ttfb.map { "\($0) ms" } ?? "-") \(kbps.map { String(format: "%.0f kbit/s", $0) } ?? "-")")
+                // A plain check of this link ran already (or still runs): that one gives the verdict.
+                if already { return }
+            }
+            self.probeInfo[url] = (size, type)
             if verdict == .alive, let final = h.finalURL, final != url, final.scheme?.lowercased().hasPrefix("http") == true {
                 self.resolvedURLs[url] = final
             }
@@ -612,10 +783,13 @@ final class PlayerController: ObservableObject {
     /// Opens one link under the current picture, muted. Returns the engine once it shows real frames, with
     /// `missing` true when every sound track is labeled in another language than the one wanted.
     private func open(_ stream: AddonStream, at start: Double, timeout: TimeInterval, byUser: Bool = false,
-                      skippable: Bool = false) async -> (engine: PlayerEngine, missing: Bool)? {
+                      skippable: Bool = false, racing: Bool = false) async -> (engine: PlayerEngine, missing: Bool)? {
         // A new try starts with no "مصدر ثاني" pending (one pressed for the link before never stops this one).
-        skipRequested = false
-        skipping = false
+        // (QBB2-16: a link raced beside it leaves that to the main try.)
+        if !racing {
+            skipRequested = false
+            skipping = false
+        }
         // Wait (briefly) for an older VLC copy closing the same link, so it is never opened twice at once.
         // QBB2-14: only that link waits (was: any VLC copy closing any link held every open up to 3 s).
         var waited = 0
@@ -660,9 +834,32 @@ final class PlayerController: ObservableObject {
         let began = Date()
         let deadline = began.addingTimeInterval(openTimeout)
         var end = "timeout"
+        var liveAt = Date.distantPast
+        var liveBytes: Int64 = 0
+        var liveSpeed: Double?
         while Date() < deadline {
             if closed || Task.isCancelled || (userTookOver && !byUser) { end = "cancelled"; break }
             if skippable && skipRequested { end = "skipped"; break }
+            let got = cached?.fetchedBytes ?? e.readBytes
+            // QBB2-16: almost nothing came in 6 s: the host is too slow for this film, let it go now (was: the
+            // whole 20 s). Bytes coming but no picture yet: it keeps its full time.
+            if (skippable || racing), !byUser, !e.hasPicture, Date().timeIntervalSince(began) > 6, let got, got < 256 * 1024 {
+                end = "slow-start"
+                break
+            }
+            // QBB2-16: the status line's time and speed, refreshed about once a second (main try only).
+            if !racing, Date().timeIntervalSince(liveAt) >= 1 {
+                if let got, liveAt != .distantPast {
+                    let v = Double(max(0, got - liveBytes)) / Date().timeIntervalSince(liveAt)
+                    liveSpeed = liveSpeed.map { $0 * 0.5 + v * 0.5 } ?? v
+                }
+                liveBytes = got ?? 0
+                liveAt = Date()
+                let secs = Int(Date().timeIntervalSince(began))
+                var text = L("%@ث", "\(secs)")
+                if let v = liveSpeed { text += " · " + PreparingView.isolate(String(format: "%.1f MB/s", v / 1_048_576)) }
+                if attemptLive != text { attemptLive = text }
+            }
             if case .some(.dead) = probes[stream.url] { end = "dead-check"; break }
             if case .failed(let why) = e.state {
                 end = why
@@ -706,7 +903,7 @@ final class PlayerController: ObservableObject {
         if end != "cancelled" && end != "skipped" {
             // No connection: the link is not blamed (it is tried again when the network is back).
             if !NetPath.shared.online { tried.remove(stream.url) }
-            else { failures[stream.url] = end == "timeout" ? .slow : (end == "dead-check" ? (failures[stream.url] ?? .refused) : .broken) }
+            else { failures[stream.url] = end == "timeout" || end == "slow-start" ? .slow : (end == "dead-check" ? (failures[stream.url] ?? .refused) : .broken) }
         }
         discard(e)
         if let c = cached { StreamCache.shared.close(c) }

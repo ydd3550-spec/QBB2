@@ -105,3 +105,73 @@ final class Build16BudgetTests: XCTestCase {
         XCTAssertEqual(ReadAhead.keepBehind(rate: Double(mb), profile: .best, lowData: false, freeBytes: 900 * mb), 300 * mb)
     }
 }
+
+/// QBB2-16: the measured source pick.
+final class Build16PickTests: XCTestCase {
+    func c(_ t: SourceTier, _ host: String = "a.com", size: Int64? = nil, measurable: Bool = true) -> SourcePick.Candidate {
+        SourcePick.Candidate(tier: t, host: host, measurable: measurable, size: size)
+    }
+    let gb: Int64 = 1_073_741_824
+
+    func testAlive4KTooSlowGoesTo1080p() {
+        let list = [c(.uhd, size: 40 * gb), c(.fhd, "b.com", size: 4 * gb)]
+        let m: [Int: ProbeMeasure] = [0: ProbeMeasure(alive: true, firstByteMs: 300, kbps: 20_000, size: 40 * gb),
+                                      1: ProbeMeasure(alive: true, firstByteMs: 400, kbps: 20_000, size: 4 * gb)]
+        // 40 GB over 2 h needs ~44 Mbit/s (+30 %): too slow; 4 GB over 2 h needs ~4.8 Mbit/s: fine.
+        XCTAssertEqual(SourcePick.choose(list, measures: m, pending: [], skip: [], profile: .best, filmSeconds: 7200, waited: 1), .pick(1))
+    }
+
+    func testFast4KWins() {
+        let list = [c(.fhd), c(.uhd, "b.com", size: 15 * gb)]
+        let m: [Int: ProbeMeasure] = [1: ProbeMeasure(alive: true, firstByteMs: 200, kbps: 80_000, size: nil)]
+        XCTAssertEqual(SourcePick.choose(list, measures: m, pending: [0], skip: [], profile: .best, filmSeconds: 7200, waited: 0.5), .pick(1))
+    }
+
+    func testWaitsForABetterGroupThenGivesUpAfterTheWait() {
+        let list = [c(.uhd), c(.fhd, "b.com")]
+        let m: [Int: ProbeMeasure] = [1: ProbeMeasure(alive: true, firstByteMs: 200, kbps: 50_000, size: nil)]
+        XCTAssertEqual(SourcePick.choose(list, measures: m, pending: [0], skip: [], profile: .best, filmSeconds: nil, waited: 1), .wait)
+        XCTAssertEqual(SourcePick.choose(list, measures: m, pending: [0], skip: [], profile: .best, filmSeconds: nil, waited: 3), .pick(1))
+    }
+
+    func testNothingMeasuredMeansRankOrder() {
+        let list = [c(.uhd), c(.fhd)]
+        XCTAssertEqual(SourcePick.choose(list, measures: [:], pending: [], skip: [], profile: .best, filmSeconds: nil, waited: 0), .rankOrder)
+        XCTAssertEqual(SourcePick.choose(list, measures: [:], pending: [0, 1], skip: [], profile: .best, filmSeconds: nil, waited: 3), .rankOrder)
+        XCTAssertEqual(SourcePick.choose(list, measures: [:], pending: [0], skip: [], profile: .best, filmSeconds: nil, waited: 1), .wait)
+    }
+
+    func testSaverPrefers720p() {
+        let list = [c(.uhd), c(.hd, "b.com")]
+        let fast = ProbeMeasure(alive: true, firstByteMs: 100, kbps: 100_000, size: nil)
+        XCTAssertEqual(SourcePick.choose(list, measures: [0: fast, 1: fast], pending: [], skip: [], profile: .saver, filmSeconds: nil, waited: 3), .pick(1))
+    }
+
+    func testSlowFirstByteOrDeadIsNotFast() {
+        let list = [c(.fhd), c(.fhd, "b.com")]
+        let m: [Int: ProbeMeasure] = [0: ProbeMeasure(alive: true, firstByteMs: 2500, kbps: 90_000, size: nil),
+                                      1: ProbeMeasure(alive: false, firstByteMs: 100, kbps: 90_000, size: nil)]
+        XCTAssertEqual(SourcePick.choose(list, measures: m, pending: [], skip: [], profile: .best, filmSeconds: nil, waited: 3), .rankOrder)
+    }
+
+    func testTriedAreSkipped() {
+        let list = [c(.uhd), c(.uhd, "b.com")]
+        let fast = ProbeMeasure(alive: true, firstByteMs: 100, kbps: 100_000, size: nil)
+        XCTAssertEqual(SourcePick.choose(list, measures: [0: fast, 1: fast], pending: [], skip: [0], profile: .best, filmSeconds: nil, waited: 3), .pick(1))
+    }
+
+    func testMeasureSetTopPerGroupTwoPerHostSkipsTorrents() {
+        var list: [SourcePick.Candidate] = []
+        for _ in 0..<5 { list.append(c(.uhd, "hd.hub")) }       // 0-4: one host
+        list.append(c(.uhd, "x.com", measurable: false))         // 5: debrid
+        for i in 0..<4 { list.append(c(.fhd, "h\(i).com")) }     // 6-9
+        for i in 0..<3 { list.append(c(.hd, "k\(i).com")) }      // 10-12
+        let pick = SourcePick.toMeasure(list, profile: .best, count: 8)
+        XCTAssertEqual(pick.count, 8)
+        XCTAssertEqual(pick.filter { $0 <= 4 }.count, 2)          // two per host
+        XCTAssertFalse(pick.contains(5))
+        XCTAssertEqual(Array(pick.prefix(5)), [0, 1, 6, 7, 8])
+        XCTAssertEqual(SourcePick.budget(profile: .best, lowData: true).count, 3)
+        XCTAssertEqual(SourcePick.budget(profile: .best, lowData: false).bytes, 256 * 1024)
+    }
+}
