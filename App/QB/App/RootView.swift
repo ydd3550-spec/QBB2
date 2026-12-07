@@ -260,15 +260,18 @@ private struct TabRoot: View {
     }
 }
 
-// MARK: - Tab bar: dark glass bar, solid white fill slides to the selected tab (black icon), light haptic
+// MARK: - Tab bar (QBB2-17, TryBox look): a floating dark glass capsule above the home indicator; the selected tab is a
+// red pill that slides to it, its icon and label in red, light haptic.
 
 struct QTabBar: View {
     @Binding var selection: AppTab
     let reselect: (AppTab) -> Void
     @Namespace private var ns
 
+    static let height: CGFloat = 60
+
     var body: some View {
-        HStack(spacing: 0) {
+        HStack(spacing: 2) {
             ForEach(AppTab.allCases) { tab in
                 let active = tab == selection
                 Button {
@@ -278,49 +281,50 @@ struct QTabBar: View {
                         withAnimation(Motion.snappy) { selection = tab }
                     }
                 } label: {
-                    // Selected: a solid white rounded fill slides under it, icon and label turn black.
                     VStack(spacing: 2) {
                         Image(systemName: tab.icon)
                             .symbolVariant(active ? .fill : .none)
-                            .font(.system(size: 18, weight: .semibold))
+                            .font(.system(size: 17, weight: .semibold))
                             .contentTransition(.symbolEffect(.replace))
                             .symbolEffect(.bounce.down, options: .speed(1.6), value: active)
-                            .frame(height: 22)
+                            .frame(height: 20)
                         Text(tab.title)
-                            .font(.system(size: 11, weight: .semibold))
+                            .font(.system(size: 10, weight: .semibold))
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
                     }
-                    .foregroundStyle(active ? Color.black : Color.white.opacity(0.7))
+                    .foregroundStyle(active ? Theme.red : Color.white.opacity(0.85))
                     .frame(maxWidth: .infinity)
-                    .frame(height: 48)
+                    .frame(height: Self.height - 10)
                     .background {
                         if active {
-                            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                .fill(Color.white)
+                            Capsule(style: .continuous)
+                                .fill(Theme.red.opacity(0.24))
+                                .overlay(Capsule(style: .continuous).strokeBorder(Color.white.opacity(0.08), lineWidth: 0.5))
                                 .matchedGeometryEffect(id: "indicator", in: ns)
                         }
                     }
-                    .padding(.vertical, 4)
-                    .contentShape(Rectangle())
+                    .contentShape(Capsule())
                 }
                 .buttonStyle(FlatPressStyle())
                 .accessibilityIdentifier("tab.\(tab.rawValue)")
                 .accessibilityAddTraits(active ? .isSelected : [])
             }
         }
-        .padding(.horizontal, 8)
+        .padding(5)
+        .frame(height: Self.height)
         .background {
-            // Dark neutral glass as a fixed background layer (icons and labels stay sharp on top). The glass alone
-            // picked up the colour of posters under it (a brown tint); a strong neutral black layer keeps it grey.
+            // Neutral dark glass (a strong black layer keeps posters under it from tinting it).
             ZStack {
-                Rectangle().fill(.ultraThinMaterial)
-                Color.black.opacity(0.84)
+                Capsule(style: .continuous).fill(.ultraThinMaterial)
+                Capsule(style: .continuous).fill(Color(white: 0.09).opacity(0.86))
             }
             .environment(\.colorScheme, .dark)
-            .overlay(alignment: .top) { Rectangle().fill(Color.white.opacity(0.10)).frame(height: 0.5) }
-            .ignoresSafeArea(edges: .bottom)
+            .overlay(Capsule(style: .continuous).strokeBorder(Color.white.opacity(0.12), lineWidth: 0.5))
+            .shadow(color: .black.opacity(0.5), radius: 16, x: 0, y: 8)
         }
+        .padding(.horizontal, 18)
+        .padding(.bottom, 2)
     }
 }
 
@@ -354,11 +358,11 @@ extension View {
     }
 }
 
-/// Space at the end of a page: clears the tab bar (its 56pt plus a small margin) on a tab page, or just a small
+/// Space at the end of a page: clears the floating tab bar (QBB2-17: its 60pt plus a margin) on a tab page, or just a small
 /// margin inside a card, where there is no tab bar. The scroll view already keeps clear of the home indicator.
 struct TabBarSpacer: View {
     @Environment(\.inCard) private var inCard
-    var body: some View { Color.clear.frame(height: inCard ? 16 : 72) }
+    var body: some View { Color.clear.frame(height: inCard ? 16 : 84) }
 }
 
 private struct InCardKey: EnvironmentKey {

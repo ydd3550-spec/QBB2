@@ -11,6 +11,11 @@ enum Theme {
     /// Light grey for the second stop of accent gradients.
     static let accentSoft = Color(white: 0.82)
     static let text = Color.white
+    /// QBB2-17 (TryBox look): the one brand red - the selected tab pill, progress bars, tab underlines and the
+    /// add / setup pill buttons. Everything else stays black, greys and white.
+    static let red = Color(red: 229 / 255, green: 9 / 255, blue: 20 / 255)
+    /// A dark red wash behind red icons and the sign-out style buttons.
+    static let redWash = Color(red: 229 / 255, green: 9 / 255, blue: 20 / 255).opacity(0.16)
     static let text2 = Color.white.opacity(0.80)
     static let text3 = Color.white.opacity(0.58)
 

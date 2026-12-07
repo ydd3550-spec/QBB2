@@ -165,7 +165,7 @@ struct ContinueCard: View {
 
     private var subtitle: String {
         let left = max(1, Int((entry.remaining / 60).rounded()))
-        let time = L("باقي %@ د", "\(left)")
+        let time = L("%@ د متبقية", "\(left)")
         if let s = entry.season, let e = entry.episode { return L("م%@ ح%@", "\(s)", "\(e)") + " · " + time }
         return time
     }
@@ -182,24 +182,23 @@ struct ContinueCard: View {
                                 width: Self.width, height: Self.imageHeight, quality: .row)
                         .frame(width: Self.width, height: Self.imageHeight)
                         .background(Theme.placeholder)
-                    LinearGradient(colors: [.clear, .black.opacity(0.7)], startPoint: .center, endPoint: .bottom)
-                    HStack(spacing: 10) {
-                        Image(systemName: "play.fill")
-                            .font(.system(size: 12, weight: .bold))
-                            .foregroundStyle(.black)
-                            .frame(width: 30, height: 30)
-                            .background(Color.white, in: Circle())
-                        GeometryReader { g in
-                            ZStack(alignment: .leading) {
-                                Capsule().fill(Color.white.opacity(0.25))
-                                Capsule().fill(Color.white).frame(width: max(4, g.size.width * entry.progress))
-                            }
+                    LinearGradient(colors: [.clear, .black.opacity(0.6)], startPoint: .center, endPoint: .bottom)
+                    Image(systemName: "play.fill")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 34, height: 34)
+                        .background(Color.black.opacity(0.5), in: Circle())
+                        .overlay(Circle().strokeBorder(Color.white.opacity(0.7), lineWidth: 1))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    // QBB2-17 (TryBox): a thin red bar along the bottom edge shows how far he got.
+                    GeometryReader { g in
+                        ZStack(alignment: .leading) {
+                            Rectangle().fill(Color.white.opacity(0.22))
+                            Rectangle().fill(Theme.red).frame(width: max(4, g.size.width * entry.progress))
                         }
-                        .frame(height: 4)
                     }
+                    .frame(height: 4)
                     .environment(\.layoutDirection, .leftToRight)
-                    .padding(.horizontal, 12)
-                    .padding(.bottom, 12)
                 }
                 .frame(width: Self.width, height: Self.imageHeight)
                 .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))

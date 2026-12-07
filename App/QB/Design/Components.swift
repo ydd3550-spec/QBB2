@@ -4,9 +4,8 @@ import CoreText
 import CoreImage
 import QBKit
 
-/// Home category pill (40pt hit, 38pt tall). QBB2-11 item 8: clearly readable over the hero picture: pure white
-/// semibold text never scaled down, a solid grey fill (no see-through, no blur) and a clear 1pt border; selected is
-/// white with black text.
+/// Home category chip (QBB2-17, TryBox look): a dark rounded chip with a fine rim; selected is white with black
+/// text. 36pt tall, 44pt hit.
 struct CategoryPill: View {
     let title: String
     var selected = false
@@ -16,20 +15,21 @@ struct CategoryPill: View {
 
     var body: some View {
         HStack(spacing: 5) {
-            Text(title).font(.system(size: 15, weight: .semibold)).lineLimit(1)
             if menu {
                 Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold))
             }
+            Text(title).font(.system(size: 14, weight: .semibold)).lineLimit(1)
         }
         .foregroundStyle(selected ? Color.black : Color.white)
-        .padding(.horizontal, 17)
-        .frame(height: 38)
+        .padding(.horizontal, 18)
+        .frame(height: 36)
         .background {
-            RoundedRectangle(cornerRadius: Theme.Radius.pill, style: .continuous)
-                .fill(selected ? (drawsSelection ? Color.white : Color.clear) : Color(white: 0.17))
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(selected ? (drawsSelection ? Color.white : Color.clear) : Color(white: 0.13))
         }
-        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.pill, style: .continuous)
-            .strokeBorder(Color.white.opacity(selected ? 0 : 0.34), lineWidth: 1))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+            .strokeBorder(Color.white.opacity(selected ? 0 : 0.14), lineWidth: 0.5))
+        .padding(.vertical, 4)
         .contentShape(Rectangle())
         .animation(Motion.snappy, value: selected)
     }
@@ -86,23 +86,28 @@ struct SectionHeader: View {
     let title: String
     var route: Route? = nil
     var id: String? = nil
+    /// QBB2-17: an optional small count beside the title (صندوقي sections).
+    var count: Int? = nil
 
     var body: some View {
         HStack(alignment: .center, spacing: 8) {
-            Capsule().fill(Theme.accent).frame(width: 3, height: 16)
-            Text(title).font(Typo.section()).foregroundStyle(Theme.text).lineLimit(1)
+            Text(title).font(.system(size: 18, weight: .bold)).foregroundStyle(Theme.text).lineLimit(1)
+            if let count {
+                Text("\(count)")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(Theme.text3)
+                    .contentTransition(.numericText(value: Double(count)))
+            }
             Spacer(minLength: 8)
             if let route {
+                // TryBox: a quiet grey "عرض الكل ›" at the far end, no capsule.
                 NavigationLink(value: route) {
-                    HStack(spacing: 4) {
-                        Text(L("عرض الكل")).font(Typo.caption())
-                        Image(systemName: "chevron.forward").font(.system(size: 10, weight: .bold))
+                    HStack(spacing: 3) {
+                        Text(L("عرض الكل")).font(.system(size: 12, weight: .semibold))
+                        Image(systemName: "chevron.forward").font(.system(size: 9, weight: .bold))
                     }
-                    .foregroundStyle(Theme.text)
-                    .padding(.horizontal, 12)
-                    .frame(height: 28)
-                    .background(Theme.control, in: Capsule())
-                    .overlay(Capsule().strokeBorder(Theme.hairline, lineWidth: 0.5))
+                    .foregroundStyle(Theme.text3)
+                    .padding(.horizontal, 4)
                     .frame(height: 44)
                     .contentShape(Rectangle())
                 }
@@ -126,7 +131,7 @@ struct PosterCard: View {
         RemoteImage(path: item.posterPath, kind: .poster, width: width)
             .frame(width: width, height: (width * 1.5).rounded())
             .background(Theme.placeholder)
-            .overlay { if item.posterPath == nil { TitleFallback(title: item.title) } }
+            .overlay { if item.posterPath == nil { TitleFallback(title: item.title, year: item.year) } }
             .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.poster, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Theme.Radius.poster, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
             .accessibilityLabel(item.title)
@@ -244,15 +249,28 @@ private struct GlyphShape: Shape {
     func path(in rect: CGRect) -> Path { Path(path) }
 }
 
-/// Shown on a card with no artwork.
+/// Shown on a card with no artwork (QBB2-17, TryBox look): the title and its year centred on the dark card.
 struct TitleFallback: View {
     let title: String
+    var year: String? = nil
     var body: some View {
-        Text(title)
-            .font(.system(size: 13, weight: .semibold))
-            .foregroundStyle(Theme.text2)
-            .multilineTextAlignment(.center)
-            .padding(8)
+        VStack(spacing: 6) {
+            Text(title)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Theme.text2)
+                .multilineTextAlignment(.center)
+                .lineLimit(4)
+                .minimumScaleFactor(0.8)
+            if let year {
+                Text(year)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(Theme.text3)
+                    .environment(\.layoutDirection, .leftToRight)
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(LinearGradient(colors: [Color(white: 0.12), Color(white: 0.07)], startPoint: .top, endPoint: .bottom))
     }
 }
 
