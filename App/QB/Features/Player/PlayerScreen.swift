@@ -23,6 +23,12 @@ struct PlayerScreen: View {
     @State private var leaving = false
     @State private var audioButton: CGRect = .zero
     @State private var subtitleButton: CGRect = .zero
+    @State private var settingsButton: CGRect = .zero
+    /// QBB2-18 (TryBox): the screen lock - every control and gesture is off until he taps the lock again.
+    @State private var locked = false
+    /// While locked, a tap shows the unlock button for a moment.
+    @State private var lockHint = false
+    @State private var lockHintTask: Task<Void, Never>?
     /// The subtitle language folder open in the list (nil = the folders).
     @State private var subFolder: String?
 
@@ -32,7 +38,7 @@ struct PlayerScreen: View {
     }
 
     private var preparing: Bool { player.phase != .playing && player.phase != .stopped }
-    private var listOpen: Bool { panel == .audio || panel == .subtitles }
+    private var listOpen: Bool { panel == .audio || panel == .subtitles || panel == .settings }
 
     var body: some View {
         ZStack {
@@ -65,14 +71,18 @@ struct PlayerScreen: View {
                         .transition(.opacity)
                         .accessibilityIdentifier("player.bufferRing")
                 }
-                if controls || player.ended {
+                if (controls || player.ended) && !locked {
                     controlsLayer
+                        .transition(.opacity)
+                }
+                if locked {
+                    lockedLayer
                         .transition(.opacity)
                 }
                 // QBB2-16: تخطي المقدمة / الحلقة الجاية (bottom-trailing; hidden while a list is open).
                 PlayerSegmentsLayer(player: player, clock: player.clock, raised: controls || player.ended) { playNext() }
-                    .opacity(listOpen ? 0 : 1)
-                    .allowsHitTesting(!listOpen)
+                    .opacity(listOpen || locked ? 0 : 1)
+                    .allowsHitTesting(!listOpen && !locked)
                 if listOpen {
                     Color.black.opacity(0.35)
                         .ignoresSafeArea()
@@ -88,6 +98,9 @@ struct PlayerScreen: View {
                         }
                         if panel == .subtitles {
                             trackList(kind: .subtitles, anchor: subtitleButton, screen: g.size)
+                        }
+                        if panel == .settings {
+                            trackList(kind: .settings, anchor: settingsButton, screen: g.size)
                         }
                     }
                     .frame(width: g.size.width, height: g.size.height, alignment: .topLeading)
@@ -293,19 +306,20 @@ struct PlayerScreen: View {
             .ignoresSafeArea()
             .allowsHitTesting(false)
 
+            // QBB2-18 (TryBox): the top bar, the time bar, then the chips centred under it.
             VStack(spacing: 10) {
                 topBar
                 Spacer()
-                bottomButtons
                 ClockScrubber(clock: player.clock, duration: player.duration, scrub: $scrub) { t in
                     player.seek(to: t)
                     scheduleHide()
                 }
                 .environment(\.layoutDirection, .leftToRight)
+                bottomButtons
             }
             .padding(.horizontal, 24)
             .padding(.top, 12)
-            .padding(.bottom, 8)
+            .padding(.bottom, 6)
 
             if player.ended {
                 endCard
@@ -317,11 +331,12 @@ struct PlayerScreen: View {
         }
     }
 
-    /// QBB2-14: close holds one corner and the fill button the other (mirror images, both 40 pt), with the network
-    /// readout just inside it; one 44 pt line, so the 32 pt pill centres on the buttons. The list hides the whole bar.
+    /// QBB2-18 (TryBox): the leading corner (right in Arabic) holds the back chevron and the title; the other corner
+    /// one glass group - lock, fill/fit, AirPlay (AVPlayer only) - with ONE network chip beside it (TryBox shows its
+    /// connection state up to three times; here it is only ever this chip). The title truncates; nothing overlaps.
     private var topBar: some View {
-        HStack(spacing: 12) {
-            PlayerRoundButton(icon: "xmark", size: 40, label: L("إغلاق")) { close() }
+        HStack(spacing: 10) {
+            PlayerRoundButton(icon: "chevron.backward", size: 40, label: L("رجوع")) { close() }
                 .accessibilityIdentifier("player.close")
             VStack(alignment: .leading, spacing: 2) {
                 Text(request.item.title)
@@ -335,20 +350,12 @@ struct PlayerScreen: View {
                         .lineLimit(1)
                 }
             }
+            .layoutPriority(-1)
             Spacer(minLength: 12)
-            HStack(spacing: 8) {
-                NetworkPill(speed: player.netSpeed, ahead: player.netAhead, warn: player.stallSoon, busy: player.refreshing) { player.refresh() }
-                // QBB2-13: fill the screen (edges cut, no black bars) or fit the whole picture. Dim until the
-                // film's first frame shows (the controller moves to .playing on it; .switching keeps the old one).
-                PlayerRoundButton(icon: prefs.fillScreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
-                                  size: 40, label: prefs.fillScreen ? L("ملاءمة الشاشة") : L("ملء الشاشة")) {
-                    player.setFill(!prefs.fillScreen)
-                    scheduleHide()
-                }
-                .accessibilityIdentifier("player.fill")
-                .accessibilityValue(prefs.fillScreen ? "fill" : "fit")
-                .opacity(player.phase == .playing || player.phase == .switching ? 1 : 0.4)
-            }
+            NetworkPill(speed: player.netSpeed, ahead: player.netAhead, warn: player.stallSoon, busy: player.refreshing) { player.refresh() }
+                .fixedSize()
+            toolGroup
+                .fixedSize()
         }
         .frame(height: 44)
         .opacity(listOpen ? 0 : 1)
@@ -356,10 +363,112 @@ struct PlayerScreen: View {
         .accessibilityHidden(listOpen)
     }
 
-    /// The subtitle, sound and sources buttons, on the time bar's line (always in the same place: they never move).
+    /// Lock, fill/fit and AirPlay in one glass capsule (TryBox's group), each a 44 pt tap target.
+    private var toolGroup: some View {
+        HStack(spacing: 0) {
+            toolIcon("lock.open", label: L("قفل الشاشة"), id: "player.lock") {
+                withAnimation(Motion.fade) {
+                    locked = true
+                    controls = false
+                    panel = nil
+                }
+                showLockHint()
+            }
+            // QBB2-13: fill the screen (edges cut, no black bars) or fit the whole picture. Dim until the film's
+            // first frame shows (the controller moves to .playing on it; .switching keeps the old one).
+            toolIcon(prefs.fillScreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+                     label: prefs.fillScreen ? L("ملاءمة الشاشة") : L("ملء الشاشة"), id: "player.fill") {
+                player.setFill(!prefs.fillScreen)
+                scheduleHide()
+            }
+            .accessibilityValue(prefs.fillScreen ? "fill" : "fit")
+            .opacity(player.phase == .playing || player.phase == .switching ? 1 : 0.4)
+            if player.engineName == "AVPlayer" {
+                AirPlayButton()
+                    .frame(width: 44, height: 40)
+                    .accessibilityLabel("AirPlay")
+                    .accessibilityIdentifier("player.airplay")
+            }
+        }
+        .padding(.horizontal, 2)
+        .frame(height: 40)
+        .background(PlayerChrome.glass(Capsule()))
+        .environment(\.layoutDirection, .leftToRight)
+    }
+
+    private func toolIcon(_ icon: String, label: String, id: String, action: @escaping () -> Void) -> some View {
+        Button {
+            Haptics.press()
+            action()
+        } label: {
+            Image(systemName: icon)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(.white)
+                .contentTransition(.identity)
+                .frame(width: 44, height: 40)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(FlatPressStyle(haptic: false))
+        .accessibilityLabel(label)
+        .accessibilityIdentifier(id)
+    }
+
+    /// QBB2-18: locked - the picture only. A tap anywhere shows the unlock button (same corner as the lock) for 3 s.
+    private var lockedLayer: some View {
+        ZStack(alignment: .topTrailing) {
+            Color.clear
+                .contentShape(Rectangle())
+                .ignoresSafeArea()
+                .onTapGesture { showLockHint() }
+                .accessibilityHidden(true)
+            if lockHint {
+                Button {
+                    Haptics.press()
+                    lockHintTask?.cancel()
+                    withAnimation(Motion.fade) {
+                        locked = false
+                        lockHint = false
+                        controls = true
+                    }
+                    scheduleHide()
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "lock.fill").font(.system(size: 14, weight: .semibold))
+                        Text(L("فتح القفل")).font(.system(size: 14, weight: .semibold)).lineLimit(1)
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 16)
+                    .frame(height: 40)
+                    .background(PlayerChrome.glass(Capsule()))
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(FlatPressStyle(haptic: false))
+                .padding(.horizontal, 24)
+                .padding(.top, 14)
+                .transition(.opacity)
+                .accessibilityIdentifier("player.unlock")
+            }
+        }
+        .screenID("player.locked")
+    }
+
+    private func showLockHint() {
+        lockHintTask?.cancel()
+        withAnimation(Motion.fade) { lockHint = true }
+        lockHintTask = Task {
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            guard !Task.isCancelled else { return }
+            withAnimation(Motion.fade) { lockHint = false }
+        }
+    }
+
+    /// QBB2-18 (TryBox): the chips centred under the time bar - the quality (opens the sources), الترجمة, الصوت and
+    /// الإعدادات. Always in the same place; the lists grow out of their chip.
     private var bottomButtons: some View {
         HStack(spacing: 8) {
-            Spacer(minLength: 0)
+            chromeButton(icon: "rectangle.stack.fill", title: qualityTitle, id: "player.sources", open: false) {
+                openPanel(.sources)
+            }
             chromeButton(icon: "captions.bubble.fill", title: L("الترجمة"), id: "player.subtitles", open: panel == .subtitles) {
                 openPanel(.subtitles)
             }
@@ -370,12 +479,20 @@ struct PlayerScreen: View {
                 openPanel(.audio)
             }
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { audioButton = $0 }
-            chromeButton(icon: "rectangle.stack.fill", title: L("المصادر"), id: "player.sources", open: false) {
-                openPanel(.sources)
+            chromeButton(icon: "gearshape.fill", title: L("الإعدادات"), id: "player.settings", open: panel == .settings) {
+                openPanel(.settings)
             }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { settingsButton = $0 }
         }
-        .opacity(listOpen ? 0 : 1)
         .environment(\.layoutDirection, .leftToRight)
+        .frame(maxWidth: .infinity)
+        .opacity(listOpen ? 0 : 1)
+    }
+
+    /// "4K", "1080p", "720p" for the film playing, else المصادر.
+    private var qualityTitle: String {
+        guard let q = player.quality else { return L("المصادر") }
+        return q >= 2000 ? "4K" : "\(q)p"
     }
 
     private func chromeButton(icon: String, title: String, id: String, open: Bool, action: @escaping () -> Void) -> some View {
@@ -387,7 +504,8 @@ struct PlayerScreen: View {
             .foregroundStyle(.white)
             .padding(.horizontal, 14)
             .frame(height: 36)
-            .background(PlayerChrome.glass(RoundedRectangle(cornerRadius: 12, style: .continuous)))
+            .background(PlayerChrome.glass(Capsule()))
+            .contentShape(Capsule())
             .opacity(open ? 0 : 1)
         }
         .buttonStyle(FlatPressStyle())
@@ -448,14 +566,16 @@ struct PlayerScreen: View {
 
     // MARK: sound and subtitle lists: grown out of their button (now at the bottom: they open upward)
 
-    private enum ListKind { case audio, subtitles }
+    private enum ListKind { case audio, subtitles, settings }
 
     private static let listWidth: CGFloat = 300
 
     private func trackList(kind: ListKind, anchor: CGRect, screen: CGSize) -> some View {
         let rowH: CGFloat = 44
         let rows: Int
-        if kind == .audio {
+        if kind == .settings {
+            rows = 0
+        } else if kind == .audio {
             rows = max(1, player.audioTracks.count)
         } else if subFolder == Self.othersID {
             rows = menu.others.count + 1
@@ -467,7 +587,7 @@ struct PlayerScreen: View {
         let onLeft = anchor.midX < screen.width / 2
         let x0 = onLeft ? anchor.minX : anchor.maxX - Self.listWidth
         let left = min(max(8, x0), max(8, screen.width - Self.listWidth - 8))
-        let extra = kind == .subtitles && subFolder == nil ? Self.subtitleControlsHeight : 0
+        let extra = kind == .subtitles && subFolder == nil ? Self.subtitleControlsHeight : (kind == .settings ? Self.settingsHeight : 0)
         let content = CGFloat(rows) * (rowH + 4) + extra
         let maxH = max(140, screen.height - 16 - (14 + 30 + 10 + 14))
         let listH = min(content, maxH)
@@ -513,17 +633,24 @@ struct PlayerScreen: View {
                     .frame(width: 30, height: 30)
                     .accessibilityIdentifier("subs.folderBack")
                 }
-                Text(kind == .audio ? L("الصوت") : (subFolder.map { $0 == Self.othersID ? L("لغات أخرى") : folderTitle($0) } ?? L("الترجمة")))
+                Text(kind == .settings ? L("الإعدادات") : kind == .audio ? L("الصوت") : (subFolder.map { $0 == Self.othersID ? L("لغات أخرى") : folderTitle($0) } ?? L("الترجمة")))
                     .font(.system(size: 16, weight: .bold))
                     .foregroundStyle(Theme.text)
                     .lineLimit(1)
                 Spacer()
                 PlayerRoundButton(icon: "xmark", size: 28, label: L("إغلاق")) { closePanel() }
                     .frame(width: 30, height: 30)
-                    .accessibilityIdentifier(kind == .audio ? "player.audioClose" : "player.subtitlesClose")
+                    .accessibilityIdentifier(kind == .settings ? "player.settingsClose" : kind == .audio ? "player.audioClose" : "player.subtitlesClose")
             }
             .frame(height: 30)
-            if kind == .audio && player.audioTracks.count <= 1 {
+            if kind == .settings {
+                ScrollView(.vertical) {
+                    settingsControls
+                }
+                .scrollIndicators(.never)
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(height: listHeight)
+            } else if kind == .audio && player.audioTracks.count <= 1 {
                 Text(L("هذا الملف فيه صوت واحد"))
                     .font(Typo.secondary())
                     .foregroundStyle(Theme.text2)
@@ -602,7 +729,7 @@ struct PlayerScreen: View {
             }
         }
         .padding(14)
-        .screenID(kind == .audio ? "player.audioSheet" : "player.subtitleSheet")
+        .screenID(kind == .settings ? "player.settingsSheet" : kind == .audio ? "player.audioSheet" : "player.subtitleSheet")
     }
 
     private func folderName(_ code: String) -> String {
@@ -692,6 +819,136 @@ struct PlayerScreen: View {
             .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .buttonStyle(FlatPressStyle(haptic: false))
+    }
+
+    // MARK: settings (QBB2-18, TryBox's الإعدادات): picture size, playback, the subtitle look
+
+    private static let settingsHeight: CGFloat = 470
+
+    private static let subtitleColors: [SubtitleSettings.TextColor] = [.white, .yellow, .cyan, .green]
+
+    private var settingsControls: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            controlGroup(L("أبعاد الفيديو")) {
+                HStack(spacing: 4) {
+                    choice(title: L("ملاءمة"), on: !prefs.fillScreen, id: "settings.fit") { player.setFill(false) }
+                    choice(title: L("ملء الشاشة"), on: prefs.fillScreen, id: "settings.fill") { player.setFill(true) }
+                }
+            }
+            controlGroup(L("التشغيل")) {
+                Toggle(isOn: $prefs.autoSkipIntro) {
+                    Text(L("تخطي المقدمة تلقائيًا"))
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Theme.text)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
+                .tint(Theme.red)
+                .padding(.horizontal, 12)
+                .frame(height: 44)
+                .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .accessibilityIdentifier("settings.autoSkipIntro")
+            }
+            controlGroup(L("مظهر الترجمة")) {
+                VStack(alignment: .leading, spacing: 10) {
+                    subtitlePreview
+                    HStack(spacing: 12) {
+                        ForEach(Array(Self.subtitleColors.enumerated()), id: \.element) { i, c in
+                            colorDot(c, index: i)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .frame(height: 32)
+                    HStack(spacing: 4) {
+                        ForEach(SubtitleSettings.Size.allCases, id: \.self) { size in
+                            choice(title: sizeTitle(size), on: subtitlePrefs.settings.size == size, id: "settings.subSize.\(size.rawValue)") {
+                                subtitlePrefs.settings.size = size
+                            }
+                        }
+                    }
+                    HStack(spacing: 4) {
+                        ForEach(SubtitleSettings.Style.allCases, id: \.self) { style in
+                            choice(title: styleTitle(style), on: subtitlePrefs.settings.style == style, id: "settings.subStyle.\(style.rawValue)") {
+                                subtitlePrefs.settings.style = style
+                            }
+                        }
+                    }
+                    slider(L("الموضع"), value: Binding(get: { subtitlePrefs.settings.lift },
+                                                        set: { subtitlePrefs.settings.lift = $0 }),
+                           range: 0...1, id: "settings.subLift")
+                    slider(L("الخلفية"), value: Binding(get: { subtitlePrefs.settings.boxOpacity },
+                                                         set: { subtitlePrefs.settings.boxOpacity = $0 }),
+                           range: 0.2...1, id: "settings.subBox")
+                        .opacity(subtitlePrefs.settings.style == .box ? 1 : 0.45)
+                        .disabled(subtitlePrefs.settings.style != .box)
+                }
+            }
+        }
+    }
+
+    /// "هكذا ستظهر الترجمة" in his look, on a dark card (TryBox's preview).
+    private var subtitlePreview: some View {
+        let c = subtitlePrefs.settings.color.rgb
+        let text = Text(L("هكذا ستظهر الترجمة"))
+            .font(.system(size: 16, weight: .semibold))
+            .foregroundStyle(Color(red: c.r, green: c.g, blue: c.b))
+            .lineLimit(1)
+        return Group {
+            switch subtitlePrefs.settings.style {
+            case .outline:
+                text
+                    .shadow(color: .black, radius: 0, x: 1, y: 1)
+                    .shadow(color: .black, radius: 0, x: -1, y: -1)
+                    .shadow(color: .black, radius: 0, x: 1, y: -1)
+                    .shadow(color: .black, radius: 0, x: -1, y: 1)
+            case .box:
+                text
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 3)
+                    .background(Color.black.opacity(subtitlePrefs.settings.boxOpacity), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            case .shadow:
+                text.shadow(color: .black.opacity(0.9), radius: 4, x: 0, y: 1)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: 52)
+        .background(Color(white: 0.32), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .accessibilityIdentifier("settings.subPreview")
+    }
+
+    private func colorDot(_ c: SubtitleSettings.TextColor, index: Int) -> some View {
+        let on = subtitlePrefs.settings.color == c
+        let v = c.rgb
+        return Button {
+            Haptics.tick()
+            subtitlePrefs.settings.color = c
+        } label: {
+            Circle()
+                .fill(Color(red: v.r, green: v.g, blue: v.b))
+                .frame(width: 24, height: 24)
+                .overlay(Circle().strokeBorder(Color.black.opacity(0.35), lineWidth: Theme.hair))
+                .padding(3)
+                .overlay(Circle().strokeBorder(Color.white, lineWidth: on ? 2 : 0))
+                .frame(width: 32, height: 32)
+                .contentShape(Circle())
+        }
+        .buttonStyle(FlatPressStyle(haptic: false))
+        .accessibilityLabel(c.rawValue)
+        .accessibilityAddTraits(on ? .isSelected : [])
+        .accessibilityIdentifier("settings.subColor.\(index)")
+    }
+
+    private func slider(_ title: String, value: Binding<Double>, range: ClosedRange<Double>, id: String) -> some View {
+        HStack(spacing: 10) {
+            Text(title)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Theme.text2)
+                .frame(width: 56, alignment: .leading)
+            Slider(value: value, in: range)
+                .tint(Theme.red)
+                .accessibilityIdentifier(id)
+        }
+        .frame(height: 32)
     }
 
     // MARK: subtitle sync, size, style and timing
@@ -886,7 +1143,7 @@ struct PlayerScreen: View {
     }
 }
 
-enum PlayerPanel: Equatable { case audio, subtitles, sources, download }
+enum PlayerPanel: Equatable { case audio, subtitles, sources, download, settings }
 
 /// The network pill: download speed and seconds already loaded ahead (a small warning mark when a stall is coming).
 /// A tap opens the same link again cleanly at the same second (frozen picture, no sound, subtitles off, black
@@ -1412,10 +1669,11 @@ struct SubtitleOverlay: View {
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(text)
                     .accessibilityIdentifier("player.subtitleText")
-                    .accessibilityValue("\(settings.size.rawValue) \(settings.style.rawValue)")
+                    .accessibilityValue("\(settings.size.rawValue) \(settings.color.rawValue) \(settings.style.rawValue)")
             }
         }
-        .padding(.bottom, raised ? 104 : 26)
+        // QBB2-18: his lift moves the line up to about a third of the screen (TryBox's position slider).
+        .padding(.bottom, (raised ? 104 : 26) + CGFloat(settings.lift) * 110)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .ignoresSafeArea(edges: .horizontal)
         .animation(Motion.reduceMotion ? nil : Motion.smoothOut(0.3), value: raised)
@@ -1428,9 +1686,10 @@ struct SubtitleOverlay: View {
     @ViewBuilder
     private func line(_ text: String) -> some View {
         let size = CGFloat(settings.size.points)
+        let c = settings.color.rgb
         let label = Text(text)
             .font(.system(size: size, weight: .semibold))
-            .foregroundStyle(.white)
+            .foregroundStyle(Color(red: c.r, green: c.g, blue: c.b))
             .multilineTextAlignment(.center)
             .lineSpacing(2)
             .fixedSize(horizontal: false, vertical: true)
@@ -1447,7 +1706,7 @@ struct SubtitleOverlay: View {
             label
                 .padding(.horizontal, 10)
                 .padding(.vertical, 4)
-                .background(Color.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .background(Color.black.opacity(settings.boxOpacity), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         case .shadow:
             label
                 .shadow(color: .black.opacity(0.9), radius: 4, x: 0, y: 1)

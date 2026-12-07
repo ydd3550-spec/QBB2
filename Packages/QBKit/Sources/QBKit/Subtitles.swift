@@ -180,8 +180,29 @@ public struct SubtitleSettings: Codable, Hashable, Sendable {
         case outline, box, shadow
     }
 
+    /// QBB2-18 (TryBox's subtitle look): the text colour - white by default, or the three classic subtitle tints.
+    public enum TextColor: String, Codable, CaseIterable, Sendable {
+        case white, yellow, cyan, green
+        /// sRGB 0...1.
+        public var rgb: (r: Double, g: Double, b: Double) {
+            switch self {
+            case .white: return (1, 1, 1)
+            case .yellow: return (1, 0.85, 0.2)
+            case .cyan: return (0.45, 0.88, 1)
+            case .green: return (0.5, 0.95, 0.6)
+            }
+        }
+    }
+
     public var size: Size = .medium
     public var style: Style = .outline
+    public var color: TextColor = .white
+    /// QBB2-18: how far the line sits above its usual place, 0 (bottom) ... 1 (about a third up the screen).
+    public var lift: Double = 0 { didSet { lift = Self.clamp(lift) } }
+    /// QBB2-18: the darkness of the box behind the text (the "خلفية" style), 0.2 ... 1.
+    public var boxOpacity: Double = 0.72 { didSet { boxOpacity = min(1, max(0.2, boxOpacity)) } }
+
+    static func clamp(_ v: Double) -> Double { v.isFinite ? min(1, max(0, v)) : 0 }
     /// ISO 639-1 code of the language picked by default ("ar"), or "off".
     public var language: String = "ar"
     /// His own change, seconds: > 0 later, < 0 earlier. Quarter-second steps, at most 3 s either way (QBB2-10: the
@@ -211,13 +232,16 @@ public struct SubtitleSettings: Codable, Hashable, Sendable {
         return body
     }
 
-    private enum CodingKeys: String, CodingKey { case size, style, language }
+    private enum CodingKeys: String, CodingKey { case size, style, language, color, lift, boxOpacity }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         size = (try? c.decode(Size.self, forKey: .size)) ?? .medium
         style = (try? c.decode(Style.self, forKey: .style)) ?? .outline
         language = (try? c.decode(String.self, forKey: .language)) ?? "ar"
+        color = (try? c.decode(TextColor.self, forKey: .color)) ?? .white
+        lift = Self.clamp((try? c.decode(Double.self, forKey: .lift)) ?? 0)
+        boxOpacity = min(1, max(0.2, (try? c.decode(Double.self, forKey: .boxOpacity)) ?? 0.72))
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -225,6 +249,9 @@ public struct SubtitleSettings: Codable, Hashable, Sendable {
         try c.encode(size, forKey: .size)
         try c.encode(style, forKey: .style)
         try c.encode(language, forKey: .language)
+        try c.encode(color, forKey: .color)
+        try c.encode(lift, forKey: .lift)
+        try c.encode(boxOpacity, forKey: .boxOpacity)
     }
 }
 

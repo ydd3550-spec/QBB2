@@ -143,6 +143,8 @@ final class PlayerController: ObservableObject {
     }()
 
     private var engine: PlayerEngine?
+    /// QBB2-18: which engine plays ("AVPlayer" / "VLC"; "" before one opens) - the AirPlay button shows for AVPlayer.
+    var engineName: String { engine?.name ?? "" }
     private var engineOrigin: URL?
     private var cache: CachedStream?
     private var candidates: [AddonStream] = []

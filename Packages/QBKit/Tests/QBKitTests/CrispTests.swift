@@ -47,3 +47,27 @@ final class AwardsLineTests: XCTestCase {
         XCTAssertNil(AwardsLine.line("", arabic: false))
     }
 }
+
+final class SubtitleLookTests: XCTestCase {
+    func testOldSavedLookStillLoadsWithWhiteAtTheBottom() throws {
+        let old = #"{"size":"large","style":"box","language":"en"}"#.data(using: .utf8)!
+        let s = try JSONDecoder().decode(SubtitleSettings.self, from: old)
+        XCTAssertEqual(s.size, .large)
+        XCTAssertEqual(s.color, .white)
+        XCTAssertEqual(s.lift, 0)
+        XCTAssertEqual(s.boxOpacity, 0.72, accuracy: 0.0001)
+    }
+
+    func testColourLiftAndBoxSurviveSavingAndStayInRange() throws {
+        var s = SubtitleSettings()
+        s.color = .yellow
+        s.lift = 1.7
+        s.boxOpacity = 0.05
+        XCTAssertEqual(s.lift, 1)
+        XCTAssertEqual(s.boxOpacity, 0.2, accuracy: 0.0001)
+        s.lift = 0.4
+        let back = try JSONDecoder().decode(SubtitleSettings.self, from: JSONEncoder().encode(s))
+        XCTAssertEqual(back, s)
+        XCTAssertEqual(back.color, .yellow)
+    }
+}
