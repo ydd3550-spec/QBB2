@@ -28,6 +28,11 @@ public enum LanguageTags {
     ]
     static let dubWords: Set<String> = ["dub", "dubs", "dubbed", "dublado", "doblado", "doppiato", "lektor", "dublaj", "dublajli",
                                         "مدبلج", "مدبلجة", "دبلجة", "دوبلاج"]
+    /// QBB2-16: words that by themselves mean an ARABIC dub (Arabic-script "مدبلج" is always Arabic; "ArDub").
+    static let arabicDubWords: Set<String> = ["مدبلج", "مدبلجة", "مدبلجه", "المدبلج", "المدبلجة", "دبلجة", "دبلجه", "دوبلاج",
+                                              "بالعربي", "ardub", "arabdub", "arabicdub", "dubarabic", "arabicdubbed"]
+    /// QBB2-16: "سوري" / "Syrian" next to a dub word (the Syrian dub of Turkish series) is Arabic.
+    static let syrianWords: Set<String> = ["سوري", "سورية", "سوريه", "السوري", "السورية", "syrian", "syria"]
     /// A plain subtitle word right after a language ("Eng Subs") makes that language the subtitles, not the audio.
     /// ESub / MSub name their own subtitle language, so "Hindi ESub" is Hindi audio.
     static let plainSubWords: Set<String> = ["sub", "subs", "subbed", "subtitle", "subtitles", "softsub", "hardsub", "altyazi", "altyazili", "مترجم", "مترجمة"]
@@ -54,14 +59,24 @@ public enum LanguageTags {
     public static func read(_ text: String) -> Reading {
         var r = Reading()
         let t = tokens(text)
+        var syrian = false
         for (i, w) in t.enumerated() {
             if multiWords.contains(w) { r.multi = true }
             if dubWords.contains(w) { r.dub = true }
+            // QBB2-16: Arabic dubs as release names write them ("مدبلج", "مدبلج سوري", "دبلجة سورية", "AR-Dub",
+            // "ArDub", "Dub AR", "Dubbed Arabic").
+            if arabicDubWords.contains(w) { r.dub = true; r.languages.insert("ar") }
+            if syrianWords.contains(w) { syrian = true }
+            if w == "ar", (i + 1 < t.count && dubWords.contains(t[i + 1])) || (i > 0 && dubWords.contains(t[i - 1])) {
+                r.dub = true
+                r.languages.insert("ar")
+            }
             guard let lang = words[w] else { continue }
             // "Eng Subs", "English subtitles": a subtitle language, not the audio.
             if i + 1 < t.count, plainSubWords.contains(t[i + 1]) { continue }
             r.languages.insert(lang)
         }
+        if syrian && r.dub { r.languages.insert("ar") }
         // Flag emojis: two regional indicator letters.
         let scalars = Array(text.unicodeScalars)
         var i = 0
@@ -93,7 +108,8 @@ public enum StreamRanker {
         let o = original?.lowercased()
         guard let o, !o.isEmpty else { return r.dub ? .dubbed : .unknown }
         let hasOriginal = r.languages.contains(o)
-        if r.dub { return hasOriginal ? .multi : .dubbed }
+        // QBB2-16: a dub into exactly the wanted language (an Arabic dub when Arabic sound is wanted) is that sound.
+        if r.dub { return hasOriginal ? (r.languages == [o] ? .original : .multi) : .dubbed }
         if hasOriginal { return .original }
         if r.multi { return .multi }
         return r.languages.isEmpty ? .unknown : .dubbed

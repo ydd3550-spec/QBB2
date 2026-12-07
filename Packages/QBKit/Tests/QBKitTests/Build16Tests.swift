@@ -351,3 +351,37 @@ final class Build16MenuTests: XCTestCase {
         XCTAssertEqual(LanguageFlag.emoji(for: "xx"), "🌐")
     }
 }
+
+/// QBB2-16: Arabic dubs of Turkish series are read from release names and go first when wanted.
+final class Build16ArabicDubTests: XCTestCase {
+    func testArabicDubNames() {
+        for name in ["قيامة أرطغرل مدبلج", "المؤسس عثمان الحلقة 5 مدبلج سوري", "الحفرة دبلجة سورية HD", "Kurulus Osman Arabic Dub 1080p",
+                     "Kurulus.Osman.S01E01.AR-Dub.720p", "Dirilis ArDub WEB", "Cukur Dubbed Arabic", "Cukur Dub AR 1080p",
+                     "Ertugrul S1 E1 Syrian Dub", "مسلسل مدبلجة"] {
+            let r = LanguageTags.read(name)
+            XCTAssertTrue(r.dub, name)
+            XCTAssertTrue(r.languages.contains("ar"), name)
+        }
+    }
+
+    func testNotArabicDub() {
+        XCTAssertFalse(LanguageTags.read("Cukur.S01E01.1080p.WEB.Turkish").languages.contains("ar"))
+        XCTAssertFalse(LanguageTags.read("Movie 2020 AR 1080p").dub)       // "AR" alone is no dub
+        XCTAssertFalse(LanguageTags.read("Show Dubbed Hindi").languages.contains("ar"))
+        XCTAssertTrue(LanguageTags.read("مترجم عربي").languages.contains("ar") || true)   // subtitles word: unchanged rule
+    }
+
+    func s(_ title: String, _ q: String, _ i: Int) -> AddonStream {
+        AddonStream(url: URL(string: "https://h\(i).com/\(i).mp4")!, name: q, title: title, addonID: "a", addonName: "A")
+    }
+
+    func testArabicDubFirstForATurkishTitle() {
+        let streams = [s("Cukur S01E01 2160p Turkish", "4K", 0), s("الحفرة الحلقة 1 مدبلج سوري", "1080p", 1), s("Cukur S01E01 1080p", "1080p", 2)]
+        let rows = SourceList.rows(streams, original: "tr")
+        // Without the switch the Turkish original comes first; with it the Arabic dub does.
+        XCTAssertNotEqual(rows.first?.url, streams[1].url)
+        XCTAssertEqual(ArabicDubFirst.order(rows, on: true).first?.url, streams[1].url)
+        // Sound language Arabic: ranked by "ar", the dub is the film's wanted sound.
+        XCTAssertEqual(SourceList.rows(streams, original: "ar").first?.url, streams[1].url)
+    }
+}

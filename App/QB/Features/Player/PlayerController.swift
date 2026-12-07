@@ -589,7 +589,9 @@ final class PlayerController: ObservableObject {
     /// The candidates as the picker sees them. With "شغّل المدبلج العربي أول" on, only the Arabic-dub links are
     /// picked among while there are any (the language comes before the picture, as in the try order).
     private func pickerPool() -> (candidates: [SourcePick.Candidate], measures: [Int: ProbeMeasure], pending: Set<Int>, skip: Set<Int>) {
-        let arabicOnly = arabicDubFirst && !installed && candidates.contains { SourceList.row($0).languages.contains("ar") }
+        // (Also when his sound language is Arabic: an Arabic-dub 1080p beats a Turkish 4K.)
+        let arabicOnly = (arabicDubFirst || audioTarget == "ar") && !installed
+            && candidates.contains { SourceList.row($0).languages.contains("ar") }
         var list: [SourcePick.Candidate] = []
         var m: [Int: ProbeMeasure] = [:]
         var pending = Set<Int>()
