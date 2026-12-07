@@ -88,6 +88,13 @@ private struct DetailsContent: View {
                                 }
                                 actionRow
                                 if showRest {
+                                    // QBB2-19 (TryBox): score badges, then طاقم التمثيل over round photos.
+                                    DetailsRatingsRow(item: item)
+                                    if let cast = model.details?.cast, !cast.isEmpty {
+                                        Text(L("طاقم التمثيل")).font(.system(size: 17, weight: .bold)).foregroundStyle(Theme.text)
+                                            .padding(.horizontal, Theme.pad)
+                                            .padding(.bottom, -6)
+                                    }
                                     castSection
                                     tabsBar
                                     tabContent(w: w)
@@ -501,9 +508,9 @@ private struct DetailsContent: View {
                         Button {
                             present(.person(id: c.id, name: c.name, profilePath: c.profilePath))
                         } label: {
-                            VStack(spacing: 6) {
-                                RemoteImage(path: c.profilePath, kind: .profile, width: 56, height: 56)
-                                    .frame(width: 56, height: 56)
+                            VStack(spacing: 4) {
+                                RemoteImage(path: c.profilePath, kind: .profile, width: 66, height: 66)
+                                    .frame(width: 66, height: 66)
                                     .background(Theme.cardHigh)
                                     .overlay {
                                         if c.profilePath == nil {
@@ -511,13 +518,16 @@ private struct DetailsContent: View {
                                         }
                                     }
                                     .clipShape(Circle())
-                                    .overlay(Circle().strokeBorder(Color.white.opacity(0.18), lineWidth: Theme.hair))
-                                Text(c.name).font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.text2)
-                                    .multilineTextAlignment(.center)
-                                    .lineLimit(2)
-                                    .fixedSize(horizontal: false, vertical: true)
+                                    .overlay(Circle().strokeBorder(Color.white.opacity(0.12), lineWidth: Theme.hair))
+                                Text(c.name).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.text)
+                                    .lineLimit(1)
+                                    .padding(.top, 2)
+                                if !c.role.isEmpty {
+                                    Text(c.role).font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.text3)
+                                        .lineLimit(1)
+                                }
                             }
-                            .frame(width: 68, alignment: .top)
+                            .frame(width: 80, alignment: .top)
                         }
                         .buttonStyle(FlatPressStyle())
                         .accessibilityIdentifier("cast.\(i)")

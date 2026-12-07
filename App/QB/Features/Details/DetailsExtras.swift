@@ -275,6 +275,54 @@ struct DetailsInfoSheet: View {
     }
 }
 
+/// QBB2-19 (TryBox): the score badges on the title page - IMDb (yellow tag) and TMDB (teal tag) with their values,
+/// in one line. IMDb comes from Cinemeta (keyless); a badge with no value is left out.
+struct DetailsRatingsRow: View {
+    let item: MediaItem
+    @State private var imdb: String?
+
+    var body: some View {
+        HStack(spacing: 16) {
+            if let imdb {
+                RatingPill(label: "IMDb", value: imdb, color: Color(red: 0.96, green: 0.77, blue: 0.09))
+                    .accessibilityIdentifier("details.imdb")
+            }
+            if item.rating > 0 {
+                RatingPill(label: "TMDB", value: "\(Int((item.rating * 10).rounded()))%",
+                           color: Color(red: 0.0, green: 0.82, blue: 0.75))
+                    .accessibilityIdentifier("details.tmdb")
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, Theme.pad)
+        .frame(height: item.rating > 0 || imdb != nil ? 26 : 0)
+        .task(id: item.id) { imdb = await IMDbRating.load(item) }
+    }
+}
+
+/// IMDb rating from Cinemeta (keyless, already used by the app for lists), kept for the session. nil when none.
+@MainActor
+enum IMDbRating {
+    private static var cache: [String: String] = [:]
+
+    static func load(_ item: MediaItem) async -> String? {
+        if let hit = cache[item.id] { return hit.isEmpty ? nil : hit }
+        guard let tmdb = AppState.current?.tmdb,
+              let id = try? await tmdb.imdbID(item.kind, item.tmdbID), id.hasPrefix("tt"),
+              let url = URL(string: "https://v3-cinemeta.strem.io/meta/\(item.kind == .movie ? "movie" : "series")/\(id).json")
+        else { return nil }
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 8
+        guard let (data, _) = try? await URLSession.shared.data(for: req),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let meta = obj["meta"] as? [String: Any] else { return nil }
+        let raw = (meta["imdbRating"] as? String) ?? (meta["imdbRating"] as? Double).map { String(format: "%.1f", $0) }
+        let out = raw.flatMap { Double($0) }.flatMap { $0 > 0 ? String(format: "%.1f", $0) : nil }
+        cache[item.id] = out ?? ""
+        return out
+    }
+}
+
 /// A small coloured label tag and its value ("IMDb 8.4", "TMDB 82%").
 private struct RatingPill: View {
     let label: String

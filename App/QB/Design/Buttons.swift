@@ -86,7 +86,8 @@ struct PrimaryButton: View {
             .foregroundStyle(.black)
             .frame(maxWidth: .infinity)
             .frame(height: height)
-            .background(.white, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            // QBB2-19 (TryBox): solid white, 8 pt corners.
+            .background(.white, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
         .buttonStyle(SweepPressStyle())
     }
