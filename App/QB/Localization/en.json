@@ -309,5 +309,8 @@
   "جارٍ التحميل…": "Loading…",
   "ما قدرت أحمّل الملف": "Couldn't load the file",
   "%@ث": "%@s",
-  "يفحص %@ روابط…": "Checking %@ links…"
+  "يفحص %@ روابط…": "Checking %@ links…",
+  "خدمات الترجمة": "Subtitle services",
+  "يعمل تلقائيًا": "Always on",
+  "مع مفتاح SubSource تلقى ترجمات عربية أكثر، خاصة للمسلسلات التركية. المفتاح مجاني ويبقى في جوالك فقط.": "With a SubSource key you get many more Arabic subtitles, especially for Turkish series. The key is free and stays on your phone only."
 }

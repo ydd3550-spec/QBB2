@@ -35,6 +35,8 @@ struct SourcesScreen: View {
                     }
                     // QBB2-14: his debrid services (torrents played through them).
                     DebridServicesSection()
+                    // QBB2-16: subtitle services (SubSource with his own key).
+                    SubtitleServicesSection()
                     suggestedSection
                     Color.clear.frame(height: 24)
                 }
