@@ -45,7 +45,9 @@ struct PlayerSegmentsLayer: View {
             }
         }
         .padding(.trailing, 24)
-        .padding(.bottom, raised ? 104 : 30)
+        // QBB2-19: clear of the time bar (bottom 6 + chips 36 + 10 + scrubber ~54 = ~106) with a 20 pt gap,
+        // lined up with the scrubber's right end; it sat on the bar before.
+        .padding(.bottom, raised ? 126 : 28)
         .environment(\.layoutDirection, .leftToRight)
         .animation(Motion.fade, value: skip?.end)
         .animation(Motion.fade, value: next)
