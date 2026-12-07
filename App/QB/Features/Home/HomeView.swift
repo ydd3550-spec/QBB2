@@ -17,6 +17,8 @@ struct HomeView: View {
     /// grows out of the chip and folds back into it.
     @State private var chipFrame: CGRect = .zero
     @State private var menuFrame: CGRect = .zero
+    @State private var headerWidth: CGFloat = 0
+    @Environment(\.layoutDirection) private var direction
 
     private var feed: HomeFeed { HomeFeed(rawValue: feedRaw) ?? .all }
 
@@ -108,6 +110,7 @@ struct HomeView: View {
             }
         }
         .coordinateSpace(.named("homeHeader"))
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { headerWidth = $0 }
         // iOS 26: the chip's glass and the list's glass are one body, so the chip morphs into the list.
         .glassMorphGroup(spacing: CGFloat(8))
     }
@@ -200,9 +203,16 @@ struct HomeView: View {
 
     /// The chip's centre in the list's own space: the point the list grows out of.
     private var menuAnchor: UnitPoint {
-        guard menuFrame.width > 0, menuFrame.height > 0, chipFrame.width > 0 else { return .top }
-        return UnitPoint(x: (chipFrame.midX - menuFrame.minX) / menuFrame.width,
-                         y: (chipFrame.midY - menuFrame.minY) / menuFrame.height)
+        guard chipFrame.width > 0 else { return .top }
+        if menuFrame.width > 0, menuFrame.height > 0 {
+            return UnitPoint(x: (chipFrame.midX - menuFrame.minX) / menuFrame.width,
+                             y: (chipFrame.midY - menuFrame.minY) / menuFrame.height)
+        }
+        // First opening (the list has not been measured yet): where it will be - at the trailing edge, under the chips.
+        let w: CGFloat = CategoriesMenu.width
+        let minX: CGFloat = direction == .rightToLeft ? Theme.pad : headerWidth - Theme.pad - w
+        let minY: CGFloat = chipFrame.maxY + CGFloat(12)
+        return UnitPoint(x: (chipFrame.midX - minX) / w, y: (chipFrame.midY - minY) / CGFloat(400))
     }
 }
 
