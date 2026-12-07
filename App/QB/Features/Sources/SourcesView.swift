@@ -19,11 +19,22 @@ struct SourcesScreen: View {
             Theme.bg.ignoresSafeArea()
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: 20) {
-                    Text(L("أضف أي إضافة برابطها، وكل إضافة تنفع في اللي فيها: تشغيل أو قوائم أو ترجمة."))
-                        .font(Typo.secondary())
-                        .foregroundStyle(Theme.text3)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.horizontal, Theme.pad)
+                    // QBB2-19 (TryBox): the note sits in a yellow info card with an ⓘ.
+                    HStack(alignment: .top, spacing: 10) {
+                        Image(systemName: "info.circle.fill")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(Color(red: 0.98, green: 0.80, blue: 0.20))
+                        Text(L("أضف أي إضافة برابطها، وكل إضافة تنفع في اللي فيها: تشغيل أو قوائم أو ترجمة."))
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(Color(red: 0.98, green: 0.88, blue: 0.55))
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(14)
+                    .background(Color(red: 42 / 255, green: 34 / 255, blue: 10 / 255), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .strokeBorder(Color(red: 0.98, green: 0.80, blue: 0.20).opacity(0.25), lineWidth: Theme.hair))
+                    .padding(.horizontal, Theme.pad)
                     Segmented(options: [0, 1], title: { $0 == 0 ? L("المثبتة (%@)", "\(store.items.count)") : L("استكشاف") },
                               selection: $tab, idPrefix: "sources.tab")
                         .padding(.horizontal, Theme.pad)
@@ -212,7 +223,7 @@ struct SourcesScreen: View {
                 .font(.system(size: 22, weight: .semibold))
                 .foregroundStyle(Theme.red)
                 .frame(width: 56, height: 56)
-                .background(Theme.redWash, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .background(Theme.redWash, in: Squircle.shape(56))
             Text(L("ما أضفت أي مصدر بعد"))
                 .font(.system(size: 17, weight: .bold))
                 .foregroundStyle(Theme.text)
@@ -521,10 +532,10 @@ private struct RefreshAddonsButton: View {
             .foregroundStyle(Color.white)
             .padding(.horizontal, 16)
             .frame(height: 40)
-            .background(Color.white.opacity(0.10), in: Capsule())
+            .background(Theme.control2, in: Capsule())
             .contentShape(Capsule())
         }
-        .buttonStyle(FlatPressStyle(haptic: false))
+        .buttonStyle(JellyPressStyle(haptic: false))
         .disabled(busy || store.items.isEmpty)
         .accessibilityValue(busy ? "busy" : (result.map { "failed \($0)" } ?? "idle"))
         .accessibilityIdentifier("addons.refresh")
@@ -550,7 +561,7 @@ private struct ExploreRow: View {
                 .font(.system(size: 13, weight: .heavy))
                 .foregroundStyle(Theme.text)
                 .frame(width: 40, height: 40)
-                .background(Theme.control2, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                .background(Theme.control2, in: Squircle.shape(40))
                 .environment(\.layoutDirection, .leftToRight)
             VStack(alignment: .leading, spacing: 4) {
                 Text(entry.name).font(Typo.rowTitle()).foregroundStyle(Theme.text).lineLimit(1)
