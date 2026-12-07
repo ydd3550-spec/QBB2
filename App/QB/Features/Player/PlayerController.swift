@@ -934,7 +934,7 @@ final class PlayerController: ObservableObject {
         if isPlaying, Date().timeIntervalSince(lastSave) >= 5 { savePosition(flush: false) }
         switch e.state {
         case .ended:
-            if !ended { finishFilm() }
+            if !ended, Date().timeIntervalSince(replayAt) > 3.5 { finishFilm() }
         case .failed:
             if let d = Optional(duration), FilmEnd.reached(time: time, duration: d) {
                 if !ended { finishFilm() }
@@ -1539,10 +1539,29 @@ final class PlayerController: ObservableObject {
         guard let e = engine else { return }
         ended = false
         isPlaying = true
-        if e.state == .ended || e.state.isFailed { e.reload(at: 0) } else { e.seek(to: 0); e.play() }
         time = 0
         markPending()
+        if e.state.isFailed { e.reload(at: 0); return }
+        // QBB2-16: after the end too, VLC is asked to play again from the start on the same media (it opens the
+        // start again through the cache, which keeps what was played) instead of a full stop and new open. Only if
+        // it still says "ended" after 3 s is the link opened again.
+        let wasEnded = e.state == .ended
+        e.seek(to: 0)
+        e.play()
+        guard wasEnded else { return }
+        replayAt = Date()
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            guard let self, self.engine === e, self.isPlaying, !self.ended, !self.closed else { return }
+            if e.state == .ended || e.state.isFailed {
+                e.reload(at: 0)
+                self.note(self.currentURL ?? URL(fileURLWithPath: "/"), "replay: still ended, reloaded")
+            }
+        }
     }
+
+    /// QBB2-16: when watch-again was pressed at the end (VLC may still say "ended" for a moment after it).
+    private var replayAt = Date.distantPast
 
     func seek(to seconds: Double) {
         guard let e = engine else { return }
