@@ -483,3 +483,79 @@ final class Build16DownloadSubsTests: XCTestCase {
         XCTAssertEqual(back.record(id)?.allSubtitles.count, 2)
     }
 }
+
+/// QBB2-16: the download sheet's subtitle picker and quality choices.
+final class Build16DownloadPickTests: XCTestCase {
+    private func sub(_ n: Int, _ lang: String, _ addon: String) -> AddonSubtitle {
+        AddonSubtitle(url: URL(string: "https://s.example/\(addon)/\(n).srt")!, lang: lang, addonID: addon, addonName: addon)
+    }
+
+    func testMergeKeepsSubSourceFirstAndEachFileOnce() {
+        let ss = [sub(1, "ar", "SubSource"), sub(2, "en", "SubSource")]
+        let ad = [sub(3, "ara", "OpenSubtitles"), sub(1, "ar", "SubSource"), sub(4, "fr", "OpenSubtitles")]
+        let all = DownloadSubtitles.merge(subsource: ss, addons: ad)
+        XCTAssertEqual(all.map(\.url.lastPathComponent), ["1.srt", "2.srt", "3.srt", "4.srt"])
+        let langs = DownloadSubtitles.languages(all)
+        XCTAssertEqual(langs.map(\.code), ["ar", "en", "fr"])
+        XCTAssertEqual(langs[0].items, [0, 2])
+        XCTAssertEqual(DownloadSubtitles.title(number: 1, all[0]), "#1 AR · SubSource")
+    }
+
+    func testPinnedLanguagesComeFirstEvenWithFewerFiles() {
+        let all = [sub(1, "fr", "A"), sub(2, "fr", "A"), sub(3, "fr", "A"), sub(4, "tr", "A"), sub(5, "en", "A")]
+        XCTAssertEqual(DownloadSubtitles.languages(all).map(\.code), ["en", "tr", "fr"])
+    }
+
+    func testSelectionIsMultiAndCountsPerLanguage() {
+        let all = [sub(1, "ar", "A"), sub(2, "ar", "A"), sub(3, "en", "B")]
+        var sel = DownloadSubtitles.Selection()
+        sel.toggle(all[1].url); sel.toggle(all[2].url); sel.toggle(all[0].url)
+        XCTAssertEqual(sel.count, 3)
+        sel.toggle(all[2].url)
+        XCTAssertEqual(sel.count, 2)
+        let langs = DownloadSubtitles.languages(all)
+        XCTAssertEqual(sel.count(in: langs[0], of: all), 2)
+        XCTAssertEqual(sel.count(in: langs[1], of: all), 0)
+        XCTAssertEqual(sel.files(in: all).map(\.url), [all[0].url, all[1].url])
+    }
+
+    func testSavedNamesNeverLookLikeTheFilm() {
+        let n = DownloadSubtitles.fileName(downloadID: "tv-5-1-2", number: 2, ext: "ASS")
+        XCTAssertEqual(n, "tv-5-1-2~sub2.ass")
+        XCTAssertFalse(n.hasPrefix("tv-5-1-2."))
+        XCTAssertEqual(DownloadSubtitles.fileName(downloadID: "m", number: 1, ext: "zip"), "m~sub1.srt")
+        XCTAssertEqual(DownloadSubtitles.ext(name: "Show.S01E02.ass", url: URL(string: "qbsub://x?id=1")!), "ass")
+        XCTAssertEqual(DownloadSubtitles.ext(name: nil, url: URL(string: "https://a/b/file.vtt")!), "vtt")
+    }
+
+    func testAFailedFileIsTriedOnceMoreOnly() {
+        let files = [sub(1, "ar", "A"), sub(2, "en", "A")]
+        var jobs = DownloadSubtitles.Jobs(files)
+        XCTAssertEqual(jobs.number(files[1].url), 2)
+        jobs.saved(files[0].url)
+        jobs.failed(files[1].url)
+        XCTAssertEqual(jobs.retryOnce.map(\.url), [files[1].url])
+        XCTAssertFalse(jobs.allSettled)
+        jobs.retrying(files[1].url)
+        XCTAssertTrue(jobs.retryOnce.isEmpty)
+        XCTAssertFalse(jobs.allSettled)
+        jobs.failed(files[1].url)
+        XCTAssertEqual(jobs.states[files[1].url], .failed(tries: 2))
+        XCTAssertTrue(jobs.retryOnce.isEmpty)
+        XCTAssertTrue(jobs.allSettled)
+    }
+
+    func testQualityChoicePicksThatSize() {
+        func s(_ title: String, _ n: Int) -> AddonStream {
+            AddonStream(url: URL(string: "https://cdn.example.com/\(n).mkv")!, name: "", title: title, addonID: "A", addonName: "A")
+        }
+        let rows = SourceList.rows([s("Movie 2160p 💾 20 GB", 1), s("Movie 1080p 💾 3 GB", 2), s("Movie 480p 💾 0.5 GB", 3)], original: "en")
+        XCTAssertEqual(DownloadQuality.uhd.pick(rows)?.url.lastPathComponent, "1.mkv")
+        XCTAssertEqual(DownloadQuality.fhd.pick(rows)?.url.lastPathComponent, "2.mkv")
+        XCTAssertNil(DownloadQuality.hd.pick(rows))
+        XCTAssertEqual(DownloadQuality.sd.pick(rows)?.url.lastPathComponent, "3.mkv")
+        XCTAssertNotNil(DownloadQuality.auto.pick(rows))
+        XCTAssertEqual(DownloadQuality.allCases.map(\.title), ["Auto", "4K", "1080p", "720p", "480p"])
+    }
+}
+

@@ -82,6 +82,8 @@ final class DownloadManager: ObservableObject {
     private var pausing: Set<String> = []
     private var continueAfterPause: Set<String> = []
     private var restartsSeen: Set<Int> = []
+    /// QBB2-16: the subtitle files he picked for each running download and how each went (this launch only).
+    private var subJobs: [String: DownloadSubtitles.Jobs] = [:]
     private var ticker: Timer?
     private var ticks = 0
     private var attached = false
@@ -148,15 +150,23 @@ final class DownloadManager: ObservableObject {
         return FileManager.default.fileExists(atPath: url.path) ? url : nil
     }
 
+    /// QBB2-16: every subtitle file saved with this download that is on the phone (the one older versions saved,
+    /// then his picks), for the player's subtitle list.
+    func subtitleFiles(_ r: DownloadList.Record) -> [AddonSubtitle] {
+        r.allSubtitles.compactMap { s in
+            let url = DownloadFolder.file(s.fileName)
+            guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+            return AddonSubtitle(url: url, lang: s.language, addonID: "qbb2.download", addonName: s.label ?? L("التنزيلات"))
+        }
+    }
+
     /// Play: from the phone when this film or episode is downloaded, otherwise from his add-ons.
     func playbackRequest(item: MediaItem, details: MediaDetails?, season: Int?, episode: Int?, episodeName: String?) -> PlaybackRequest {
         let key = PlaybackKey(tmdbID: item.tmdbID, kind: item.kind, season: season, episode: episode)
         if let r = list.finished(for: key), let url = fileURL(r) {
             let stream = AddonStream(url: url, name: "", title: item.title, addonID: "qbb2.download", addonName: L("التنزيلات"))
             var req = PlaybackRequest(item: item, details: details, season: season, episode: episode, episodeName: episodeName, direct: stream)
-            if let sub = subtitleURL(r) {
-                req.localSubtitle = AddonSubtitle(url: sub, lang: r.subtitleLanguage ?? "", addonID: "qbb2.download", addonName: L("التنزيلات"))
-            }
+            req.localSubtitles = subtitleFiles(r)
             return req
         }
         return PlaybackRequest(item: item, details: details, season: season, episode: episode, episodeName: episodeName)
@@ -198,14 +208,14 @@ final class DownloadManager: ObservableObject {
             copy.choose(id, source: found.url, headers: [:], label: nil)
             self.list = copy
             self.begin(id, ext: found.ext, sizeHint: nil)
-            if let sub = found.subtitle { Task { await self.saveSubtitle(id: id, sub) } }
         }
         finders[id] = finder
         watchFinding(id, failed: failed)
     }
 
-    /// Starts the download of the file he picked (item 11): no automatic choice.
-    func start(item: MediaItem, season: Int?, episode: Int?, episodeName: String?, row: SourceRow) {
+    /// Starts the download of the file he picked (item 11): no automatic choice. QBB2-16: only the subtitle files he
+    /// picked in the download sheet are saved with it (none picked: the film only); they never hold the film back.
+    func start(item: MediaItem, season: Int?, episode: Int?, episodeName: String?, row: SourceRow, subtitles: [AddonSubtitle] = []) {
         let key = PlaybackKey(tmdbID: item.tmdbID, kind: item.kind, season: season, episode: episode)
         if let r = list.record(for: key), r.state == .done || r.state == .downloading { return }
         if let r = list.record(for: key) { remove(r.id) }
@@ -215,10 +225,11 @@ final class DownloadManager: ObservableObject {
         let label = [row.qualityLabel, row.size.map { ByteSize.text($0) }, row.addonName].compactMap { $0 }.joined(separator: " · ")
         copy.choose(id, source: row.url, headers: row.stream.headers, label: label)
         list = copy
-        // The film starts at once; its subtitle comes alongside (never holds the film at "preparing").
+        // The film starts at once; his picked subtitles come alongside (never hold the film at "preparing").
         begin(id, ext: DownloadFile.ext(url: row.url, contentType: nil), sizeHint: row.size)
-        Task { [weak self] in
-            if let sub = await Self.subtitle(item: item, season: season, episode: episode) { await self?.saveSubtitle(id: id, sub) }
+        if !subtitles.isEmpty {
+            subJobs[id] = DownloadSubtitles.Jobs(subtitles)
+            for s in subtitles { Task { [weak self] in await self?.savePicked(id: id, s) } }
         }
     }
 
@@ -327,10 +338,11 @@ final class DownloadManager: ObservableObject {
         pausing.remove(id)
         continueAfterPause.remove(id)
         stalls[id] = nil
+        subJobs[id] = nil
         tasks[id]?.cancel()
         tasks[id] = nil
         if let r = list.record(id) {
-            for name in [r.fileName, r.subtitleFileName, r.resumeFileName].compactMap({ $0 }) {
+            for name in [r.fileName, r.subtitleFileName, r.resumeFileName].compactMap({ $0 }) + r.allSubtitles.map(\.fileName) {
                 try? FileManager.default.removeItem(at: DownloadFolder.file(name))
             }
         }
@@ -408,6 +420,7 @@ final class DownloadManager: ObservableObject {
             if case .saved(let fileName, let bytes) = result, tasks[id] == nil {
                 var copy = list
                 if copy.lateSaved(id, bytes: bytes, fileName: fileName) {
+                    retrySubtitles(id)
                     finders[id]?.cancel()
                     finders[id] = nil
                     cancelRetry(id)
@@ -432,6 +445,7 @@ final class DownloadManager: ObservableObject {
             list = copy
             save()
             Haptics.success()
+            retrySubtitles(id)
         case .failed(let failure):
             if let resumeData { keepResume(id, resumeData) }
             if DownloadRetryPolicy.dropsResumePoint(failure) {
@@ -639,16 +653,61 @@ final class DownloadManager: ObservableObject {
         return URLSession(configuration: c)
     }()
 
-    private func saveSubtitle(id: String, _ sub: AddonSubtitle) async {
-        guard let result = try? await Self.smallSession.data(from: sub.url), !result.0.isEmpty,
-              (result.1 as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) ?? true else { return }
-        guard list.record(id) != nil else { return }
-        let name = "\(id).sub"
-        guard (try? result.0.write(to: DownloadFolder.file(name), options: .atomic)) != nil else { return }
+    /// QBB2-16: one subtitle file he picked, saved beside the film under its own name. A SubSource file comes from
+    /// the phone when the player fetched it before, else from SubSource once (unzipped; his own key, counted in the
+    /// daily ceiling); any other file is read from its link.
+    private func savePicked(id: String, _ sub: AddonSubtitle) async {
+        guard let r = list.record(id), let n = subJobs[id]?.number(sub.url) else { return }
+        let lang = sub.languageCode ?? "und"
+        var data: Data?
+        var name: String?
+        if sub.url.scheme == SubSource.scheme, let p = SubSource.parse(sub.url) {
+            let cache = SubtitleProviderStore.cache
+            let folder = cache.folder(kind: r.item.kind, tmdb: r.item.tmdbID, season: r.season, episode: r.episode)
+            if let saved = cache.savedFile("\(p.id)", provider: SubSource.providerID, lang: lang, in: folder) {
+                data = try? Data(contentsOf: saved)
+                name = saved.lastPathComponent
+            } else if let client = SubtitleProviderStore.shared.subsource, SubtitleProviderStore.shared.takeDownload(),
+                      let file = try? await client.fetchText(sub.url) {
+                let ext = (file.name as NSString).pathExtension.lowercased()
+                cache.saveFile(file.data, id: "\(p.id)", provider: SubSource.providerID, lang: lang, ext: ext, in: folder)
+                data = file.data
+                name = file.name
+            }
+        } else if let result = try? await Self.smallSession.data(from: sub.url),
+                  (result.1 as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) ?? true {
+            data = result.0
+            name = (result.1 as? HTTPURLResponse)?.suggestedFilename
+        }
+        guard list.record(id) != nil, subJobs[id] != nil else { return }
+        let fileName = DownloadSubtitles.fileName(downloadID: id, number: n, ext: DownloadSubtitles.ext(name: name, url: sub.url))
+        guard let data, !data.isEmpty, !DownloadFile.looksLikeWebPage(data.prefix(512)),
+              (try? data.write(to: DownloadFolder.file(fileName), options: .atomic)) != nil else {
+            subJobs[id]?.failed(sub.url)
+            // The film already finished meanwhile: its one more try is now (a second failure is the last).
+            if list.record(id)?.state == .done { retrySubtitles(id) }
+            return
+        }
+        subJobs[id]?.saved(sub.url)
         var copy = list
-        copy.subtitle(id, fileName: name, language: sub.languageCode ?? sub.lang)
+        copy.addSubtitle(id, SavedSubtitle(fileName: fileName, language: lang, label: sub.addonName))
         list = copy
         save()
+        if subJobs[id]?.allSettled == true { subJobs[id] = nil }
+    }
+
+    /// The film finished: a picked subtitle that failed gets its one more try.
+    private func retrySubtitles(_ id: String) {
+        guard let jobs = subJobs[id] else { return }
+        let again = jobs.retryOnce
+        if again.isEmpty {
+            if jobs.allSettled { subJobs[id] = nil }
+            return
+        }
+        for s in again {
+            subJobs[id]?.retrying(s.url)
+            Task { [weak self] in await self?.savePicked(id: id, s) }
+        }
     }
 
     // MARK: finding a link that can be saved
@@ -697,28 +756,53 @@ final class DownloadManager: ObservableObject {
         return rows.filter { !dead.contains($0.url) }
     }
 
-    private static func subtitle(item: MediaItem, season: Int?, episode: Int?) async -> AddonSubtitle? {
-        let preferred = SubtitlePrefs.shared.settings.language
-        guard preferred != "off" else { return nil }
-        let addons = await MainActor.run { AddonsStore.current?.enabled ?? [] }
+    /// QBB2-16: every subtitle file of one film or episode for the download sheet, in any language: SubSource's
+    /// (his own key, all languages) first, then his subtitle add-ons', each file once. Listed only: nothing is
+    /// downloaded until he picks it and starts the download.
+    static func subtitleChoices(item: MediaItem, details: MediaDetails?, season: Int?, episode: Int?,
+                                addons: [InstalledAddon], tmdb: TMDBClient) async -> [AddonSubtitle] {
         let type = item.kind == .movie ? "movie" : "series"
-        guard let imdb = try? await Services.tmdb(L10n.language).imdbID(item.kind, item.tmdbID) else { return nil }
-        let sid = StremioID.make(imdb: imdb, season: season, episode: episode)
-        let client = PlaybackServices.addonClient
-        var subs: [AddonSubtitle] = []
-        await withTaskGroup(of: [AddonSubtitle].self) { group in
-            for a in addons where a.manifest.supportsSubtitles(type: type, id: sid) {
-                group.addTask { (try? await client.subtitles(a, type: type, id: sid)) ?? [] }
-            }
-            for await l in group { subs += l }
+        let imdb = try? await tmdb.imdbID(item.kind, item.tmdbID)
+        var ids = [StremioID.make(imdb: "tmdb:\(item.tmdbID)", season: season, episode: episode)]
+        if let imdb { ids.insert(StremioID.make(imdb: imdb, season: season, episode: episode), at: 0) }
+        let jobs: [(InstalledAddon, String)] = addons.compactMap { a in
+            ids.first { a.manifest.supportsSubtitles(type: type, id: $0) }.map { (a, $0) }
         }
-        return subs.first { $0.languageCode == preferred }
+        let client = PlaybackServices.addonClient
+        let subsource = SubtitleProviderStore.shared.subsource
+        var names = [item.originalTitle]
+        if item.title.range(of: "[A-Za-z]", options: .regularExpression) != nil { names.append(item.title) }
+        let titles = names.filter { !$0.isEmpty }
+        let year = item.year.flatMap { Int($0) }
+        let kind = item.kind
+        var absolute: Int?
+        if let s = season, let e = episode, let seasons = details?.seasons, !seasons.isEmpty {
+            absolute = seasons.filter { $0.number >= 1 && $0.number < s }.reduce(0) { $0 + $1.episodeCount } + e
+        }
+        let abs = absolute
+        var fromSubSource: [AddonSubtitle] = []
+        var fromAddons: [AddonSubtitle] = []
+        await withTaskGroup(of: (Bool, [AddonSubtitle]).self) { group in
+            if let subsource {
+                group.addTask {
+                    let found = try? await subsource.find(imdb: imdb, titles: titles, year: year, kind: kind, season: season,
+                                                          episode: episode, absolute: abs, languages: [])
+                    return (true, found ?? [])
+                }
+            }
+            for (a, id) in jobs {
+                group.addTask { (false, (try? await client.subtitles(a, type: type, id: id, timeout: 12)) ?? []) }
+            }
+            for await (isSubSource, list) in group {
+                if isSubSource { fromSubSource = list } else { fromAddons += list }
+            }
+        }
+        return DownloadSubtitles.merge(subsource: fromSubSource, addons: fromAddons)
     }
 
     private struct Found {
         let url: URL
         let ext: String
-        let subtitle: AddonSubtitle?
     }
 
     private static let probeSession: URLSession = {
@@ -751,19 +835,7 @@ final class DownloadManager: ObservableObject {
             }
             for await s in group { streams += s }
         }
-        // A subtitle in his language, saved beside the film (only when he wants subtitles at all).
-        var subtitle: AddonSubtitle?
-        let preferred = SubtitlePrefs.shared.settings.language
-        if let imdb, preferred != "off" {
-            let sid = StremioID.make(imdb: imdb, season: season, episode: episode)
-            let subAddons = addons.filter { $0.manifest.supportsSubtitles(type: type, id: sid) }
-            var subs: [AddonSubtitle] = []
-            await withTaskGroup(of: [AddonSubtitle].self) { group in
-                for a in subAddons { group.addTask { (try? await client.subtitles(a, type: type, id: sid)) ?? [] } }
-                for await list in group { subs += list }
-            }
-            subtitle = subs.first { $0.languageCode == preferred }
-        }
+        // QBB2-16: no subtitle is saved by itself any more (only his picks in the download sheet).
         // QBB2-14: the ranked links are checked 5 at a time instead of one after another (10 slow links took up
         // to ~60 s, past the 45 s "preparing" limit). The answer is the same as before: the best-ranked live link,
         // never a lower one that answered sooner (OrderedProbe waits for the better-ranked checks still running).
@@ -781,7 +853,7 @@ final class DownloadManager: ObservableObject {
         if Task.isCancelled { return nil }
         guard let i = pick else { return nil }
         let url = ranked[i].url
-        return Found(url: url, ext: DownloadFile.ext(url: url, contentType: types.get(i)), subtitle: subtitle)
+        return Found(url: url, ext: DownloadFile.ext(url: url, contentType: types.get(i)))
     }
 
     /// The content type each passing check saw (written from the checks running at once).

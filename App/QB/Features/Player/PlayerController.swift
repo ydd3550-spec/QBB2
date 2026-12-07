@@ -455,8 +455,8 @@ final class PlayerController: ObservableObject {
         userTookOver = false
         addonsDone = true
         phase = .checking
-        if let local = request.localSubtitle {
-            addonSubtitles = [local]
+        if !request.localSubtitles.isEmpty {
+            addonSubtitles = request.localSubtitles
             buildSubtitles()
         }
         loadSubSource(imdb: nil)

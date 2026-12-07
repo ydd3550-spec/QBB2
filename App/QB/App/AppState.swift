@@ -139,8 +139,8 @@ struct PlaybackRequest: Identifiable {
     let episodeName: String?
     /// One link to play directly (from the website's "open in our app" button): no add-ons are asked.
     var direct: AddonStream? = nil
-    /// A subtitle file saved with a download (played from the phone).
-    var localSubtitle: AddonSubtitle? = nil
+    /// The subtitle files saved with a download (played from the phone; QBB2-16: every one of them is listed).
+    var localSubtitles: [AddonSubtitle] = []
 
     var key: PlaybackKey { PlaybackKey(tmdbID: item.tmdbID, kind: item.kind, season: season, episode: episode) }
 }

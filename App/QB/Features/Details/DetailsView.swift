@@ -118,7 +118,7 @@ private struct DetailsContent: View {
         .task(id: model.uhdTargetID) { await model.checkUHD() }
         .sheet(isPresented: Binding(get: { pickDownload != nil }, set: { if !$0 { pickDownload = nil } })) {
             if let t = pickDownload {
-                DownloadPicker(item: item, season: t.season, episode: t.episode, episodeName: t.name) { pickDownload = nil }
+                DownloadPicker(item: item, season: t.season, episode: t.episode, episodeName: t.name, details: model.details) { pickDownload = nil }
                     .environmentObject(app)
                     .presentationDetents([.medium, .large])
                     .presentationBackground(Theme.layer1)
@@ -464,6 +464,14 @@ private struct DetailsContent: View {
                                 }
                                 .buttonStyle(CardPressStyle(haptic: false))
                                 .accessibilityIdentifier("episode.\(ep.number)")
+                                // QBB2-16: this episode's own download (state shown; tap = the download sheet for it).
+                                .overlay(alignment: .topTrailing) {
+                                    EpisodeDownloadIcon(key: PlaybackKey(tmdbID: item.tmdbID, kind: item.kind, season: n, episode: ep.number)) {
+                                        download((season: n, episode: ep.number, name: ep.name))
+                                    }
+                                    .padding(8)
+                                    .accessibilityIdentifier("episode.download.S\(n)E\(ep.number)")
+                                }
                                     .scrollTransition(axis: .horizontal) { content, phase in
                                         content.opacity(1 - abs(phase.value) * 0.35)
                                     }
@@ -813,7 +821,7 @@ private struct DetailsPlayRow: View {
     var body: some View {
         let target = playTarget
         HStack(spacing: 12) {
-            PrimaryButton(title: playTitle(target), icon: "play.fill") {
+            PrimaryButton(title: downloadingTitle(target) ?? playTitle(target), icon: "play.fill") {
                 onPlay(target)
             }
             .accessibilityIdentifier("details.play")
@@ -861,6 +869,12 @@ private struct DetailsPlayRow: View {
         model.episodes[s]?.first(where: { $0.number == e })?.name
     }
 
+    /// QBB2-16: "جارٍ التنزيل N%" while this film or episode downloads (Play still plays it).
+    private func downloadingTitle(_ t: (season: Int?, episode: Int?, name: String?)) -> String? {
+        guard let r = downloads.record(for: downloadKey(t)), r.state == .downloading || r.state == .finding else { return nil }
+        return L("جارٍ التنزيل %@%%", "\(Int((r.fraction * 100).rounded(.down)))")
+    }
+
     private func playTitle(_ t: (season: Int?, episode: Int?, name: String?)) -> String {
         let key = PlaybackKey(tmdbID: item.tmdbID, kind: item.kind, season: t.season, episode: t.episode)
         let resume = PlaybackServices.resume.resume(key)
@@ -869,5 +883,31 @@ private struct DetailsPlayRow: View {
         }
         if let r = resume { return L("متابعة %@", PlaybackServices.clock(r)) }
         return L("تشغيل")
+    }
+}
+
+/// QBB2-16: the download icon on one episode's picture: nothing yet (arrow), the progress ring while it downloads or
+/// is paused, a check when it is on the phone. It follows the downloads itself, so the page is not rebuilt.
+private struct EpisodeDownloadIcon: View {
+    let key: PlaybackKey
+    let action: () -> Void
+    @ObservedObject private var downloads = DownloadManager.shared
+
+    var body: some View {
+        let r = downloads.record(for: key)
+        Button {
+            Haptics.press()
+            action()
+        } label: {
+            DownloadRing(state: r?.state, fraction: r?.fraction ?? 0, size: 18)
+                .foregroundStyle(.white)
+                .frame(width: 34, height: 34)
+                .background(Color.black.opacity(0.55), in: Circle())
+                .overlay(Circle().strokeBorder(Color.white.opacity(0.18), lineWidth: 0.5))
+                .contentShape(Circle())
+        }
+        .buttonStyle(FlatPressStyle(haptic: false))
+        .accessibilityLabel(L("تنزيل"))
+        .accessibilityValue(r.map { $0.state.rawValue } ?? "none")
     }
 }
