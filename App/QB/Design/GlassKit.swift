@@ -89,7 +89,7 @@ extension View {
 
 /// The glass a menu surface (or the button it grows from) wears on iOS 26: TryBox dark tint so text reads.
 enum GlassSurfaceStyle {
-    case menu, field, badge, sheet, control
+    case menu, field, badge, sheet, control, player, playerList, playerSide
 
     var tint: Color {
         switch self {
@@ -98,6 +98,9 @@ enum GlassSurfaceStyle {
         case .badge: return Color.white.opacity(0.10)
         case .sheet: return Theme.Site.panel.opacity(0.6)
         case .control: return Theme.control2.opacity(0.5)
+        case .player: return Color.black.opacity(0.28)
+        case .playerList: return Color(red: 30 / 255, green: 30 / 255, blue: 32 / 255).opacity(0.62)
+        case .playerSide: return Color(red: 20 / 255, green: 20 / 255, blue: 22 / 255).opacity(0.7)
         }
     }
 }
@@ -348,6 +351,20 @@ struct SlideToConfirm: View {
             icon.glassEffect(Glass.regular.tint(Theme.red.opacity(0.55)).interactive(), in: Circle())
         } else {
             icon.background(Theme.red, in: Circle())
+        }
+    }
+}
+
+// MARK: - Small helpers
+
+/// Flattens a surface into one layer before iOS 26 (so a fading list fades as one piece). On iOS 26 the surface is
+/// system glass, which must keep reading what is behind it, so nothing is flattened there.
+struct FlatBeforeGlass: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content
+        } else {
+            content.compositingGroup()
         }
     }
 }

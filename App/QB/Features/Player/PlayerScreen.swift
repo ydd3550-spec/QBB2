@@ -31,6 +31,12 @@ struct PlayerScreen: View {
     @State private var lockHintTask: Task<Void, Never>?
     /// The subtitle language folder open in the list (nil = the folders).
     @State private var subFolder: String?
+    /// QBB2-19 (Liquid Glass UI Menu): the chips' glass and their lists' glass share ids here, so on iOS 26 a chip's
+    /// glass pours into its list and back.
+    @Namespace private var glassNS
+    /// QBB2-19: the option pairs in the lists (fit/fill, size, style, auto sync) travel as a lens.
+    @StateObject private var choiceLens = LensTravel()
+    @Namespace private var choiceNS
 
     init(request: PlaybackRequest) {
         self.request = request
@@ -130,11 +136,13 @@ struct PlayerScreen: View {
                     .zIndex(3)
                     .accessibilityHidden(true)
                 SourcesPanel(player: player, mode: panel == .download ? .download : .play, onClose: closePanel,
-                             onPick: { row in picked(row) })
+                             onPick: { row in picked(row) }, morph: panel == .sources ? glassNS : nil)
                     .transition(Motion.reduceMotion ? .opacity : .move(edge: .trailing))
                     .zIndex(4)
             }
         }
+        // iOS 26: one glass body for the whole screen, so the chips' glass and their lists' glass can morph.
+        .glassMorphGroup(spacing: CGFloat(0))
         .animation(Motion.reduceMotion ? Motion.fade : Motion.smoothOut(0.3), value: preparing)
         .animation(Motion.fade, value: controls)
         .statusBarHidden(true)
@@ -231,12 +239,15 @@ struct PlayerScreen: View {
         hideTask?.cancel()
         Haptics.press()
         if p == .subtitles { subFolder = nil }
-        let anim: Animation = Motion.reduceMotion ? Motion.fade : .spring(response: 0.24, dampingFraction: 1)
+        // QBB2-19: a list pours out of its chip on a spring that settles a little past its size (the web kit's
+        // menu "neck"); the side panel keeps its firm slide.
+        let isList: Bool = p == .audio || p == .subtitles || p == .settings
+        let anim: Animation = Motion.reduceMotion ? Motion.fade : (isList ? GlassMotion.pour : .spring(response: 0.24, dampingFraction: 1))
         withAnimation(anim) { panel = p }
     }
 
     private func closePanel() {
-        let anim: Animation = Motion.reduceMotion ? Motion.fade : .timingCurve(0.55, 0, 0.3, 1, duration: 0.38)
+        let anim: Animation = Motion.reduceMotion ? Motion.fade : (listOpen ? GlassMotion.fold : .timingCurve(0.55, 0, 0.3, 1, duration: 0.38))
         withAnimation(anim) { panel = nil }
         scheduleHide()
     }
@@ -392,7 +403,9 @@ struct PlayerScreen: View {
         }
         .padding(.horizontal, 2)
         .frame(height: 36)
-        .background(PlayerChrome.glass(Capsule()))
+        // QBB2-19 (Liquid Glass UI Button Group): one body of interactive glass for the three - the items are plain,
+        // and a press on any of them swells the whole body (iOS 26); the frosted capsule before.
+        .glassSurface(Capsule(), style: .player, interactive: true) { PlayerChrome.glass(Capsule()) }
         .environment(\.layoutDirection, .leftToRight)
     }
 
@@ -439,7 +452,7 @@ struct PlayerScreen: View {
                     .foregroundStyle(.white)
                     .padding(.horizontal, 16)
                     .frame(height: 40)
-                    .background(PlayerChrome.glass(Capsule()))
+                    .glassSurface(Capsule(), style: .player, interactive: true) { PlayerChrome.glass(Capsule()) }
                     .contentShape(Capsule())
                 }
                 .buttonStyle(FlatPressStyle(haptic: false))
@@ -466,7 +479,7 @@ struct PlayerScreen: View {
     /// الإعدادات. Always in the same place; the lists grow out of their chip.
     private var bottomButtons: some View {
         HStack(spacing: 8) {
-            chromeButton(icon: "rectangle.stack.fill", title: qualityTitle, id: "player.sources", open: false) {
+            chromeButton(icon: "rectangle.stack.fill", title: qualityTitle, id: "player.sources", open: panel == .sources) {
                 openPanel(.sources)
             }
             chromeButton(icon: "captions.bubble.fill", title: L("الترجمة"), id: "player.subtitles", open: panel == .subtitles) {
@@ -504,11 +517,13 @@ struct PlayerScreen: View {
             .foregroundStyle(.white)
             .padding(.horizontal, 12)
             .frame(height: 32)
-            .background(PlayerChrome.glass(Capsule()))
+            // QBB2-19 (Liquid Glass UI Menu): iOS 26 glass carrying its list's id while the list is closed; opening
+            // hands the glass to the list (it pours out of the chip), closing hands it back. Frosted chip before.
+            .glassSurface(Capsule(), style: .player, id: open ? nil : id, in: glassNS, interactive: true) { PlayerChrome.glass(Capsule()) }
             .contentShape(Capsule())
             .opacity(open ? 0 : 1)
         }
-        .buttonStyle(FlatPressStyle())
+        .buttonStyle(JellyPressStyle(haptic: true, glass: true))
         .accessibilityIdentifier(id)
     }
 
@@ -570,6 +585,15 @@ struct PlayerScreen: View {
 
     private static let listWidth: CGFloat = 260
 
+    /// The glassEffectID a list shares with the chip that opens it.
+    private static func chipID(_ kind: ListKind) -> String {
+        switch kind {
+        case .audio: return "player.audio"
+        case .subtitles: return "player.subtitles"
+        case .settings: return "player.settings"
+        }
+    }
+
     private func trackList(kind: ListKind, anchor: CGRect, screen: CGSize) -> some View {
         let rowH: CGFloat = 38
         let rows: Int
@@ -599,11 +623,14 @@ struct PlayerScreen: View {
         return list(kind: kind, listHeight: listH)
             .environment(\.layoutDirection, direction)
             .frame(width: Self.listWidth, height: panelH, alignment: .top)
-            .background(PlayerChrome.list(RoundedRectangle(cornerRadius: 20, style: .continuous)))
-            .compositingGroup()
+            // QBB2-19: dark Liquid Glass with its chip's id (iOS 26), so the chip's glass becomes the list.
+            .glassSurface(RoundedRectangle(cornerRadius: 20, style: .continuous), style: .playerList,
+                          id: Self.chipID(kind), in: glassNS) {
+                PlayerChrome.list(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            }
+            .modifier(FlatBeforeGlass())
             .position(x: left + Self.listWidth / 2, y: top + panelH / 2)
-            .transition(.modifier(active: GenieFold(progress: 0, anchor: unit, reduce: Motion.reduceMotion),
-                                  identity: GenieFold(progress: 1, anchor: unit, reduce: Motion.reduceMotion)))
+            .transition(.pourOut(from: unit))
             .zIndex(1)
     }
 
@@ -831,8 +858,8 @@ struct PlayerScreen: View {
         VStack(alignment: .leading, spacing: 12) {
             controlGroup(L("أبعاد الفيديو")) {
                 HStack(spacing: 4) {
-                    choice(title: L("ملاءمة"), on: !prefs.fillScreen, id: "settings.fit") { player.setFill(false) }
-                    choice(title: L("ملء الشاشة"), on: prefs.fillScreen, id: "settings.fill") { player.setFill(true) }
+                    choice(title: L("ملاءمة"), on: !prefs.fillScreen, id: "settings.fit", group: "fill") { player.setFill(false) }
+                    choice(title: L("ملء الشاشة"), on: prefs.fillScreen, id: "settings.fill", group: "fill") { player.setFill(true) }
                 }
             }
             controlGroup(L("التشغيل")) {
@@ -861,14 +888,14 @@ struct PlayerScreen: View {
                     .frame(height: 32)
                     HStack(spacing: 4) {
                         ForEach(SubtitleSettings.Size.allCases, id: \.self) { size in
-                            choice(title: sizeTitle(size), on: subtitlePrefs.settings.size == size, id: "settings.subSize.\(size.rawValue)") {
+                            choice(title: sizeTitle(size), on: subtitlePrefs.settings.size == size, id: "settings.subSize.\(size.rawValue)", group: "settings.size") {
                                 subtitlePrefs.settings.size = size
                             }
                         }
                     }
                     HStack(spacing: 4) {
                         ForEach(SubtitleSettings.Style.allCases, id: \.self) { style in
-                            choice(title: styleTitle(style), on: subtitlePrefs.settings.style == style, id: "settings.subStyle.\(style.rawValue)") {
+                            choice(title: styleTitle(style), on: subtitlePrefs.settings.style == style, id: "settings.subStyle.\(style.rawValue)", group: "settings.style") {
                                 subtitlePrefs.settings.style = style
                             }
                         }
@@ -960,8 +987,8 @@ struct PlayerScreen: View {
             Rectangle().fill(Theme.hairline).frame(height: Theme.hair).padding(.top, 4)
             controlGroup(L("مزامنة تلقائية")) {
                 HStack(spacing: 4) {
-                    choice(title: L("تشغيل"), on: prefs.autoSync, id: "subs.autoOn") { player.setAutoSync(true) }
-                    choice(title: L("إيقاف"), on: !prefs.autoSync, id: "subs.autoOff") { player.setAutoSync(false) }
+                    choice(title: L("تشغيل"), on: prefs.autoSync, id: "subs.autoOn", group: "sync") { player.setAutoSync(true) }
+                    choice(title: L("إيقاف"), on: !prefs.autoSync, id: "subs.autoOff", group: "sync") { player.setAutoSync(false) }
                     timingButton(icon: "arrow.triangle.2.circlepath", title: L("أعد المزامنة"), id: "subs.resync",
                                  busy: player.syncState == .listening) { player.resync() }
                         .disabled(!prefs.autoSync)
@@ -977,7 +1004,7 @@ struct PlayerScreen: View {
             controlGroup(L("الحجم")) {
                 HStack(spacing: 4) {
                     ForEach(SubtitleSettings.Size.allCases, id: \.self) { size in
-                        choice(title: sizeTitle(size), on: subtitlePrefs.settings.size == size, id: "subs.size.\(size.rawValue)") {
+                        choice(title: sizeTitle(size), on: subtitlePrefs.settings.size == size, id: "subs.size.\(size.rawValue)", group: "subs.size") {
                             subtitlePrefs.settings.size = size
                         }
                     }
@@ -986,7 +1013,7 @@ struct PlayerScreen: View {
             controlGroup(L("الشكل")) {
                 HStack(spacing: 4) {
                     ForEach(SubtitleSettings.Style.allCases, id: \.self) { style in
-                        choice(title: styleTitle(style), on: subtitlePrefs.settings.style == style, id: "subs.style.\(style.rawValue)") {
+                        choice(title: styleTitle(style), on: subtitlePrefs.settings.style == style, id: "subs.style.\(style.rawValue)", group: "subs.style") {
                             subtitlePrefs.settings.style = style
                         }
                     }
@@ -1050,20 +1077,38 @@ struct PlayerScreen: View {
         }
     }
 
-    private func choice(title: String, on: Bool, id: String, action: @escaping () -> Void) -> some View {
-        Button {
+    /// One option of a small set (`group` names the set). QBB2-19 (Liquid Glass UI Tabs): the white face travels to
+    /// the new option, and on iOS 26 it is a clear lens that magnifies the label while it moves.
+    private func choice(title: String, on: Bool, id: String, group: String, action: @escaping () -> Void) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        let white: Bool = on && !choiceLens.moving
+        return Button {
             Haptics.tick()
-            action()
+            if !on { choiceLens.kick() }
+            withAnimation(choiceLens.moving ? GlassMotion.lens : Motion.snappy) { action() }
         } label: {
             Text(title)
                 .font(.system(size: 13, weight: .semibold))
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
-                .foregroundStyle(on ? Color.black : Color.white)
+                .foregroundStyle(white ? Color.black : Color.white)
+                .lensMagnified(on && choiceLens.moving)
                 .frame(maxWidth: .infinity)
                 .frame(height: 32)
-                .background(on ? Color.white : Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .background {
+                    ZStack {
+                        shape.fill(Color.white.opacity(0.08))
+                        if on {
+                            shape.fill(Color.white).opacity(white ? 1 : 0).matchedGeometryEffect(id: "choice.\(group)", in: choiceNS)
+                        }
+                    }
+                }
+                .overlay {
+                    if on {
+                        GlassLens(shape: shape, on: choiceLens.moving).matchedGeometryEffect(id: "lens.\(group)", in: choiceNS)
+                    }
+                }
+                .contentShape(shape)
         }
         .buttonStyle(FlatPressStyle(haptic: false))
         .accessibilityIdentifier(id)
@@ -1111,7 +1156,8 @@ struct PlayerScreen: View {
                     }
                 }
                 Spacer(minLength: 4)
-                if on { Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)) }
+                // QBB2-19 (Liquid Glass UI Checkbox): the mark under a clear glass cap on iOS 26.
+                if on { GlassCheck(color: Color.black, size: CGFloat(12)) }
             }
             .foregroundStyle(on ? Color.black : Color.white)
             .padding(.horizontal, 12)
@@ -1182,7 +1228,7 @@ struct NetworkPill: View {
             .foregroundStyle(.white)
             .padding(.horizontal, 12)
             .frame(height: 32)
-            .background(PlayerChrome.glass(Capsule()))
+            .glassSurface(Capsule(), style: .player, interactive: true) { PlayerChrome.glass(Capsule()) }
             .environment(\.layoutDirection, .leftToRight)
         }
         .buttonStyle(FlatPressStyle())
@@ -1225,6 +1271,8 @@ struct SourcesPanel: View {
     let mode: Mode
     let onClose: () -> Void
     let onPick: (SourceRow) -> Void
+    /// QBB2-19: the quality chip's glass namespace when the panel was opened from it (iOS 26 morph), else nil.
+    var morph: Namespace.ID? = nil
     @ObservedObject private var prefs = PlaybackPrefs.shared
     @Environment(\.layoutDirection) private var direction
     @State private var drag: CGFloat = 0
@@ -1241,14 +1289,7 @@ struct SourcesPanel: View {
                     .environment(\.layoutDirection, direction)
                     .frame(width: w)
                     .frame(maxHeight: .infinity)
-                    .background {
-                        ZStack {
-                            Rectangle().fill(.ultraThinMaterial)
-                            Theme.Site.playerSide
-                        }
-                        .environment(\.colorScheme, .dark)
-                        .ignoresSafeArea()
-                    }
+                    .background { sideSurface }
                     .overlay(alignment: onLeft ? .trailing : .leading) {
                         Rectangle().fill(Theme.hairline).frame(width: 0.5).ignoresSafeArea()
                     }
@@ -1259,6 +1300,31 @@ struct SourcesPanel: View {
             .environment(\.layoutDirection, .leftToRight)
         }
         .screenID(mode == .download ? "player.downloadPanel" : "player.sourcesPanel")
+    }
+
+    /// QBB2-19: dark Liquid Glass on iOS 26 - carrying the quality chip's id when opened from it, so the chip's glass
+    /// pours into the panel - and the frosted dark side before. Same width (42 %, 300-400 pt) and slide.
+    @ViewBuilder
+    private var sideSurface: some View {
+        if #available(iOS 26.0, *) {
+            if let morph {
+                Color.clear
+                    .glassEffect(Glass.regular.tint(GlassSurfaceStyle.playerSide.tint), in: Rectangle())
+                    .glassEffectID("player.sources", in: morph)
+                    .ignoresSafeArea()
+            } else {
+                Color.clear
+                    .glassEffect(Glass.regular.tint(GlassSurfaceStyle.playerSide.tint), in: Rectangle())
+                    .ignoresSafeArea()
+            }
+        } else {
+            ZStack {
+                Rectangle().fill(.ultraThinMaterial)
+                Theme.Site.playerSide
+            }
+            .environment(\.colorScheme, .dark)
+            .ignoresSafeArea()
+        }
     }
 
     private var playing: SourceRow? {
@@ -1541,7 +1607,8 @@ struct PlayerRoundButton: View {
                 }
             }
                 .frame(width: size, height: size)
-                .background(PlayerChrome.glass(Circle()))
+                // QBB2-19: interactive Liquid Glass on iOS 26 (it swells under the finger by itself), frosted before.
+                .glassSurface(Circle(), style: .player, interactive: true) { PlayerChrome.glass(Circle()) }
                 .frame(width: max(44, size), height: max(44, size))
                 .contentShape(Circle())
         }

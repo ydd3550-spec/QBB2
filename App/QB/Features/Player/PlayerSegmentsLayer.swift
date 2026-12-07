@@ -75,7 +75,7 @@ struct PlayerSegmentsLayer: View {
             .foregroundStyle(.white)
             .padding(.horizontal, 14)
             .frame(height: 34)
-            .background(PlayerChrome.glass(Capsule()))
+            .glassSurface(Capsule(), style: .player, interactive: true) { PlayerChrome.glass(Capsule()) }
             .contentShape(Capsule())
         }
         .buttonStyle(FlatPressStyle(haptic: false))
@@ -100,7 +100,7 @@ struct PlayerSegmentsLayer: View {
                     .font(.system(size: 11, weight: .bold))
                     .foregroundStyle(.white)
                     .frame(width: 34, height: 34)
-                    .background(PlayerChrome.glass(Circle()))
+                    .glassSurface(Circle(), style: .player, interactive: true) { PlayerChrome.glass(Circle()) }
                     .contentShape(Circle())
             }
             .buttonStyle(FlatPressStyle(haptic: false))
