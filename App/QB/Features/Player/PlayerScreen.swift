@@ -1116,6 +1116,8 @@ struct SourcesPanel: View {
             onPick(r)
         } label: {
             HStack(spacing: 10) {
+                // QBB2-16: the add-on's logo at the start of the row.
+                ServiceLogo(url: ServiceLogo.addonLogo(r.stream.addonID), letter: String(r.addonName.prefix(1)), size: 22)
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 6) {
                         Text(r.qualityLabel ?? L("جودة غير معروفة"))

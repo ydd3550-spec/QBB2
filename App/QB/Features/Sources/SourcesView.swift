@@ -304,11 +304,7 @@ private struct SuggestedRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Text(String(entry.name.prefix(1)).uppercased())
-                .font(.system(size: 17, weight: .bold))
-                .foregroundStyle(Theme.text2)
-                .frame(width: 40, height: 40)
-                .background(Color.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            ServiceLogo(url: nil, letter: String(entry.name.prefix(1)), size: 40)
             VStack(alignment: .leading, spacing: 3) {
                 Text(entry.name).font(Typo.rowTitle()).foregroundStyle(Theme.text).lineLimit(1)
                 Text(entry.gives == "subtitles" ? L("ترجمة") : L("قوائم"))
@@ -357,12 +353,10 @@ private struct AddonRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Text(String(addon.manifest.name.prefix(1)).uppercased())
-                .font(.system(size: 17, weight: .bold))
-                .foregroundStyle(addon.enabled ? Color.black : Theme.text2)
-                .frame(width: 40, height: 40)
-                .background(addon.enabled ? Color.white : Color.white.opacity(0.12),
-                            in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            // QBB2-16: the add-on's own logo from its manifest (the first-letter mark while it loads or without one).
+            ServiceLogo(url: addon.manifest.logo.flatMap { URL(string: $0) }, letter: String(addon.manifest.name.prefix(1)),
+                        size: 40, on: addon.enabled)
+                .opacity(addon.enabled ? 1 : 0.6)
             VStack(alignment: .leading, spacing: 3) {
                 Text(addon.manifest.name)
                     .font(Typo.rowTitle())

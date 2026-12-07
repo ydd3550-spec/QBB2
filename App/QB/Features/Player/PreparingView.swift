@@ -258,7 +258,9 @@ struct PreparingView: View {
                 }
             } else {
                 LoadingLine(width: 176)
-                SourcePill(number: player.sourceNumber, status: statusLine)
+                SourcePill(number: player.sourceNumber, status: statusLine,
+                           logo: player.attempt.map { ServiceLogo.addonLogo($0.addonID) } ?? nil,
+                           letter: player.attempt.map { String($0.addonName.prefix(1)) })
             }
             // Always laid out (opacity only), so nothing above it shifts when it appears.
             HStack(spacing: 8) {
@@ -417,6 +419,9 @@ private struct SourcePill: View {
     let number: Int
     /// QBB2-14: the step in words (add-ons, links found, the link being tried); empty = the old wording.
     var status: String = ""
+    /// QBB2-16: the add-on of the link being tried (its logo before the words).
+    var logo: URL? = nil
+    var letter: String? = nil
     @State private var loading = false
 
     private var words: String {
@@ -433,6 +438,7 @@ private struct SourcePill: View {
                 Circle().fill(Color.white).frame(width: 6, height: 6).opacity(o)
             }
             .frame(width: 6, height: 6)
+            if let letter { ServiceLogo(url: logo, letter: letter, size: 16) }
             // QBB2-16: one line that never leaves its capsule: the pill is at most 420 pt wide (less when the
             // screen gives less), the words shrink a little and then end in "…", in the app's own direction. The
             // words swap without animating the pill's size (the old width animation left the dot over the text).

@@ -11,6 +11,8 @@ struct ServiceLogo: View {
     var size: CGFloat = 40
     /// The letter badge's look: white when on (a connected service), dim otherwise.
     var on = false
+    /// An app's icon from the App Store (looked up once by its id, then kept).
+    var appStoreID: String? = nil
     @State private var image: UIImage?
     @Environment(\.displayScale) private var scale
 
@@ -40,12 +42,14 @@ struct ServiceLogo: View {
         }
         .frame(width: size, height: size)
         .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
-        .task(id: url) { await load() }
+        .task(id: (url?.absoluteString ?? "") + (appStoreID ?? "")) { await load() }
         .accessibilityHidden(true)
     }
 
     private func load() async {
-        guard let url, let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http" else {
+        var link = url
+        if link == nil, let id = appStoreID { link = await AppIconLookup.url(id) }
+        guard let url = link, let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http" else {
             image = nil
             return
         }
@@ -56,5 +60,35 @@ struct ServiceLogo: View {
         guard !Task.isCancelled else { return }
         LogoTone.store(raw, key)
         withAnimation(Motion.fade) { image = raw }
+    }
+}
+
+extension ServiceLogo {
+    /// A site's own icon (a debrid service), from the favicon service at 128 px, cached like any logo.
+    static func siteIcon(_ host: String?) -> URL? {
+        guard let host, !host.isEmpty else { return nil }
+        return URL(string: "https://www.google.com/s2/favicons?domain=\(host)&sz=128")
+    }
+
+    /// An add-on's manifest logo by the add-on's id (source rows, the loading pill).
+    @MainActor
+    static func addonLogo(_ addonID: String) -> URL? {
+        guard let s = AddonsStore.current?.items.first(where: { $0.manifest.id == addonID })?.manifest.logo else { return nil }
+        return URL(string: s)
+    }
+}
+
+/// QBB2-16: an App Store app's icon link, asked once from Apple's lookup and kept on the phone.
+enum AppIconLookup {
+    static func url(_ id: String) async -> URL? {
+        let key = "appicon.\(id)"
+        if let s = UserDefaults.standard.string(forKey: key) { return URL(string: s) }
+        guard let api = URL(string: "https://itunes.apple.com/lookup?id=\(id)"),
+              let (data, _) = try? await URLSession.shared.data(from: api),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let first = (json["results"] as? [[String: Any]])?.first,
+              let art = (first["artworkUrl100"] as? String) ?? (first["artworkUrl60"] as? String) else { return nil }
+        UserDefaults.standard.set(art, forKey: key)
+        return URL(string: art)
     }
 }

@@ -35,19 +35,20 @@ enum ExternalPlayer: String, CaseIterable, Identifiable {
         }
     }
 
-    /// App Store page (itms-apps), for the players not installed.
-    var store: URL? {
-        let id: String
+    /// Its App Store id (the page for the players not installed, and its icon: QBB2-16).
+    var appStoreID: String {
         switch self {
-        case .lenna: id = "6502967807"
-        case .infuse: id = "1136220934"
-        case .vlc: id = "650377962"
-        case .outplayer: id = "1449923287"
-        case .vidhub: id = "1659622164"
-        case .senplayer: id = "6443975850"
+        case .lenna: "6502967807"
+        case .infuse: "1136220934"
+        case .vlc: "650377962"
+        case .outplayer: "1449923287"
+        case .vidhub: "1659622164"
+        case .senplayer: "6443975850"
         }
-        return URL(string: "itms-apps://apps.apple.com/app/id\(id)")
     }
+
+    /// App Store page (itms-apps), for the players not installed.
+    var store: URL? { URL(string: "itms-apps://apps.apple.com/app/id\(appStoreID)") }
 
     /// The link that opens this stream in the player; the subtitle file goes along where the player takes one.
     func url(stream: URL, subtitle: URL? = nil) -> URL? {
@@ -125,7 +126,7 @@ struct ExternalPlayersPage: View {
                         .padding(.bottom, 8)
                     choice(title: L("مشغّل التطبيق"), on: prefs.externalPlayer.isEmpty, id: "players.internal") { prefs.externalPlayer = "" }
                     ForEach(installed) { p in
-                        choice(title: p.name, on: prefs.externalPlayer == p.rawValue, id: "players.\(p.rawValue)") {
+                        choice(title: p.name, on: prefs.externalPlayer == p.rawValue, id: "players.\(p.rawValue)", player: p) {
                             prefs.externalPlayer = p.rawValue
                         }
                     }
@@ -135,7 +136,9 @@ struct ExternalPlayersPage: View {
                             .foregroundStyle(Theme.text3)
                             .padding(.top, 14)
                         ForEach(missing) { p in
-                            HStack {
+                            HStack(spacing: 12) {
+                                ServiceLogo(url: nil, letter: p.name, size: 30, appStoreID: p.appStoreID)
+                                    .opacity(0.6)
                                 Text(p.name).font(Typo.rowTitle()).foregroundStyle(Theme.text3)
                                 Spacer()
                                 Button {
@@ -166,12 +169,14 @@ struct ExternalPlayersPage: View {
         .screenID("players.page")
     }
 
-    private func choice(title: String, on: Bool, id: String, action: @escaping () -> Void) -> some View {
+    private func choice(title: String, on: Bool, id: String, player: ExternalPlayer? = nil, action: @escaping () -> Void) -> some View {
         Button {
             Haptics.tick()
             action()
         } label: {
-            HStack {
+            HStack(spacing: 12) {
+                // QBB2-16: the player's own App Store icon at the start of its row.
+                if let player { ServiceLogo(url: nil, letter: player.name, size: 30, appStoreID: player.appStoreID) }
                 Text(title).font(Typo.rowTitle())
                 Spacer()
                 if on { Image(systemName: "checkmark").font(.system(size: 14, weight: .bold)) }

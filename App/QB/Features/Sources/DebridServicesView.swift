@@ -64,13 +64,8 @@ private struct DebridRow: View {
         VStack(alignment: .leading, spacing: 0) {
             Button(action: toggle) {
                 HStack(spacing: 12) {
-                    Text(service.mark)
-                        .font(.system(size: 14, weight: .heavy))
-                        .foregroundStyle(isOn ? Color.black : Theme.text2)
-                        .frame(width: 40, height: 40)
-                        .background(isOn ? Color.white : Color.white.opacity(0.12),
-                                    in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .environment(\.layoutDirection, .leftToRight)
+                    // QBB2-16: the service's own icon (its mark while it loads or when there is none).
+                    ServiceLogo(url: ServiceLogo.siteIcon(service.keyPage.host), letter: service.mark, size: 40, on: isOn)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(service.name).font(Typo.rowTitle()).foregroundStyle(Theme.text).lineLimit(1)
                         if let connected, !connected.isEmpty {
