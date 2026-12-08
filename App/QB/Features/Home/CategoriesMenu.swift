@@ -1,12 +1,15 @@
 import SwiftUI
 import QBKit
 
-/// QBB2-19 (TryBox): the التصنيفات ▾ chip opens this drop-down list under the chips, at the chip's side. Four groups:
+/// QBB2-19 (TryBox): the التصنيفات ▾ chip opens this drop-down list under the chips, at the chip's side (QBB2-20:
+/// HomeView places it below the chips and clamps its height to the screen). Four groups:
 /// the other Home pages and the language sections (red icons; a Home page opens in place and its name then shows on
 /// the chip), صندوقي and بحث, التصنيفات (every genre once) and المنصات. Scrolls when taller than the screen allows.
 /// The genre and platform pages open on Home's own stack.
 struct CategoriesMenu: View {
     let selectedFeed: HomeFeed
+    /// QBB2-20: the tallest it may be - the room Home has under the chips and above the tab bar (scrolls inside).
+    var maxHeight: CGFloat = 520
     let pickFeed: (HomeFeed) -> Void
     let close: () -> Void
     @EnvironmentObject private var app: AppState
@@ -69,7 +72,7 @@ struct CategoriesMenu: View {
         .scrollIndicators(.visible)
         .scrollBounceBehavior(.basedOnSize)
         .frame(width: Self.width)
-        .frame(maxHeight: 520)
+        .frame(maxHeight: maxHeight)
         .fixedSize(horizontal: false, vertical: true)
         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         // QBB2-19 (Liquid Glass UI Menu): dark Liquid Glass on iOS 26; the solid #262628 card with its light rim before.

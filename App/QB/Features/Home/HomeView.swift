@@ -15,10 +15,11 @@ struct HomeView: View {
     @StateObject private var lens = LensTravel()
     /// QBB2-19 (Liquid Glass UI Menu): where the التصنيفات chip is, in the header's space, so the list grows out of
     /// the chip and folds back into it. QBB2-20: kept in a plain box (writing it never redraws Home), read once when
-    /// the list opens; the list's own frame is no longer measured (see menuAnchor).
+    /// the list opens; the list's own frame is no longer measured (see layoutForMenu).
     @State private var chipGeometry = ChipGeometry()
-    /// QBB2-20: the point the list grows from, fixed when it opens (never recomputed while it moves).
-    @State private var menuAnchor: UnitPoint = .top
+    /// QBB2-20: where the list sits (its top under the chips, its tallest height, the point it grows from), worked
+    /// out once when it opens from the chip's place and the screen's size - never recomputed while it moves.
+    @State private var menuLayout = MenuLayout()
     @Environment(\.layoutDirection) private var direction
 
     private var feed: HomeFeed { HomeFeed(rawValue: feedRaw) ?? .all }
@@ -43,7 +44,32 @@ struct HomeView: View {
             }
             header
                 .zIndex(1)
+            // QBB2-20: the التصنيفات list drops DOWN from the chips. It used to hang in the header's bottom overlay,
+            // pushed under it only by an explicit .bottom alignment guide; with the padding and the pour-out
+            // transition around it the guide was lost, so the list's own bottom sat on the header's bottom and it
+            // grew upward over the title, the clock and off the top of the screen (its top rows unreachable). Now it
+            // is laid out in Home's own space: a fixed gap the height of the header, then the list at the chip's
+            // side, its height clamped to the room left above the tab bar (it scrolls inside).
+            VStack(alignment: .trailing, spacing: 0) {
+                Color.clear.frame(height: menuLayout.top).allowsHitTesting(false)
+                if showCategories {
+                    CategoriesMenu(selectedFeed: feed, maxHeight: menuLayout.maxHeight, pickFeed: { f in
+                        Haptics.tick()
+                        pick(f)
+                        closeCategories()
+                    }, close: { closeCategories() })
+                    // QBB2-19: it pours out of the chip (the edge facing it leads) and folds back into it.
+                    .transition(.pourOut(from: menuLayout.anchor))
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .padding(.horizontal, Theme.pad)
+            .allowsHitTesting(showCategories)
+            .zIndex(2)
         }
+        .coordinateSpace(.named("homeRoot"))
+        // Home's size, kept in the plain box (never redraws Home); read once when the list opens.
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { chipGeometry.rootSize = $0 }
         .onChange(of: headerVisible) { _, v in if !v { closeCategories() } }
         .onChange(of: app.tab) { _, _ in closeCategories() }
         // A genre, platform or section opened from the list: the list is closed when he comes back.
@@ -94,26 +120,18 @@ struct HomeView: View {
                 }
         }
         .animation(Motion.fade, value: headerVisible)
-        .overlay(alignment: .bottomTrailing) {
-            if showCategories {
-                CategoriesMenu(selectedFeed: feed, pickFeed: { f in
-                    Haptics.tick()
-                    lens.kick()
-                    withAnimation(Motion.snappy) { feedRaw = (feed == f ? HomeFeed.all : f).rawValue }
-                    closeCategories()
-                }, close: { closeCategories() })
-                // The list hangs from under the chips, at the chip's side (the left in Arabic).
-                .alignmentGuide(.bottom) { d in d[.top] - 6 }
-                .padding(.trailing, Theme.pad)
-                // QBB2-19: it pours out of the chip (the edge facing it leads) and folds back into it.
-                .transition(.pourOut(from: menuAnchor))
-            }
-        }
-        .coordinateSpace(.named("homeHeader"))
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { chipGeometry.headerWidth = $0 }
         // QBB2-20: no GlassEffectContainer / glassEffectID morph between the chip (inside the sideways ScrollView)
         // and the list any more - with the list measuring its own moving frame it never settled and froze Home on a
         // tap on التصنيفات. The list is still dark Liquid Glass and still pours out of the chip.
+    }
+
+    /// QBB2-20: a chip (or a Home page in the list) picked. The page swaps at once - FeedPages takes this change
+    /// with no animation - and only the white chip slides over in 0.18 s. A tap on the selected chip goes back to
+    /// the main page (everything). No travelling glass lens here any more: it held the white chip back for about
+    /// 0.6 s and, with its 0.36 s spring carried into the page swap, the new page faded in like slow motion.
+    private func pick(_ f: HomeFeed) {
+        let next: HomeFeed = feed == f ? .all : f
+        withAnimation(.easeOut(duration: 0.18)) { feedRaw = next.rawValue }
     }
 
     private func closeCategories() {
@@ -121,23 +139,22 @@ struct HomeView: View {
         withAnimation(GlassMotion.fold) { showCategories = false }
     }
 
-    /// الكل first, then أفلام / مسلسلات / عربي, التصنيفات ▾ and the other pages (QBB2-19 order). A tap on the
-    /// selected chip goes back to the main page too. Nothing is added or removed when a chip is picked, so the strip
-    /// never shifts under his finger (UI tests check it). It starts at the leading edge (right in Arabic) and only
-    /// moves when he scrolls it.
+    /// أفلام / مسلسلات / عربي, then التصنيفات ▾ (QBB2-19 order). QBB2-20: no الكل chip - with no chip selected Home
+    /// shows everything (the main page), and a tap on the selected chip goes back to it. Nothing is added or removed
+    /// when a chip is picked, so the strip never shifts under his finger (UI tests check it). It starts at the
+    /// leading edge (right in Arabic) and only moves when he scrolls it.
     private var pills: some View {
         ScrollView(.horizontal) {
             HStack(spacing: 8) {
-                // QBB2-19: reading order follows the language - الكل first (the far right in Arabic, the far left in
-                // English), then أفلام / مسلسلات / عربي, then التصنيفات ▾ (still on screen, as in TryBox), then the rest.
-                feedPill(HomeFeed.all)
+                // QBB2-19: reading order follows the language - أفلام / مسلسلات / عربي first (from the far right in
+                // Arabic, the far left in English), then التصنيفات ▾ (still on screen, as in TryBox).
                 ForEach(Array(HomeFeed.pills.prefix(3))) { f in feedPill(f) }
                 // QBB2-19 (TryBox): التصنيفات ▾ opens the drop-down; while one of its Home pages is shown, the chip
                 // carries that page's name and is the selected (white) chip.
                 let menuFeed = CategoriesMenu.menuFeeds.contains(feed)
                 Button {
                     Haptics.tick()
-                    if !showCategories { menuAnchor = anchorForMenu() }
+                    if !showCategories { menuLayout = layoutForMenu() }
                     withAnimation(showCategories ? GlassMotion.fold : GlassMotion.pour) { showCategories.toggle() }
                 } label: {
                     CategoryPill(title: menuFeed ? feed.title : L("التصنيفات"), selected: menuFeed && !lens.moving, menu: true, drawsSelection: false)
@@ -158,7 +175,7 @@ struct HomeView: View {
                 .buttonStyle(JellyPressStyle(haptic: false))
                 .accessibilityIdentifier("pill.categories")
                 .accessibilityAddTraits(menuFeed ? .isSelected : [])
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("homeHeader")) } action: { chipGeometry.chip = $0 }
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("homeRoot")) } action: { chipGeometry.chip = $0 }
             }
             .padding(.horizontal, Theme.pad)
         }
@@ -170,10 +187,9 @@ struct HomeView: View {
     private func feedPill(_ f: HomeFeed) -> some View {
         Button {
             Haptics.tick()
-            lens.kick()
-            withAnimation(lens.moving ? GlassMotion.lens : Motion.snappy) { feedRaw = (feed == f ? HomeFeed.all : f).rawValue }
+            pick(f)
         } label: {
-            CategoryPill(title: f == .all ? L("الكل") : f.title, selected: feed == f && !lens.moving, drawsSelection: false)
+            CategoryPill(title: f.title, selected: feed == f && !lens.moving, drawsSelection: false)
                 .lensMagnified(feed == f && lens.moving)
                 .background {
                     if feed == f {
@@ -201,27 +217,41 @@ struct HomeView: View {
         }
     }
 
-    /// The chip's centre in the list's own space: the point the list grows out of. QBB2-20: worked out only from
-    /// the chip and where the list is laid out (trailing edge, under the chips, its fixed width) - never from the
-    /// list's measured frame. That frame includes the list's own grow transform, so feeding it back into the
-    /// transition's anchor made every pass move the frame again (at the first frame the scale is 0.08 x 0.05, so each
-    /// pass multiplied the error by about 11 sideways and 19 up/down) and SwiftUI never finished the update.
-    private func anchorForMenu() -> UnitPoint {
+    /// Where the list goes, worked out once when it opens. QBB2-20: only from the chip's place and Home's size, in
+    /// Home's own space (its top is under the status bar) - never from the list's measured frame. That frame includes
+    /// the list's own grow transform, so feeding it back into the transition's anchor made every pass move the frame
+    /// again and SwiftUI never finished the update (the freeze). The top is just under the chips (never above the
+    /// top of Home's safe area); the height is what is left above the floating tab bar (scrolls inside).
+    private func layoutForMenu() -> MenuLayout {
         let chip = chipGeometry.chip
-        guard chip.width > 0 else { return .top }
+        let root = chipGeometry.rootSize
+        let measured = chip.width > 0 && chip.height > 0
+        let top: CGFloat = measured ? max(chip.maxY + CGFloat(8), CGFloat(0)) : HomeView.headerHeight
+        // The floating tab bar (TabBarSpacer's 84 pt) and a small gap stay clear.
+        let bottomReserve: CGFloat = CGFloat(84) + CGFloat(8)
+        let room: CGFloat = root.height > 0 ? root.height - top - bottomReserve : CGFloat(520)
+        let maxHeight: CGFloat = min(max(room, CGFloat(160)), CGFloat(520))
+        guard measured, root.width > 0 else { return MenuLayout(top: top, maxHeight: maxHeight, anchor: .top) }
         let w: CGFloat = CategoriesMenu.width
-        let minX: CGFloat = direction == .rightToLeft ? Theme.pad : chipGeometry.headerWidth - Theme.pad - w
-        let minY: CGFloat = chip.maxY + CGFloat(12)
+        let minX: CGFloat = direction == .rightToLeft ? Theme.pad : root.width - Theme.pad - w
         let x: CGFloat = (chip.midX - minX) / w
-        let y: CGFloat = (chip.midY - minY) / CGFloat(400)
-        return UnitPoint(x: min(max(x, CGFloat(0)), CGFloat(1)), y: min(max(y, CGFloat(-0.2)), CGFloat(0)))
+        let y: CGFloat = (chip.midY - top) / maxHeight
+        let anchor = UnitPoint(x: min(max(x, CGFloat(0)), CGFloat(1)), y: min(max(y, CGFloat(-0.2)), CGFloat(0)))
+        return MenuLayout(top: top, maxHeight: maxHeight, anchor: anchor)
     }
+}
+
+/// QBB2-20: the التصنيفات list's place, fixed when it opens.
+private struct MenuLayout {
+    var top: CGFloat = HomeView.headerHeight
+    var maxHeight: CGFloat = 520
+    var anchor: UnitPoint = .top
 }
 
 /// QBB2-20: the التصنيفات chip's place, written by onGeometryChange without redrawing Home (a class held in @State).
 private final class ChipGeometry {
     var chip: CGRect = .zero
-    var headerWidth: CGFloat = 0
+    var rootSize: CGSize = .zero
 }
 
 /// Whether Home sits at its top (hero under the status bar). The status bar shade stays out of the way then, so the
@@ -343,6 +373,12 @@ private struct FeedPages: View {
                         .environment(\.zoomScope, f == selected ? "" : "off.\(f)")
                 }
             }
+        }
+        // QBB2-20: a chip tap swaps the page at once. The tap's animation (the white chip's short slide) never
+        // reaches the pages, so the new page is not faded/sprung in like slow motion.
+        .transaction(value: selected) { t in
+            t.animation = nil
+            t.disablesAnimations = true
         }
         .onAppear { keep(selected) }
         .onChange(of: selected) { _, f in

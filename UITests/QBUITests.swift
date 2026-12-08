@@ -333,7 +333,9 @@ final class QBUITests: XCTestCase {
         // Pills switch Home in place. QBB2-8: the strip starts at the right edge in Arabic.
         scrollToTop()
         let winAr = app.windows.firstMatch.frame
-        let firstAr = wait("pill.all").frame
+        // QBB2-20: no الكل chip - أفلام is first; with no chip selected Home shows everything.
+        XCTAssertFalse(el("pill.all").exists, "the الكل chip is gone")
+        let firstAr = wait("pill.movies").frame
         XCTAssertTrue(firstAr.maxX <= winAr.maxX && firstAr.maxX > winAr.maxX - 40, "the strip starts at the right edge in Arabic: \(firstAr)")
         for p in ["movies", "series", "arabic", "anime", "korean", "kids"] {
             tapPill(p)
@@ -359,8 +361,10 @@ final class QBUITests: XCTestCase {
         scrollToTop()
         dismissSheet()
         _ = gone("details")
-        tapPill("all")
+        // QBB2-20: a tap on the selected chip (مسلسلات) goes back to the main page (no الكل chip any more).
+        tapPill("series")
         sleep(1)
+        XCTAssertFalse(el("pill.series").isSelected, "a tap on the selected chip deselects it")
 
         // Genres once in the التصنيفات drop-down (QBB2-19, TryBox): each name once.
         tapPill("categories")
@@ -525,7 +529,8 @@ final class QBUITests: XCTestCase {
         // QBB2-8: the pill strip starts at the leading (left) edge in English and never scrolls by itself; a tapped
         // pill stays where it was and fully on screen.
         let win = app.windows.firstMatch.frame
-        let first = wait("pill.all").frame
+        // QBB2-20: no All chip - Movies is first.
+        let first = wait("pill.movies").frame
         XCTAssertTrue(first.minX >= win.minX && first.minX < win.minX + 40, "the strip starts at the left edge in English: \(first)")
         for p in ["movies", "series", "arabic"] {
             tapPill(p)
@@ -536,8 +541,10 @@ final class QBUITests: XCTestCase {
             XCTAssertTrue(after.minX >= win.minX && after.maxX <= win.maxX, "the selected pill \(p) is fully on screen: \(after)")
             shot("pills-en-\(p)")
         }
-        tapPill("all")
+        // QBB2-20: a tap on the selected chip (Arabic) goes back to the main page (no All chip any more).
+        tapPill("arabic")
         sleep(2)
+        XCTAssertFalse(el("pill.arabic").isSelected, "a tap on the selected chip deselects it")
         // Home scrolled a little: the hero picture still shows up to the top (only a light shade under the clock).
         app.swipeUp(velocity: .slow)
         sleep(2)
