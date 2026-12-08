@@ -85,6 +85,39 @@ public struct WatchHistory: Codable, Hashable, Sendable {
         }
     }
 
+    // MARK: QBB2-27 (item 69): episode marks
+
+    /// The episode counts as watched: he marked it (one by one or with its whole season) or watched it to the end.
+    public func isWatched(key: PlaybackKey) -> Bool {
+        entries.contains { $0.key == key && $0.finished }
+    }
+
+    /// Marks these episodes of one season as watched (an episode he is in the middle of keeps its place, marked).
+    /// Returns how many were not marked before.
+    @discardableResult
+    public mutating func markEpisodes(_ item: MediaItem, season: Int, episodes: [(number: Int, name: String?)],
+                                      at date: Date = Date()) -> Int {
+        var added = 0
+        for ep in episodes {
+            let key = PlaybackKey(tmdbID: item.tmdbID, kind: item.kind, season: season, episode: ep.number)
+            if let i = entries.firstIndex(where: { $0.key == key }) {
+                if !entries[i].finished { added += 1 }
+                entries[i].marked = true
+                entries[i].updated = date
+            } else {
+                entries.append(Entry(item: item, season: season, episode: ep.number, episodeName: ep.name,
+                                     position: 0, duration: 0, updated: date, marked: true))
+                added += 1
+            }
+        }
+        return added
+    }
+
+    /// Puts back an earlier copy (the undo of "Mark Season as Watched").
+    public mutating func restore(_ snapshot: WatchHistory) {
+        entries = snapshot.entries
+    }
+
     /// Takes the title out of the lists (the × on a card).
     public mutating func remove(_ item: MediaItem) {
         entries.removeAll { $0.item.id == item.id }
