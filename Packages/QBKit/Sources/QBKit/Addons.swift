@@ -424,6 +424,57 @@ public final class AddonClient: @unchecked Sendable {
     public func streams(_ addon: InstalledAddon, type: String, id: String, timeout: TimeInterval = 15,
                         torrents: Bool = false) async throws -> [AddonStream] {
         guard let url = AddonLink.streamURL(manifest: addon.manifestURL, type: type, id: id) else { throw AddonError.badLink }
+        // QBB2-25: a list warmed a moment ago (he rested on the card) is used once, instead of asking again.
+        if let warmed = takeWarm(Self.warmKey(url, torrents)) { return warmed }
+        return try await fetchStreams(url, addon: addon, timeout: timeout, torrents: torrents)
+    }
+
+    // MARK: QBB2-25 warm-up
+
+    /// How long a warmed list stays usable (add-on links can expire; kept short).
+    public static let warmLife: TimeInterval = 180
+    private let warmLock = NSLock()
+    private var warmed: [String: (at: Date, streams: [AddonStream])] = [:]
+    private var warming: [String: Task<[AddonStream]?, Never>] = [:]
+
+    static func warmKey(_ url: URL, _ torrents: Bool) -> String { url.absoluteString + (torrents ? "#t" : "") }
+
+    /// Asks one add-on for a title's links in the background and keeps the answer for the next `streams` call with
+    /// the same add-on, id and torrent choice (used once, within `warmLife`). A second warm-up of the same list, or
+    /// one already kept, does nothing.
+    public func warmStreams(_ addon: InstalledAddon, type: String, id: String, timeout: TimeInterval = 10, torrents: Bool = false) async {
+        guard let url = AddonLink.streamURL(manifest: addon.manifestURL, type: type, id: id) else { return }
+        let key = Self.warmKey(url, torrents)
+        let task: Task<[AddonStream]?, Never>? = warmLock.withLock {
+            if let w = warmed[key], Date().timeIntervalSince(w.at) < Self.warmLife { return nil }
+            if warming[key] != nil { return nil }
+            let t = Task { [self] () -> [AddonStream]? in
+                try? await self.fetchStreams(url, addon: addon, timeout: timeout, torrents: torrents)
+            }
+            warming[key] = t
+            return t
+        }
+        guard let task else { return }
+        let result = await task.value
+        warmLock.withLock {
+            warming[key] = nil
+            if let result { warmed[key] = (Date(), result) }
+            // Old entries go (bounded memory).
+            let now = Date()
+            warmed = warmed.filter { now.timeIntervalSince($0.value.at) < Self.warmLife }
+        }
+    }
+
+    /// A kept list, removed as it is taken. A warm-up still running is not waited for (a slow add-on never adds
+    /// its wait to Play's own ask).
+    private func takeWarm(_ key: String) -> [AddonStream]? {
+        warmLock.withLock {
+            guard let w = warmed.removeValue(forKey: key), Date().timeIntervalSince(w.at) < Self.warmLife else { return nil }
+            return w.streams
+        }
+    }
+
+    private func fetchStreams(_ url: URL, addon: InstalledAddon, timeout: TimeInterval, torrents: Bool) async throws -> [AddonStream] {
         var request = URLRequest(url: url, timeoutInterval: timeout)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         let data: Data, status: Int
