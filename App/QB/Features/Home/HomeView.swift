@@ -229,8 +229,8 @@ struct HomeView: View {
         let root = chipGeometry.rootSize
         let measured = chip.width > 0 && chip.height > 0
         let top: CGFloat = measured ? max(chip.maxY + CGFloat(8), CGFloat(0)) : HomeView.headerHeight
-        // The floating tab bar (TabBarSpacer's 84 pt) and a small gap stay clear.
-        let bottomReserve: CGFloat = CGFloat(84) + CGFloat(8)
+        // The floating tab bar (TabBarSpacer's height) and a small gap stay clear.
+        let bottomReserve: CGFloat = TabBarSpacer.height + CGFloat(8)
         let room: CGFloat = root.height > 0 ? root.height - top - bottomReserve : CGFloat(520)
         let maxHeight: CGFloat = min(max(room, CGFloat(160)), CGFloat(520))
         guard measured, root.width > 0 else { return MenuLayout(top: top, maxHeight: maxHeight, anchor: .top) }

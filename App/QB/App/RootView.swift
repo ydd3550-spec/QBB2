@@ -87,6 +87,9 @@ struct RootView: View {
                     // rows reachable) and the bar bends whatever passes behind it.
                     QTabBar(selection: $app.tab) { app.reselect($0) }
                         .ignoresSafeArea(.keyboard, edges: .bottom)
+                        // QBB2-26 (compact): the bar floats 14 pt above the screen's bottom edge (iOS 26 style, inside
+                        // the screen's corner curve) instead of on top of the home-indicator inset.
+                        .ignoresSafeArea(.container, edges: .bottom)
                         .transition(.opacity)
                 }
             }
@@ -240,7 +243,10 @@ struct QTabBar: View {
     /// QBB2-19 (Liquid Glass UI Tabs): while the pill travels it is a clear lens that magnifies the tab under it.
     @StateObject private var lens = LensTravel()
 
-    static let height: CGFloat = 60
+    /// QBB2-26 (compact): 54 pt high (was 60), 10 pt between icon and name, 14 pt from the screen's bottom edge.
+    static let height: CGFloat = 54
+    static let iconLabelGap: CGFloat = 10
+    static let bottomMargin: CGFloat = 14
 
     /// QBB2-21: the glass lens glides on the unified spring (0.36 / 0.86; QBB2-19 had a 0.62 jelly bounce) and
     /// stretches a little sideways while it travels (lensStretched). A tap on another tab mid-glide retargets the same
@@ -265,19 +271,21 @@ struct QTabBar: View {
                         }
                     }
                 } label: {
-                    VStack(spacing: 2) {
+                    VStack(spacing: Self.iconLabelGap) {
                         Image(systemName: tab.icon)
                             .symbolVariant(active ? .fill : .none)
-                            .font(.system(size: 17, weight: .semibold))
+                            .font(.system(size: 16, weight: .semibold))
                             .contentTransition(.symbolEffect(.replace))
                             .symbolEffect(.bounce.down, options: .speed(1.6), value: active)
-                            .frame(height: 20)
+                            .frame(height: 16)
                         Text(tab.title)
                             .font(.system(size: 10, weight: .semibold))
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
                     }
-                    .foregroundStyle(active ? Theme.red : Color.white)
+                    // QBB2-26: red is kept for primary actions only - the selected tab is full white on its glass lens,
+                    // the others 70 % white.
+                    .foregroundStyle(active ? Color.white : Theme.text2)
                     .frame(maxWidth: .infinity)
                     .frame(height: Self.height - 10)
                     // QBB2-20: on iOS 26 the selected tab's icon and name are the CONTENT of the indicator's glass
@@ -305,7 +313,7 @@ struct QTabBar: View {
         .liquidGlass(Capsule(style: .continuous), interactive: true)
         .modifier(TabBarFallbackShadow())
         .padding(.horizontal, 18)
-        .padding(.bottom, 2)
+        .padding(.bottom, Self.bottomMargin)
     }
 }
 
@@ -333,8 +341,8 @@ private struct TabIndicator: ViewModifier {
         if #available(iOS 26.0, *) {
             if active {
                 content
-                    .glassEffect(moving ? Glass.clear.tint(Theme.red.opacity(0.10)).interactive()
-                                        : Glass.regular.tint(Theme.red.opacity(0.18)).interactive(),
+                    .glassEffect(moving ? Glass.clear.interactive()
+                                        : Glass.regular.tint(Color.white.opacity(0.10)).interactive(),
                                  in: Capsule(style: .continuous))
                     .glassEffectID("indicator", in: ns)
             } else {
@@ -345,7 +353,7 @@ private struct TabIndicator: ViewModifier {
                 if active {
                     ZStack {
                         SiteGlass(shape: Capsule(style: .continuous))
-                        Capsule(style: .continuous).fill(Theme.redWash).opacity(0.5)
+                        Capsule(style: .continuous).fill(Color.white.opacity(0.08))
                     }
                     .matchedGeometryEffect(id: "indicator", in: ns)
                 }
@@ -384,11 +392,13 @@ extension View {
     }
 }
 
-/// Space at the end of a page: clears the floating tab bar (QBB2-17: its 60pt plus a margin) on a tab page, or just a small
-/// margin inside a card, where there is no tab bar. The scroll view already keeps clear of the home indicator.
+/// Space at the end of a page: clears the floating tab bar on a tab page, or just a small margin inside a card, where
+/// there is no tab bar. The scroll view already keeps clear of the home indicator. QBB2-26: the bar is 54 pt and sits
+/// 14 pt from the screen's edge (its top 68 pt up), so 76 pt clears it on every iPhone (was 84 for the 60 pt bar).
 struct TabBarSpacer: View {
     @Environment(\.inCard) private var inCard
-    var body: some View { Color.clear.frame(height: inCard ? 16 : 84) }
+    static let height: CGFloat = 76
+    var body: some View { Color.clear.frame(height: inCard ? 16 : Self.height) }
 }
 
 private struct InCardKey: EnvironmentKey {
