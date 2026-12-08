@@ -410,6 +410,8 @@ private struct FeedPage: View {
     /// QBB2-14: whether the hero is on screen and whether the page is moving live in a small object that only the
     /// hero watches (held, not watched, here), so the start and end of every scroll no longer rebuild the page.
     @State private var scroll = FeedScroll()
+    /// QBB2-21: how far Home is pulled down past its top (only the hero's stretch wrapper watches it).
+    @State private var pull = PullStretch()
 
     init(feed: HomeFeed, tmdb: TMDBClient, saved: [MediaItem], active: Bool, headerVisible: Binding<Bool>) {
         self.feed = feed
@@ -422,7 +424,11 @@ private struct FeedPage: View {
         ScrollView(.vertical) {
             LazyVStack(alignment: .leading, spacing: Theme.rowGap) {
                 // QBB2-17: the hero card sits under the pinned header, inset from the edges.
-                FeedHero(model: model, active: active && app.tab == .home, scroll: scroll)
+                // QBB2-21: pulled down at the top, the hero card stretches with the rubber-band and springs back
+                // with it (PullStretch; capped so the card never runs far past the screen edges).
+                PullStretchView(pull, shape: AnyShape(HeroCarousel.shape), maxScale: CGFloat(1.15)) {
+                    FeedHero(model: model, active: active && app.tab == .home, scroll: scroll)
+                }
                     .padding(.horizontal, 20)
                     .padding(.top, HomeView.headerHeight)
                 picksRow
@@ -455,6 +461,7 @@ private struct FeedPage: View {
             geo.contentOffset.y + geo.contentInsets.top
         } action: { _, y in
             guard active else { return }
+            pull.update(offsetY: y)
             let top = y < 60
             if top != headerVisible { headerVisible = top }
             let heroVisible = y < 360

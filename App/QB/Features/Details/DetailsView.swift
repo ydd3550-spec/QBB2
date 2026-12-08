@@ -32,6 +32,8 @@ private struct DetailsContent: View {
     @Environment(\.openURL) private var openURL
     @ObservedObject private var policy = AutoplayPolicy.shared
     @State private var storyExpanded = false
+    /// QBB2-21: how far the page is pulled (or bounced) down past its top; only the backdrop's stretch watches it.
+    @State private var pull = PullStretch()
     /// Tap → page on screen, measured in the app (read by the UI latency test).
     @State private var openMs: Int?
     @State private var showRest = false
@@ -119,6 +121,13 @@ private struct DetailsContent: View {
             } action: { _, on in
                 if on != headerOnScreen { headerOnScreen = on }
             }
+            // QBB2-21: the backdrop stretches when the page goes past its top (a fling that bounces at the top; a
+            // slow pull at the top is the card's own swipe-down-to-close, which holds the page at its top).
+            .onScrollGeometryChange(for: CGFloat.self) { g in
+                g.contentOffset.y + g.contentInsets.top
+            } action: { _, y in
+                pull.update(offsetY: y)
+            }
         }
         .background(Theme.bg.ignoresSafeArea())
         .toolbarBackground(.hidden, for: .navigationBar)
@@ -177,23 +186,31 @@ private struct DetailsContent: View {
     private func header(w: CGFloat) -> some View {
         let h = (w * 9 / 16).rounded()
         return ZStack {
-            Theme.placeholder
-            RemoteImage(path: item.backdropPath ?? model.item.backdropPath, kind: .backdrop, width: w, height: h,
-                        quality: .original(decodeScale: 1))
+            // QBB2-21: the picture (backdrop, trailer, shade) is clipped to its box and stretches as one piece when the
+            // page is pulled past its top; the buttons over it keep their size.
+            PullStretchView(pull, shape: AnyShape(Rectangle())) {
+                ZStack {
+                    Theme.placeholder
+                    RemoteImage(path: item.backdropPath ?? model.item.backdropPath, kind: .backdrop, width: w, height: h,
+                                quality: .original(decodeScale: 1))
+                        .frame(width: w, height: h)
+                        .accessibilityHidden(true)
+                    if loading { Color.clear.shimmer() }
+                    if let key = trailerKey {
+                        TrailerLayer(key: key, engine: engine)
+                            .frame(width: w, height: h)
+                            .id(key)
+                    }
+                    LinearGradient(stops: [.init(color: .black.opacity(0.45), location: 0),
+                                           .init(color: .clear, location: 0.35),
+                                           .init(color: .clear, location: 0.75),
+                                           .init(color: .black.opacity(0.6), location: 1)],
+                                   startPoint: .top, endPoint: .bottom)
+                        .allowsHitTesting(false)
+                }
                 .frame(width: w, height: h)
-                .accessibilityHidden(true)
-            if loading { Color.clear.shimmer() }
-            if let key = trailerKey {
-                TrailerLayer(key: key, engine: engine)
-                    .frame(width: w, height: h)
-                    .id(key)
+                .clipped()
             }
-            LinearGradient(stops: [.init(color: .black.opacity(0.45), location: 0),
-                                   .init(color: .clear, location: 0.35),
-                                   .init(color: .clear, location: 0.75),
-                                   .init(color: .black.opacity(0.6), location: 1)],
-                           startPoint: .top, endPoint: .bottom)
-                .allowsHitTesting(false)
             VStack {
                 HStack(spacing: 4) {
                     CircleButton(icon: "xmark", size: 32) { closeCard() }
@@ -217,7 +234,8 @@ private struct DetailsContent: View {
             .padding(.bottom, 4)
         }
         .frame(width: w, height: h)
-        .clipped()
+        // QBB2-21: not clipped here any more (the picture clips itself), so its stretch can grow up into the pull.
+        .zIndex(1)
         .overlay(alignment: .bottom) { Rectangle().fill(Theme.red).frame(height: 2).opacity(trailerKey != nil && engine.visible ? 1 : 0) }
         .animation(Motion.fade, value: engine.visible)
     }
