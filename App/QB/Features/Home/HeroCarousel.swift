@@ -203,6 +203,10 @@ struct HeroCarousel: View {
             info(item, w: w)
                 .padding(.horizontal, 16)
                 .padding(.bottom, 14)
+                // QBB2-21: subtle depth while a card slides - its logo, awards and buttons trail the card by up to
+                // 28 pt, so they read as floating a little above the poster. The card (poster, logo, buttons) still
+                // pages as one whole card; at rest nothing is offset. Reduce Motion: none.
+                .modifier(HeroDepthParallax())
                 .visualEffect { content, proxy in
                     // Fades as Home scrolls up (the vertical page, not the sideways pager).
                     let y = proxy.frame(in: .scrollView(axis: .vertical)).minY
@@ -574,4 +578,18 @@ struct LogoReveal<Content: View>: View {
 /// QBB2-20: the hero pager's last offset, written on every scroll frame without redrawing the hero.
 private final class PagerOffset {
     var x: CGFloat = 0
+}
+
+
+/// QBB2-21: the hero card's foreground trails the card while the pager moves (render-only, no state).
+private struct HeroDepthParallax: ViewModifier {
+    func body(content: Content) -> some View {
+        if Motion.reduceMotion {
+            content
+        } else {
+            content.scrollTransition(.interactive, axis: .horizontal) { view, phase in
+                view.offset(x: CGFloat(phase.value) * CGFloat(-28))
+            }
+        }
+    }
 }
