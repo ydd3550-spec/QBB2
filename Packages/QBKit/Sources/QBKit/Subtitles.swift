@@ -215,11 +215,27 @@ public struct SubtitleSettings: Codable, Hashable, Sendable {
 
     public static let step = 0.25
     public static let limit = 3.0
+    /// QBB2-22: the player's أبكر / أخّر buttons move half a second per press (quarter steps still read back).
+    public static let quickStep = 0.5
+
+    /// QBB2-22: his own text size on top of the size choice (0.7 ... 1.6, steps of 0.1; 1 = as the size says).
+    public var textScale: Double = 1 { didSet { textScale = Self.clampScale(textScale) } }
+    /// The text size drawn, in landscape points.
+    public var points: Double { size.points * textScale }
+    public static let scaleRange: ClosedRange<Double> = 0.7...1.6
+    static func clampScale(_ v: Double) -> Double {
+        guard v.isFinite else { return 1 }
+        return (min(scaleRange.upperBound, max(scaleRange.lowerBound, v)) * 10).rounded() / 10
+    }
+    public mutating func biggerText() { textScale = Self.clampScale(textScale + 0.1) }
+    public mutating func smallerText() { textScale = Self.clampScale(textScale - 0.1) }
 
     public init() {}
 
     public mutating func later() { offset = min(Self.limit, ((offset + Self.step) * 4).rounded() / 4) }
     public mutating func earlier() { offset = max(-Self.limit, ((offset - Self.step) * 4).rounded() / 4) }
+    /// QBB2-22: half a second later / earlier (the player's buttons).
+    public mutating func nudge(_ delta: Double) { setOffset(offset + delta) }
     public mutating func resetOffset() { offset = 0 }
     public mutating func setOffset(_ v: Double) { offset = max(-Self.limit, min(Self.limit, (v * 4).rounded() / 4)) }
 
@@ -232,7 +248,7 @@ public struct SubtitleSettings: Codable, Hashable, Sendable {
         return body
     }
 
-    private enum CodingKeys: String, CodingKey { case size, style, language, color, lift, boxOpacity }
+    private enum CodingKeys: String, CodingKey { case size, style, language, color, lift, boxOpacity, textScale }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -242,6 +258,7 @@ public struct SubtitleSettings: Codable, Hashable, Sendable {
         color = (try? c.decode(TextColor.self, forKey: .color)) ?? .white
         lift = Self.clamp((try? c.decode(Double.self, forKey: .lift)) ?? 0)
         boxOpacity = min(1, max(0.2, (try? c.decode(Double.self, forKey: .boxOpacity)) ?? 0.72))
+        textScale = Self.clampScale((try? c.decode(Double.self, forKey: .textScale)) ?? 1)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -252,6 +269,7 @@ public struct SubtitleSettings: Codable, Hashable, Sendable {
         try c.encode(color, forKey: .color)
         try c.encode(lift, forKey: .lift)
         try c.encode(boxOpacity, forKey: .boxOpacity)
+        try c.encode(textScale, forKey: .textScale)
     }
 }
 

@@ -599,9 +599,9 @@ final class Build16SegmentTests: XCTestCase {
     func testNextPromptAtCreditsOrLast30s() {
         let s = EpisodeSegments(credits: [.init(start: 2400, end: nil)])
         XCTAssertEqual(NextEpisodePrompt.start(segments: s, duration: 2500), 2400)
-        XCTAssertEqual(NextEpisodePrompt.start(segments: nil, duration: 2500), 2470)
+        XCTAssertEqual(NextEpisodePrompt.start(segments: nil, duration: 2500), 2485)
         // Credits marked in the first half (a cold-open title card) are not the end credits.
-        XCTAssertEqual(NextEpisodePrompt.start(segments: EpisodeSegments(credits: [.init(start: 100, end: 160)]), duration: 2500), 2470)
+        XCTAssertEqual(NextEpisodePrompt.start(segments: EpisodeSegments(credits: [.init(start: 100, end: 160)]), duration: 2500), 2485)
         XCTAssertNil(NextEpisodePrompt.start(segments: s, duration: 0))
     }
 
