@@ -10,7 +10,7 @@ import QBKit
 // MARK: - Trending searches (item 59)
 
 /// "الأكثر رواجًا الآن": TMDB's trending list for today mixed with today's most popular Arabic series and films,
-/// numbered, with an arrow against yesterday's list kept on the phone. A tap searches the title.
+/// numbered, with an arrow against the list of the last day he opened Search (kept on the phone). A tap searches the title.
 struct TrendingSearchesSection: View {
     let onPick: (String) -> Void
     @EnvironmentObject private var app: AppState
@@ -22,7 +22,7 @@ struct TrendingSearchesSection: View {
             if !items.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     SectionHeader(title: L("الأكثر رواجًا الآن"))
-                    Text(L("حسب شعبية TMDB اليوم بالسعودية والعالم العربي، والأسهم مقارنة بأمس"))
+                    Text(L("حسب شعبية TMDB اليوم مع الأعمال العربية، والأسهم مقارنة بآخر يوم فتحت فيه البحث"))
                         .font(Typo.caption())
                         .foregroundStyle(Theme.text3)
                         .fixedSize(horizontal: false, vertical: true)
