@@ -88,6 +88,7 @@ struct SettingsView: View {
     }
 
     @ObservedObject private var prefs = PlaybackPrefs.shared
+    @AppStorage(CinemaCalibrationLayer.key) private var cinemaCalibration = false
 
     /// QBB2-13: the new language is applied without animation (the whole app is rebuilt for it; inside the segment's
     /// animation every screen cross-faded, a visible hitch), and Settings stays open over the rebuilt app (QBB2-20: it
@@ -189,6 +190,12 @@ struct SettingsView: View {
                         }
                         .buttonStyle(FlatPressStyle())
                         .accessibilityIdentifier("settings.player")
+                        divider
+                        // QBB2-27 (item 94): a warm tint and a slight dim over the picture for a dark room.
+                        row(icon: "moon.stars", title: L("تعديل الألوان الليلي")) {
+                            QSwitch(on: cinemaCalibration) { cinemaCalibration.toggle() }
+                                .accessibilityIdentifier("settings.cinemaCalibration")
+                        }
                     }
                     group(L("الترجمة")) {
                         stackedRow(icon: "captions.bubble", title: L("لغة الترجمة"), detail: nil) {

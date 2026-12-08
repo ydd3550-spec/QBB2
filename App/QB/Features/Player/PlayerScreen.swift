@@ -52,6 +52,7 @@ struct PlayerScreen: View {
             EngineSurface(container: player.container)
                 .ignoresSafeArea()
                 .accessibilityHidden(true)
+            CinemaCalibrationLayer()   // QBB2-27 (item 94): night colours, when on in Settings
             if player.phase == .playing {
                 gestureLayer
                 SubtitleOverlay(text: player.subtitleLine, settings: subtitlePrefs.settings, raised: controls)
@@ -365,6 +366,8 @@ struct PlayerScreen: View {
             }
             .layoutPriority(-1)
             Spacer(minLength: 12)
+            SpatialAudioBadge()   // QBB2-27 (item 95)
+            MomentBookmarkButton(request: request, player: player)   // QBB2-27 (item 99)
             NetworkPill(speed: player.netSpeed, ahead: player.netAhead, warn: player.stallSoon, busy: player.refreshing) { player.refresh() }
                 .fixedSize()
             toolGroup

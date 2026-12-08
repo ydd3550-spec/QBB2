@@ -168,6 +168,7 @@ struct SearchView: View {
                     .padding(.horizontal, Theme.pad)
             }
         }
+        TrendingSearchesSection { q in query = q }   // QBB2-27 (item 59)
         if !suggested.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 SectionHeader(title: L("مسلسلات وأفلام مقترحة"))
