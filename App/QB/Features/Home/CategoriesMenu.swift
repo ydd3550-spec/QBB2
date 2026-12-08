@@ -81,7 +81,9 @@ struct CategoriesMenu: View {
             RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color(red: 38 / 255, green: 38 / 255, blue: 40 / 255))
         }
         .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Color.white.opacity(0.10), lineWidth: Theme.hair))
-        .shadow(color: .black.opacity(0.5), radius: 24, x: 0, y: 12)
+        // QBB2-21 (keep glass light): the big drop shadow only before iOS 26 - over system glass it forces an
+        // off-screen pass every frame of the pour and flattens the glass; the system glass casts its own depth.
+        .modifier(GlassFallbackShadow(radius: CGFloat(24), y: CGFloat(12)))
         .screenID("genres.panel")
         .task { await load() }
     }

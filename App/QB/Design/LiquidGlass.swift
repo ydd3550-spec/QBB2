@@ -76,3 +76,18 @@ struct JellyPressStyle: ButtonStyle {
         return false
     }
 }
+
+/// QBB2-21: a drop shadow for the frosted fallback only. On iOS 26 the system glass draws its own depth, and a
+/// .shadow over glass renders it off screen and flattens it (see the tab bar, QBB2-20).
+struct GlassFallbackShadow: ViewModifier {
+    var radius: CGFloat
+    var y: CGFloat
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content
+        } else {
+            content.shadow(color: .black.opacity(0.5), radius: radius, x: 0, y: y)
+        }
+    }
+}
