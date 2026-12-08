@@ -1273,4 +1273,50 @@ final class QBUITests: XCTestCase {
         XCTAssertFalse(el("mybox.continueRow").exists)
         shot("mybox-after-clear")
     }
+
+    // MARK: 9. QBB2-24 profiles: add a Kids profile, parent PIN, Kids Home, back with the PIN
+
+    func test9_ProfilesKidsAndPIN() {
+        launch(language: "ar")
+        waitHome()
+        tap("profile.switcher")
+        wait("profile.panel")
+        wait("profile.item.main")
+        shot("profiles-panel")
+        tap("profile.add")
+        let name = wait("profile.name")
+        name.tap()
+        name.typeText("Kids")
+        tap("profile.kids")
+        shot("profiles-new-kids")
+        tap("profile.save")
+        let kidsItem = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier BEGINSWITH 'profile.item.p'")).firstMatch
+        XCTAssertTrue(kidsItem.waitForExistence(timeout: 5), "new profile in the panel")
+        // Parent PIN 1234 (asked twice).
+        tap("profile.pin")
+        tap("profile.pin.set")
+        for k in ["1", "2", "3", "4"] { tap("profile.pin.key.\(k)") }
+        for k in ["1", "2", "3", "4"] { tap("profile.pin.key.\(k)") }
+        wait("profile.item.main", 5)
+        shot("profiles-pin-set")
+        // Into the Kids profile: no search tab, no settings, its own Home.
+        kidsItem.tap()
+        wait("kids.home", 20)
+        XCTAssertFalse(el("tab.search").exists, "no search in Kids")
+        XCTAssertFalse(el("home.settings").exists, "no settings in Kids")
+        shot("kids-home")
+        // Leaving asks the PIN: a wrong one keeps Kids, the right one opens the main profile.
+        tap("profile.switcher")
+        XCTAssertFalse(el("profile.add").exists, "no editing from Kids")
+        tap("profile.item.main")
+        wait("profile.pin.pad", 5)
+        for k in ["0", "0", "0", "0"] { tap("profile.pin.key.\(k)") }
+        XCTAssertTrue(el("profile.pin.pad").exists)
+        shot("kids-pin-wrong")
+        for k in ["1", "2", "3", "4"] { tap("profile.pin.key.\(k)") }
+        waitHome()
+        XCTAssertTrue(el("tab.search").exists)
+        shot("profiles-back-main")
+    }
 }

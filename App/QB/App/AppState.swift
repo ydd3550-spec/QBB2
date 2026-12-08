@@ -74,6 +74,8 @@ final class AppState: ObservableObject {
         L10n.set(lang)
         language = lang
         tab = AppTab(rawValue: UserDefaults.standard.string(forKey: "tab") ?? "") ?? .home
+        // QBB2-24: a Kids profile has no search tab.
+        if !ProfileManager.shared.tabs.contains(tab) { tab = .home }
         tmdb = Services.tmdb(lang)
         if ProcessInfo.processInfo.arguments.contains("-QBUITestReset") {
             library.removeAll()

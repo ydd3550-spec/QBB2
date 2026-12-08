@@ -34,6 +34,16 @@ struct RouteView: View {
     let route: Route
 
     var body: some View {
+        // QBB2-24: a Kids profile only opens titles meant for children.
+        if !ProfileGate.allows(route) {
+            KidsBlockedView()
+        } else {
+            page
+        }
+    }
+
+    @ViewBuilder
+    private var page: some View {
         switch route {
         case .title(let item, let source):
             DetailsView(item: item, source: source)
@@ -116,6 +126,9 @@ struct RootView: View {
                     .transition(.opacity)
                     .zIndex(5)
             }
+            // QBB2-24: the profile switcher (header avatar) and "مين يشاهد؟" at launch.
+            ProfileOverlay()
+                .zIndex(9)
             if launching {
                 LaunchOverlay {
                     RootView.didLaunch = true
@@ -129,7 +142,7 @@ struct RootView: View {
             GalleryViewer(request: g)
         }
         // While Settings is up, Settings presents the add-ons page itself (SettingsScreen).
-        .fullScreenCover(isPresented: Binding(get: { app.showSources && !app.showSettings }, set: { app.showSources = $0 })) {
+        .fullScreenCover(isPresented: Binding(get: { app.showSources && !app.showSettings && ProfileManager.shared.canManage }, set: { app.showSources = $0 })) {
             SourcesScreen(store: app.addons)
                 .environmentObject(app)
                 .environment(\.layoutDirection, app.language.direction)
@@ -141,7 +154,7 @@ struct RootView: View {
         // The website's "open in our app" button: qbb2://play?url=...&title=...&tmdb=...&type=movie|tv opens the
         // player straight on that link. Anything else is ignored silently.
         .onOpenURL { url in
-            guard let link = PlayLink.parse(url) else { return }
+            guard let link = PlayLink.parse(url), !ProfileManager.shared.isKids else { return }
             let item = MediaItem(tmdbID: link.tmdbID, kind: link.kind, title: link.title)
             let stream = AddonStream(url: link.stream, name: "", title: link.title, addonID: "qbb2.web", addonName: "QBB2")
             let request = PlaybackRequest(item: item, details: nil, season: nil, episode: nil, episodeName: nil, direct: stream)
@@ -170,10 +183,12 @@ struct RootView: View {
             // QBB2-21: all four tabs are mounted shortly after launch (not on their first tap), so the first switch to
             // any tab shows a page that is already built - no rebuild, no spinner. Hidden tabs stay still (opacity 0,
             // no hit testing, hidden from VoiceOver) and Home keeps its own feed cap (FeedPages), so memory stays flat.
+            // QBB2-28: a Kids profile premounts only its own tabs (no hidden Search page behind it).
+            let tabs = ProfileManager.shared.tabs
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
                 var t = Transaction()
                 t.disablesAnimations = true
-                withTransaction(t) { loaded.formUnion(AppTab.allCases) }
+                withTransaction(t) { loaded.formUnion(tabs) }
             }
         }
         // QBB2-21: a soft tap feel when a film starts playing (any play button, a continue card, a link).
@@ -208,7 +223,8 @@ private struct TabRoot: View {
         NavigationStack(path: $path) {
             Group {
                 switch tab {
-                case .home: HomeView()
+                case .home:
+                    if ProfileManager.shared.isKids { KidsHomeView() } else { HomeView() }
                 case .search: SearchView()
                 case .mybox: MyBoxView()
                 case .downloads: DownloadsView()
@@ -258,7 +274,7 @@ struct QTabBar: View {
 
     var body: some View {
         HStack(spacing: 2) {
-            ForEach(AppTab.allCases) { tab in
+            ForEach(ProfileManager.shared.tabs) { tab in
                 let active = tab == selection
                 Button {
                     if tab == selection {

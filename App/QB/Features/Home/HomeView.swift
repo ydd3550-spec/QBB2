@@ -93,6 +93,8 @@ struct HomeView: View {
                     .foregroundStyle(Theme.text)
                     .contentTransition(.opacity)
                 Spacer()
+                // QBB2-24 profile avatar, sized for the QBB2-26 compact header (40 pt row, 32 pt controls).
+                ProfileHeaderButton(size: Theme.headerIcon, height: 40)
                 Button { app.showSettings = true } label: {
                     // QBB2-26: a 32 pt Liquid Glass button (floating header control; red is for primary actions only).
                     Image(systemName: "person.fill")
