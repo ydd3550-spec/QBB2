@@ -590,5 +590,14 @@
   "شديد": "Severe",
   "التصنيف العمري عند البداية": "Age rating at start",
   "التصنيف العمري %@": "Rated %@",
-  "اضغط للإخفاء": "Tap to hide"
+  "اضغط للإخفاء": "Tap to hide",
+  "اختيار المصدر": "Source choice",
+  "تلقائي": "Automatic",
+  "أختار بنفسي": "I'll pick",
+  "فضّل كلمة": "Prefer a word",
+  "مثلاً: 4K أو اسم إضافة، و «-CAM» للاستبعاد": "e.g. 4K or an add-on name, and “-CAM” to leave out",
+  "التطبيق يختار أسرع مصدر يشتغل، ولو تعطل يجرب اللي بعده.": "The app picks the fastest source that works, and tries the next one if it fails.",
+  "تطلع لك قائمة المصادر وما يشتغل شي إلا لما تختار.": "The sources list opens and nothing plays until you pick one.",
+  "أول مصدر جاهز فيه كلمتك يشتغل، و«بدون CAM» أو «-CAM» تستبعد. لو ما لقينا خلال ثواني، يختار التطبيق بنفسه.": "The first ready source with your word plays; “بدون CAM” or “-CAM” leaves one out. If none turns up within a few seconds, the app picks by itself.",
+  "اختر مصدر من القائمة": "Pick a source from the list"
 }

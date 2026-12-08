@@ -163,6 +163,11 @@ final class PlaybackPrefs: ObservableObject {
     /// QBB2-31: "التصنيف العمري عند البداية": the age rating and IMDb's content advisory as a card when a film first
     /// plays (on by default; kids' profiles see it too).
     @Published var startAdvisory: Bool { didSet { UserDefaults.standard.set(startAdvisory, forKey: "playback.startAdvisory") } }
+
+    /// QBB2-32: «اختيار المصدر»: automatic (the default, the pick as before), he picks himself, or his word first.
+    @Published var sourceChoice: SourceChoiceMode { didSet { UserDefaults.standard.set(sourceChoice.rawValue, forKey: "playback.sourceChoice") } }
+    /// QBB2-32: his words for «فضّل كلمة» ("4K", an add-on's name, "-CAM", "بدون CAM").
+    @Published var sourceWord: String { didSet { UserDefaults.standard.set(sourceWord, forKey: "playback.sourceWord") } }
     /// Per film / series: subtitle language, his timing change, sound language (item 25).
     @Published private(set) var titles: TitleChoices
 
@@ -178,6 +183,9 @@ final class PlaybackPrefs: ObservableObject {
         autoSkipIntro = UserDefaults.standard.bool(forKey: "playback.autoSkipIntro")
         hdrFirst = UserDefaults.standard.bool(forKey: "playback.hdrFirst")
         startAdvisory = UserDefaults.standard.object(forKey: "playback.startAdvisory") as? Bool ?? true
+
+        sourceChoice = SourceChoiceMode.saved(UserDefaults.standard.string(forKey: "playback.sourceChoice"))
+        sourceWord = UserDefaults.standard.string(forKey: "playback.sourceWord") ?? ""
         if let d = UserDefaults.standard.data(forKey: "playback.titles"), let t = try? JSONDecoder().decode(TitleChoices.self, from: d) {
             titles = t
         } else {
@@ -203,6 +211,9 @@ final class PlaybackPrefs: ObservableObject {
         hideTorrent = false
         hdrFirst = false
         startAdvisory = true
+
+        sourceChoice = .standard
+        sourceWord = ""
         titles = TitleChoices()
         UserDefaults.standard.removeObject(forKey: "playback.titles")
     }

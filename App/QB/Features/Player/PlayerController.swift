@@ -154,6 +154,19 @@ final class PlayerController: ObservableObject {
     @Published private(set) var measuringCount = 0
     /// QBB2-14: "مصدر ثاني" on the preparing screen: the link being tried is let go now and the next one starts.
     private var skipRequested = false
+    /// QBB2-32: «أختار بنفسي»: the sources were asked and nothing opens until he taps one (the list shows itself).
+    @Published private(set) var waitingForPick = false
+    /// QBB2-32: the last episode's source when this one is the next of the same show (same release first), and the
+    /// add-ons (ids) that have answered this round.
+    private var bingeFrom: LastSource?
+    private var answeredAddonIDs: Set<String> = []
+    /// QBB2-32: this round started in «أختار بنفسي» (a pick of his that fails brings the list back, not the failure screen).
+    private var manualRound = false
+    /// QBB2-32: «فضّل كلمة»: his words read once per round, and each link's answer kept (no regex work per tick).
+    private var wordRule = SourceWordRule("")
+    private var wordHits: [URL: Bool] = [:]
+    /// QBB2-32: what played last per show, per profile, for this launch only (never saved to disk).
+    private static var lastSources: [String: LastSource] = [:]
 
     let request: PlaybackRequest
     /// Holds the engines' views: the playing one on top, a replacement under it during a switch.
@@ -363,6 +376,12 @@ final class PlayerController: ObservableObject {
         collected = []
         addonOrder = []
         candidates = []
+        answeredAddonIDs = []
+        waitingForPick = false
+        manualRound = false
+        wordRule = SourceWordRule(PlaybackPrefs.shared.sourceChoice == .keyword ? PlaybackPrefs.shared.sourceWord : "")
+        wordHits = [:]
+        bingeFrom = continuingSource()
         probes = [:]
         measures = [:]
         measuring = []
@@ -388,21 +407,31 @@ final class PlayerController: ObservableObject {
         round += 1
         let thisRound = round
         fetchTask = Task { [weak self] in
-            await withTaskGroup(of: (String, [AddonStream]).self) { group in
+            await withTaskGroup(of: (String, String, [AddonStream]).self) { group in
                 for (addon, sid) in jobs {
                     // Each add-on has its own 10 s: one slow or broken add-on never holds the others (item 29).
                     group.addTask {
                         let s = (try? await client.streams(addon, type: type, id: sid, timeout: 10, torrents: torrents)) ?? []
-                        return (addon.manifest.name, s)
+                        return (addon.manifest.name, addon.manifest.id, s)
                     }
                 }
                 for await result in group {
                     guard !Task.isCancelled else { return }
-                    await self?.answer(result.0, result.1, of: total, round: thisRound)
+                    await self?.answer(result.0, result.2, of: total, round: thisRound, addonID: result.1)
                 }
             }
             await self?.allAnswered(round: thisRound)
         }
+
+        // QBB2-32: «أختار بنفسي»: the list opens by itself and fills as the add-ons answer; nothing opens until his
+        // tap (pick(_:) takes it from there, the same as a pick on the preparing screen today).
+        if PlaybackPrefs.shared.sourceChoice == .manual {
+            manualRound = true
+            waitingForPick = true
+            note(URL(fileURLWithPath: "/source-choice"), "source choice: manual, waiting for his pick")
+            return
+        }
+        if let b = bingeFrom { note(URL(fileURLWithPath: "/source-choice"), "next episode: same source as S\(b.season)E\(b.episode) first") }
 
         phase = .checking
         let start = PlaybackServices.resume.resume(key) ?? 0
@@ -543,15 +572,69 @@ final class PlayerController: ObservableObject {
         return true
     }
 
-    private func answer(_ name: String, _ streams: [AddonStream], of total: Int, round r: Int) {
+    private func answer(_ name: String, _ streams: [AddonStream], of total: Int, round r: Int, addonID: String) {
         guard r == round else { return }
         answeredCount += 1
+        answeredAddonIDs.insert(addonID)
         received(name, streams, done: answeredCount, of: total)
     }
 
     private func allAnswered(round r: Int) {
         guard r == round else { return }
         addonsDone = true
+        // QBB2-32: «أختار بنفسي» and nothing came: the same "no sources" screen as the automatic pick shows.
+        if waitingForPick, candidates.isEmpty, !userTookOver {
+            waitingForPick = false
+            withAnimation(Motion.fade) { progress = 1 }
+            phase = .noMatch
+        }
+    }
+
+    // MARK: QBB2-32: «اختيار المصدر» and the next episode on the same source
+
+    private var showKey: String { "\(ProfileLocation.shared.activeID)|\(titleID)" }
+
+    /// The last episode's source, when this episode is the one right after it (the next-episode card, the end card,
+    /// auto next, or the next one opened from the page). Not in «أختار بنفسي» (he picks there).
+    private func continuingSource() -> LastSource? {
+        guard titleKind == .tv, PlaybackPrefs.shared.sourceChoice != .manual,
+              let s = request.season, let e = request.episode,
+              let last = Self.lastSources[showKey], last.isFollowed(by: s, e) else { return nil }
+        return last
+    }
+
+    /// Kept for the next episode whenever a source of an episode starts playing (his pick or the automatic one).
+    private func rememberSource(_ url: URL?) {
+        guard titleKind == .tv, let url, let s = request.season, let e = request.episode,
+              let stream = candidates.first(where: { $0.url == url }) else { return }
+        Self.lastSources[showKey] = LastSource(stream, season: s, episode: e)
+    }
+
+    /// The pick his preference makes before the usual one: the same release as the last episode, then his word.
+    /// .automatic = no preference applies (the usual pick); .wait = still waiting (bounded) for the add-ons.
+    private func preferredCandidate() -> SourceChoiceDecision {
+        guard !installed, let found = firstFoundAt else { return .automatic }
+        let eligible = candidates.map { c -> Bool in
+            if tried.contains(c.url) { return false }
+            if case .some(.dead) = probes[c.url] { return false }
+            return true
+        }
+        let waited = Date().timeIntervalSince(found)
+        if let b = bingeFrom, let s = request.season, let e = request.episode {
+            let d = SourceChoice.binge(candidates, eligible: eligible, last: b, season: s, episode: e,
+                                       addonAnswered: answeredAddonIDs.contains(b.addonID), allAnswered: addonsDone, waited: waited)
+            if d != .automatic { return d }
+        }
+        if !wordRule.isEmpty {
+            return SourceChoice.keyword(candidates, eligible: eligible, rule: wordRule, allAnswered: addonsDone, waited: waited,
+                                        matches: { c in
+                                            if let hit = self.wordHits[c.url] { return hit }
+                                            let hit = self.wordRule.matches(c)
+                                            self.wordHits[c.url] = hit
+                                            return hit
+                                        })
+        }
+        return .automatic
     }
 
     private func received(_ name: String, _ incoming: [AddonStream], done: Int, of total: Int) {
@@ -613,6 +696,17 @@ final class PlayerController: ObservableObject {
             break
         }
         guard let rankFirst else { return nil }
+        // QBB2-32: the same release as the last episode, then his word («فضّل كلمة»); nothing in time → as before.
+        switch preferredCandidate() {
+        case .pick(let i):
+            measuringCount = 0
+            if i != rankFirst { note(candidates[i].url, "picked by his source choice (rank first was #\(rankFirst + 1))") }
+            return i
+        case .wait:
+            return nil
+        case .automatic:
+            break
+        }
         // QBB2-30: with "HDR / Dolby أولاً" a real-HDR source at the front is tried as it is (the measured pick by
         // picture group would put a 1080p first on the balanced setting).
         if hdrFirstActive, HDRFirst.isRealHDR(candidates[rankFirst], contentType: probedType(candidates[rankFirst].url)) {
@@ -1171,6 +1265,7 @@ final class PlayerController: ObservableObject {
         cacheURL = mine?.url
         currentURL = url ?? currentURL
         if let u = url { failures[u] = nil }
+        rememberSource(url)
         meter.reset()
         readMeter.reset()
         e.onChange = { [weak self] in self?.engineChanged() }
@@ -1965,6 +2060,7 @@ final class PlayerController: ObservableObject {
         pickAt = at
         if !midFilm {
             userTookOver = true
+            waitingForPick = false
             phase = .checking
             sourceNumber = (rows.firstIndex { $0.id == row.id } ?? 0) + 1
             switchTarget = row
@@ -2031,6 +2127,12 @@ final class PlayerController: ObservableObject {
                 if failures[s.url] == nil { failures[s.url] = .broken }
                 if midFilm {
                     backToOldSource()
+                } else if !closed, manualRound, !installed {
+                    // QBB2-32: «أختار بنفسي»: back to his list (that row now dimmed with its reason).
+                    switchTarget = nil
+                    userTookOver = false
+                    phase = .searching
+                    waitingForPick = true
                 } else if !closed {
                     switchTarget = nil
                     phase = .failed

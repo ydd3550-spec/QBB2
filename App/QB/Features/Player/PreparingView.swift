@@ -222,6 +222,11 @@ struct PreparingView: View {
             return Self.line([head, Self.isolate(q), Self.isolate(s.addonName), Self.kind(s.url), player.attemptLive ?? ""])
         }
         guard player.phase == .searching || player.phase == .checking else { return "" }
+        // QBB2-32: «أختار بنفسي»: nothing opens until he picks from the list.
+        if player.waitingForPick {
+            let head = L("اختر مصدر من القائمة")
+            return player.found > 0 ? Self.line([head, L("لقى %@ رابط", "\(player.found)")]) : head
+        }
         if player.measuringCount > 0 { return Self.line([L("يفحص %@ روابط…", "\(player.measuringCount)")]) }
         if player.addonsAsked > 0, player.answeredCount < player.addonsAsked {
             return L("يدوّر بالإضافات %@/%@", "\(player.answeredCount)", "\(player.addonsAsked)")
