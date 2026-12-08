@@ -325,6 +325,19 @@ final class ArtFrameTests: XCTestCase {
         XCTAssertTrue(ArtFrame.insets(luma: picture(w: w, h: h, frame: 0, line: 0), width: w, height: h).isZero)
     }
 
+    /// QBB2-20: dark key art (a black cloak, a night sky) has calm dark edges on every side; none of them is a frame,
+    /// so the picture is not zoomed into its middle.
+    func testDarkEdgesAreNotAFrame() {
+        let w = 120, h = 180
+        var p = picture(w: w, h: h, frame: 0, line: 0)
+        for y in 0..<h {
+            for x in 0..<w where x < 16 || x >= w - 16 || y < 24 || y >= h - 24 {
+                p[y * w + x] = UInt8(12 + (x + y) % 3)
+            }
+        }
+        XCTAssertTrue(ArtFrame.insets(luma: p, width: w, height: h).isZero)
+    }
+
     func testOneFlatEdgeIsNotAFrame() {
         let w = 120, h = 180
         var p = picture(w: w, h: h, frame: 0, line: 0)

@@ -174,6 +174,27 @@ public enum ArtFrame {
         var right = band(maxCols) { colFlat(w - 2 - $0) }
         var top = band(maxRows) { rowFlat($0) }
         var bottom = band(maxRows) { rowFlat(h - 2 - $0) }
+        // QBB2-20: a DARK band is never a frame. Dark key art (night skies, black cloaks: Avengers: Doomsday's text-free
+        // poster) has calm dark edges that read as "flat", and cutting them on all four sides zoomed the hero into the
+        // middle of the picture. Painted frames are light (a cream margin, a gold line); a black edge on a black card
+        // needs no cut at all.
+        func meanCols(_ x0: Int, _ n: Int) -> Int {
+            guard n > 0 else { return 255 }
+            var sum = 0
+            for y in 0..<h { for x in x0..<(x0 + n) { sum += px(x, y) } }
+            return sum / (n * h)
+        }
+        func meanRows(_ y0: Int, _ n: Int) -> Int {
+            guard n > 0 else { return 255 }
+            var sum = 0
+            for y in y0..<(y0 + n) { for x in 0..<w { sum += px(x, y) } }
+            return sum / (n * w)
+        }
+        let dark = 48
+        if left > 0, meanCols(0, left) < dark { left = 0 }
+        if right > 0, meanCols(w - right, right) < dark { right = 0 }
+        if top > 0, meanRows(0, top) < dark { top = 0 }
+        if bottom > 0, meanRows(h - bottom, bottom) < dark { bottom = 0 }
         let minCols = max(2, w * 15 / 1000), minRows = max(2, h * 15 / 1000)
         // A side frame counts only when both sides have one of a similar size (a painted frame is symmetric; a dark
         // wall at one edge of a photo is not a frame).
