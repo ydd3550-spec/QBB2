@@ -130,6 +130,14 @@ final class PlayerController: ObservableObject {
     @Published private(set) var speechSyncPaused = false
     /// QBB2-22: start() ran (a player taken back from the mini player is not started again).
     private(set) var didStart = false
+    /// QBB2-31: the content-advisory card shows once per film, the first time it plays after a fresh open (kept here
+    /// so a player taken back from the mini player never shows it again).
+    var advisoryGate = AdvisoryGate()
+    /// QBB2-31: IMDb's Parents Guide rows for this title (nil until known or when IMDb did not answer).
+    private(set) var advisoryRows: [AdvisoryRow]?
+    private var advisoryTask: Task<Void, Never>?
+    private var advisoryDone = false
+    private var advisoryRating: String?
     /// QBB2-22: the last end was a real one (AwayRecovery), not a give-up after a dead link: only then the next
     /// episode may be offered or played.
     private(set) var realEnd = false
@@ -316,6 +324,7 @@ final class PlayerController: ObservableObject {
         _ = await StreamCache.shared.start()
         guard !closed, !Task.isCancelled else { return }
         loadSegments(tmdb: tmdb)
+        loadAdvisory(tmdb: tmdb)
         if let direct = request.direct {
             await prepareDirect(direct)
             return
@@ -2318,6 +2327,7 @@ final class PlayerController: ObservableObject {
         closed = true
         task?.cancel()
         fetchTask?.cancel()
+        advisoryTask?.cancel()
         subtitleTask?.cancel()
         syncTask?.cancel()
         resyncAfterSeek?.cancel()
@@ -2695,4 +2705,52 @@ final class PlayerController: ObservableObject {
 
     /// For downloads from the player: the sources found for this title.
     var downloadRows: [SourceRow] { rows }
+
+    // MARK: QBB2-31: content advisory
+
+    /// Asked beside the film while it prepares, once per player (a retry asks nothing again). Never waited on by
+    /// playback: 3 s per request, cached 30 days per IMDb id. The age rating comes from the title's details
+    /// (already loaded when Play was pressed on the details page; read off the main thread otherwise).
+    private func loadAdvisory(tmdb: TMDBClient) {
+        guard advisoryTask == nil, PlaybackPrefs.shared.startAdvisory else { return }
+        let item = request.item
+        let known = request.details?.certification
+        let haveDetails = request.details != nil
+        advisoryTask = Task { [weak self] in
+            async let guide = PlayerController.guideRows(tmdb: tmdb, kind: item.kind, id: item.tmdbID)
+            async let rating = PlayerController.certification(tmdb: tmdb, kind: item.kind, id: item.tmdbID,
+                                                              known: known, haveDetails: haveDetails)
+            let rows = await guide
+            let cert = await rating
+            guard let self, !self.closed else { return }
+            self.advisoryRows = rows
+            self.advisoryRating = cert
+            self.advisoryDone = true
+            self.note(URL(fileURLWithPath: "/advisory"), "advisory: rating=\(cert ?? "-") rows=\(rows.map { String($0.count) } ?? "none")")
+        }
+    }
+
+    nonisolated private static func guideRows(tmdb: TMDBClient, kind: MediaKind, id: Int) async -> [AdvisoryRow]? {
+        guard let imdb = try? await tmdb.imdbID(kind, id), imdb.hasPrefix("tt"), !Task.isCancelled else { return nil }
+        return await ParentsGuideProvider.rows(imdb: imdb)
+    }
+
+    nonisolated private static func certification(tmdb: TMDBClient, kind: MediaKind, id: Int, known: String?,
+                                                  haveDetails: Bool) async -> String? {
+        if haveDetails { return known }
+        if let c = tmdb.cachedDetails(kind, id) { return c.certification }
+        return (try? await tmdb.details(kind, id, maxAge: Services.Age.details))?.certification
+    }
+
+    /// The card's content: the age rating and IMDb's rows, waiting up to `wait` seconds when they are not in yet.
+    /// Nil when there is nothing to show.
+    func advisory(wait: Double) async -> ContentAdvisory? {
+        var waited = 0.0
+        while !advisoryDone, advisoryTask != nil, waited < wait, !closed {
+            try? await Task.sleep(nanoseconds: 100_000_000)
+            waited += 0.1
+        }
+        let card = ContentAdvisory(rating: advisoryRating ?? request.details?.certification, rows: advisoryRows ?? [])
+        return card.isEmpty ? nil : card
+    }
 }

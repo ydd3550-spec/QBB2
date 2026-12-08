@@ -39,6 +39,9 @@ struct PlayerScreen: View {
     @Namespace private var choiceNS
     /// QBB2-22: how far the shrink-down pull has gone (0 ... 1); the picture follows the finger.
     @State private var pull: Double = 0
+    /// QBB2-31: the content-advisory card on screen (nil = hidden) and its show / hide timer.
+    @State private var advisory: ContentAdvisory?
+    @State private var advisoryTask: Task<Void, Never>?
 
     init(request: PlaybackRequest) {
         self.request = request
@@ -92,6 +95,16 @@ struct PlayerScreen: View {
                 if locked {
                     lockedLayer
                         .transition(.opacity)
+                }
+                // QBB2-31: the content-advisory card, once at the start, in the leading top corner (right in Arabic).
+                // With the controls up it sits under the top bar; it never covers a button and only its own card
+                // takes a touch (a tap hides it).
+                if let advisory, !locked, !listOpen, !player.ended {
+                    ContentAdvisoryCard(advisory: advisory) { dismissAdvisory() }
+                        .padding(.top, controls ? CGFloat(66) : CGFloat(16))
+                        .padding(.horizontal, 24)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                        .transition(Motion.reduceMotion ? .opacity : .asymmetric(insertion: .move(edge: .top).combined(with: .opacity), removal: .opacity))
                 }
                 // QBB2-16: تخطي المقدمة / الحلقة الجاية (bottom-trailing; hidden while a list is open).
                 PlayerSegmentsLayer(player: player, clock: player.clock, raised: controls || player.ended) { playNext() }
@@ -167,6 +180,8 @@ struct PlayerScreen: View {
             if !app.addons.enabled.isEmpty || request.direct != nil { Orientation.set(.landscape) }
             AudioSession.shared.onInterruption = { [weak p = player] began, resume in p?.interrupted(began: began, shouldResume: resume) }
             AudioSession.shared.onOutputLost = { [weak p = player] in p?.outputLost() }
+            // QBB2-31: only a player started here (not one taken back from the mini player) may show the card.
+            player.advisoryGate.opened(fresh: !player.didStart)
             if player.didStart {
                 // QBB2-22: taken back from the mini player: it is already playing.
                 controls = true
@@ -176,6 +191,7 @@ struct PlayerScreen: View {
             }
         }
         .onDisappear {
+            advisoryTask?.cancel()
             SystemLevels.restoreBrightness()
             // QBB2-22: shrunk into the mini player: the film plays on there.
             if PlayerSession.shared.isMini(player) { return }
@@ -198,6 +214,8 @@ struct PlayerScreen: View {
                 controls = true
                 scheduleHide()
                 if panel == .sources { closePanel() }
+                // QBB2-31: the first time this film plays after a fresh open (not after a switch or a return).
+                if player.advisoryGate.playing(enabled: prefs.startAdvisory) { presentAdvisory() }
             }
         }
         .onChange(of: player.handedOff) { _, gone in
@@ -208,6 +226,25 @@ struct PlayerScreen: View {
         }
         .screenID("player.screen")
         .accessibilityValue(player.tryLog.joined(separator: " | "))
+    }
+
+    // MARK: QBB2-31: content advisory
+
+    /// Waits up to 3 s more for IMDb (asked since the preparing screen), then shows the card for 6 s and fades it.
+    private func presentAdvisory() {
+        advisoryTask?.cancel()
+        advisoryTask = Task {
+            guard let card = await player.advisory(wait: 3), !Task.isCancelled, player.phase == .playing, !leaving else { return }
+            withAnimation(Motion.reduceMotion ? Motion.fade : .spring(response: 0.45, dampingFraction: 0.9)) { advisory = card }
+            try? await Task.sleep(nanoseconds: 6_000_000_000)
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.5)) { advisory = nil }
+        }
+    }
+
+    private func dismissAdvisory() {
+        advisoryTask?.cancel()
+        withAnimation(Motion.fade) { advisory = nil }
     }
 
     // MARK: leaving

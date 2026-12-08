@@ -580,5 +580,15 @@
   "مقارنة المصادر": "Compare sources",
   "يتحول SDR": "Plays as SDR",
   "يشتغل HDR فعلي": "Real HDR",
-  "يقدّم مصادر MP4 و HLS اللي فيها HDR أو Dolby Vision عشان تشتغل HDR فعلي. ملفات MKV تبقى SDR.": "Tries MP4 and HLS sources with HDR or Dolby Vision first, so they play in real HDR. MKV files stay SDR."
+  "يقدّم مصادر MP4 و HLS اللي فيها HDR أو Dolby Vision عشان تشتغل HDR فعلي. ملفات MKV تبقى SDR.": "Tries MP4 and HLS sources with HDR or Dolby Vision first, so they play in real HDR. MKV files stay SDR.",
+  "عنف": "Violence",
+  "ألفاظ بذيئة": "Profanity",
+  "عري": "Nudity",
+  "كحول/مخدرات": "Alcohol/Drugs",
+  "خفيف": "Mild",
+  "متوسط": "Moderate",
+  "شديد": "Severe",
+  "التصنيف العمري عند البداية": "Age rating at start",
+  "التصنيف العمري %@": "Rated %@",
+  "اضغط للإخفاء": "Tap to hide"
 }

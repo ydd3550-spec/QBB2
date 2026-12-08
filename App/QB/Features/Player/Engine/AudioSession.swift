@@ -160,6 +160,9 @@ final class PlaybackPrefs: ObservableObject {
     /// QBB2-30: "HDR / Dolby أولاً": sources whose name says HDR / Dolby Vision and that AVPlayer opens (MP4 / HLS)
     /// are tried first, only on a phone that shows HDR now (off by default; the usual order is unchanged when off).
     @Published var hdrFirst: Bool { didSet { UserDefaults.standard.set(hdrFirst, forKey: "playback.hdrFirst") } }
+    /// QBB2-31: "التصنيف العمري عند البداية": the age rating and IMDb's content advisory as a card when a film first
+    /// plays (on by default; kids' profiles see it too).
+    @Published var startAdvisory: Bool { didSet { UserDefaults.standard.set(startAdvisory, forKey: "playback.startAdvisory") } }
     /// Per film / series: subtitle language, his timing change, sound language (item 25).
     @Published private(set) var titles: TitleChoices
 
@@ -174,6 +177,7 @@ final class PlaybackPrefs: ObservableObject {
         hideTorrent = UserDefaults.standard.bool(forKey: "playback.hideTorrent")
         autoSkipIntro = UserDefaults.standard.bool(forKey: "playback.autoSkipIntro")
         hdrFirst = UserDefaults.standard.bool(forKey: "playback.hdrFirst")
+        startAdvisory = UserDefaults.standard.object(forKey: "playback.startAdvisory") as? Bool ?? true
         if let d = UserDefaults.standard.data(forKey: "playback.titles"), let t = try? JSONDecoder().decode(TitleChoices.self, from: d) {
             titles = t
         } else {
@@ -198,6 +202,7 @@ final class PlaybackPrefs: ObservableObject {
         arabicDubFirst = false
         hideTorrent = false
         hdrFirst = false
+        startAdvisory = true
         titles = TitleChoices()
         UserDefaults.standard.removeObject(forKey: "playback.titles")
     }

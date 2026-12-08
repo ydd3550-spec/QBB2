@@ -172,6 +172,12 @@ struct SettingsView: View {
                                 .accessibilityIdentifier("settings.autoSkipIntro")
                         }
                         divider
+                        // QBB2-31: the content-advisory card when a film first plays (on by default).
+                        row(icon: "exclamationmark.shield", title: L("التصنيف العمري عند البداية")) {
+                            QSwitch(on: prefs.startAdvisory) { prefs.startAdvisory.toggle() }
+                                .accessibilityIdentifier("settings.startAdvisory")
+                        }
+                        divider
                         // QBB2-30: real HDR / Dolby Vision first (off by default). Only MP4 / HLS sources can show it
                         // (MKV plays through VLC, which shows HDR as SDR), and only on a phone that shows HDR now.
                         VStack(alignment: .leading, spacing: 0) {
