@@ -179,11 +179,14 @@ private struct RegionPage: View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 12) {
                 PageHeaderRow(title: model.region.title)
+                    // QBB2-26: the sort is a secondary filter - a small glass pill at the header's end that opens a
+                    // compact popover (was a second full-width segmented control).
+                    .overlay(alignment: .trailing) {
+                        RegionSortPill(sort: $model.sort)
+                            .padding(.horizontal, Theme.pad)
+                    }
                 Segmented(options: [MediaKind.movie, .tv], title: { $0 == .movie ? L("أفلام") : L("مسلسلات") },
                           selection: $model.kind, idPrefix: "region.kind")
-                    .padding(.horizontal, Theme.pad)
-                Segmented(options: RegionSort.allCases, title: { $0 == .popular ? L("الأشهر") : L("الأحدث") },
-                          selection: $model.sort, idPrefix: "region.sort")
                     .padding(.horizontal, Theme.pad)
             }
             .padding(.bottom, 12)
@@ -262,6 +265,66 @@ private struct RegionGrid: View {
                 .padding(.top, 4)
             }
             .scrollIndicators(.hidden)
+        }
+    }
+}
+
+/// QBB2-26: الأشهر / الأحدث as a compact popover (plain near-black, no glass inside) from a 32 pt glass pill (iPhone keeps it a popover,
+/// not a sheet). The two choices keep the old segment ids (region.sort.0 / region.sort.1); the popover closes on a pick.
+private struct RegionSortPill: View {
+    @Binding var sort: RegionSort
+    @State private var open = false
+
+    private static func title(_ s: RegionSort) -> String { s == .popular ? L("الأشهر") : L("الأحدث") }
+
+    var body: some View {
+        Button {
+            Haptics.tick()
+            open = true
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "arrow.up.arrow.down").font(.system(size: 11, weight: .bold))
+                Text(Self.title(sort)).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+            }
+            .foregroundStyle(Theme.text)
+            .padding(.horizontal, 12)
+            .frame(height: Theme.headerIcon)
+            .liquidGlass(Capsule(style: .continuous))
+            .frame(height: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(JellyPressStyle(haptic: false, glass: true))
+        .accessibilityLabel(L("ترتيب"))
+        .accessibilityValue(sort.rawValue)
+        .accessibilityIdentifier("region.sort")
+        .popover(isPresented: $open, arrowEdge: .top) {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(RegionSort.allCases.enumerated()), id: \.element) { i, s in
+                    if i > 0 { Rectangle().fill(Theme.hairline).frame(height: Theme.hair) }
+                    Button {
+                        Haptics.tick()
+                        withAnimation(Motion.control) { sort = s }
+                        open = false
+                    } label: {
+                        HStack(spacing: 10) {
+                            Text(Self.title(s)).font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.text)
+                            Spacer(minLength: 12)
+                            Image(systemName: "checkmark").font(.system(size: 13, weight: .bold))
+                                .foregroundStyle(Theme.text).opacity(s == sort ? 1 : 0)
+                        }
+                        .padding(.horizontal, 16)
+                        .frame(width: 200, height: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(FlatPressStyle(haptic: false))
+                    .accessibilityIdentifier("region.sort.\(i)")
+                    .accessibilityAddTraits(s == sort ? .isSelected : [])
+                }
+            }
+            .padding(.vertical, 4)
+            .presentationCompactAdaptation(.popover)
+            // The system popover already brings its own glass; a plain near-black fill avoids a second blur.
+            .presentationBackground(Theme.Site.surface)
         }
     }
 }
