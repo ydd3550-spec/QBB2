@@ -22,7 +22,8 @@ final class HistoryStore: ObservableObject {
     static let shared = HistoryStore()
 
     @Published private(set) var history = WatchHistory()
-    private let file = Folder.root.appendingPathComponent("history.json")
+    /// QBB2-24: the watching profile's file (the default profile keeps QBB2/history.json).
+    private var file = ProfileLocation.shared.url(.history) ?? Folder.root.appendingPathComponent("history.json")
     private var pendingSave: Task<Void, Never>?
     /// QBB2-13: a change waits in the 4 s debounce (not asked of the writer yet).
     private var unsaved = false
@@ -70,6 +71,22 @@ final class HistoryStore: ObservableObject {
     /// Written off the main thread, strictly in order (a tap on شاهدته or × never waits for the disk).
     private lazy var writer = OrderedFileWriter(url: file, label: "qb.history")
 
+    /// QBB2-24: reads a saved history (any thread).
+    nonisolated static func read(_ file: URL) -> WatchHistory? {
+        guard let data = try? Data(contentsOf: file) else { return nil }
+        return try? JSONDecoder().decode(WatchHistory.self, from: data)
+    }
+
+    /// QBB2-24: another profile's history, already read off the main thread. What waited for the disk is written
+    /// to the old file first.
+    func adopt(file newFile: URL, history newHistory: WatchHistory?) {
+        flushToDisk()
+        file = newFile
+        writer = OrderedFileWriter(url: newFile, label: "qb.history")
+        let h = newHistory ?? WatchHistory()
+        if h != history { history = h }
+    }
+
     private func save(now: Bool) {
         pendingSave?.cancel()
         let snapshot = history
@@ -116,6 +133,15 @@ final class SubtitlePrefs: ObservableObject {
         } else {
             settings = SubtitleSettings()
         }
+    }
+
+    /// QBB2-24: the watching profile's subtitle look and language (its key was swapped in by ProfileManager).
+    func reload() {
+        var s = SubtitleSettings()
+        if let data = UserDefaults.standard.data(forKey: Self.key), let saved = try? JSONDecoder().decode(SubtitleSettings.self, from: data) {
+            s = saved
+        }
+        if s != settings { settings = s }
     }
 
     func reset() {

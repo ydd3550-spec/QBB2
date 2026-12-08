@@ -4,10 +4,13 @@ import SwiftUI
 struct QBApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var app = AppState()
+    /// QBB2-24: a profile switch rebuilds the app under the new profile at once (like a language switch).
+    @ObservedObject private var profile = ProfileIdentity.shared
 
     var body: some Scene {
         WindowGroup {
             RootView()
+                .id(profile.id)
                 .environmentObject(app)
                 .environmentObject(app.library)
                 .environmentObject(app.searchMemory)

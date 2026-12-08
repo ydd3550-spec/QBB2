@@ -4,10 +4,9 @@ import QBKit
 
 /// Shared playback pieces: saved positions and the add-on client.
 enum PlaybackServices {
-    static let resume: ResumeStore = {
-        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-        return ResumeStore(file: dir?.appendingPathComponent("QBB2/resume.json"))
-    }()
+    /// QBB2-24: the watching profile's positions (the default profile keeps QBB2/resume.json); ProfileManager
+    /// repoints it on a switch.
+    static let resume = ResumeStore(file: ProfileLocation.shared.url(.resume))
     static let addonClient = AddonClient()
 
     /// "34:10" or "1:02:05", Western digits.

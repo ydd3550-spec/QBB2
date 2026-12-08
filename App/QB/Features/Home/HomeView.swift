@@ -92,6 +92,7 @@ struct HomeView: View {
                     .foregroundStyle(Theme.text)
                     .contentTransition(.opacity)
                 Spacer()
+                ProfileHeaderButton()
                 Button { app.showSettings = true } label: {
                     Image(systemName: "person.fill")
                         .font(.system(size: 14, weight: .bold))

@@ -9,15 +9,24 @@ import QBKit
 final class UsageStore {
     static let shared = UsageStore()
     private(set) var log: UsageLog
-    private let file = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
-        .appendingPathComponent("usage.json")
+    /// QBB2-24: the watching profile's file (the default profile keeps Application Support/usage.json). What he
+    /// opens seeds that profile's rows and "because you liked" only.
+    private var file: URL? = ProfileLocation.shared.url(.usage)
 
     private init() {
-        if let file, let data = try? Data(contentsOf: file), let saved = try? JSONDecoder().decode(UsageLog.self, from: data) {
-            log = saved
-        } else {
-            log = UsageLog()
-        }
+        log = file.flatMap(Self.read) ?? UsageLog()
+    }
+
+    nonisolated static func read(_ file: URL) -> UsageLog? {
+        guard let data = try? Data(contentsOf: file) else { return nil }
+        return try? JSONDecoder().decode(UsageLog.self, from: data)
+    }
+
+    /// QBB2-24: another profile's log, already read off the main thread (saves are already on their way to the old
+    /// file: each one captures its own file).
+    func adopt(file newFile: URL, log newLog: UsageLog?) {
+        file = newFile
+        log = newLog ?? UsageLog()
     }
 
     func opened(_ item: MediaItem, source: String?) {

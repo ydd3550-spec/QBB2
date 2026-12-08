@@ -8,6 +8,12 @@ import QBKit
 struct DownloadsView: View {
     @EnvironmentObject private var app: AppState
     @ObservedObject private var downloads = DownloadManager.shared
+    /// QBB2-24: downloads are the phone's files, shared by every profile; a Kids profile sees only the ones for
+    /// children (ProfileGate).
+    private var shown: [DownloadList.Record] {
+        let all = downloads.list.items
+        return ProfileManager.shared.isKids ? all.filter { ProfileGate.allows($0.item) } : all
+    }
     @State private var shakes: [String: Int] = [:]
 
     var body: some View {
@@ -16,7 +22,7 @@ struct DownloadsView: View {
                 PageTitle(text: L("التنزيلات"))
                     .padding(.horizontal, Theme.pad)
                     .padding(.top, 4)
-                if downloads.list.items.isEmpty {
+                if shown.isEmpty {
                     // QBB2-19 (TryBox): one raised card - a ringed download icon, the title and one line.
                     VStack(spacing: 10) {
                         Image(systemName: "arrow.down")
@@ -45,7 +51,7 @@ struct DownloadsView: View {
                 } else {
                     storage
                     VStack(spacing: 10) {
-                        ForEach(Array(downloads.list.items.enumerated()), id: \.element.id) { i, r in
+                        ForEach(Array(shown.enumerated()), id: \.element.id) { i, r in
                             DownloadRow(record: r, index: i, shakes: shakes[r.id] ?? 0,
                                         onPlay: { play(r) }, onAction: { act(r) },
                                         onCancel: { withAnimation(Motion.open) { downloads.cancel(r.id) } })
@@ -53,7 +59,7 @@ struct DownloadsView: View {
                         }
                     }
                     .padding(.horizontal, Theme.pad)
-                    .animation(Motion.open, value: downloads.list.items.map(\.id))
+                    .animation(Motion.open, value: shown.map(\.id))
                 }
                 TabBarSpacer()
             }

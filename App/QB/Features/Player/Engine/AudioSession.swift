@@ -193,4 +193,18 @@ final class PlaybackPrefs: ObservableObject {
         titles = TitleChoices()
         UserDefaults.standard.removeObject(forKey: "playback.titles")
     }
+
+    /// QBB2-24 (profiles): the watching profile's sound language, Arabic-dub-first and per-title choices (their keys
+    /// were swapped in by ProfileManager).
+    func reloadProfileScoped() {
+        let a = AudioPreference(rawValue: UserDefaults.standard.string(forKey: "playback.audio") ?? "") ?? .original
+        if a != audio { audio = a }
+        let dub = UserDefaults.standard.bool(forKey: "playback.arabicDubFirst")
+        if dub != arabicDubFirst { arabicDubFirst = dub }
+        var t = TitleChoices()
+        if let d = UserDefaults.standard.data(forKey: "playback.titles"), let saved = try? JSONDecoder().decode(TitleChoices.self, from: d) {
+            t = saved
+        }
+        titles = t
+    }
 }

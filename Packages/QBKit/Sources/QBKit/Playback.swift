@@ -92,7 +92,8 @@ public final class ResumeStore: @unchecked Sendable {
     }
 
     public static let minimum: Double = ResumePolicy.minimum
-    private let file: URL?
+    /// QBB2-24: var so a profile switch can point the store at that profile's file (read under `lock`).
+    private var file: URL?
     private let lock = NSLock()
     private var entries: [String: Entry] = [:]
 
@@ -141,10 +142,25 @@ public final class ResumeStore: @unchecked Sendable {
         flush()
     }
 
+    /// QBB2-24 (profiles): writes the current positions to the current file, then reads `newFile` (another
+    /// profile's positions). Nothing is lost: the old file is complete on disk before the switch.
+    public func repoint(to newFile: URL?) {
+        flush()
+        var loaded: [String: Entry] = [:]
+        if let newFile, let data = try? Data(contentsOf: newFile), let list = try? JSONDecoder().decode([Entry].self, from: data) {
+            for e in list { loaded[e.key.id] = e }
+        }
+        lock.lock()
+        file = newFile
+        entries = loaded
+        lock.unlock()
+    }
+
     /// Writes to disk (atomic), called on pause, on leaving the player and every few seconds while playing.
     public func flush() {
         lock.lock()
         let list = Array(entries.values)
+        let file = self.file
         lock.unlock()
         guard let file, let data = try? JSONEncoder().encode(list) else { return }
         try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)

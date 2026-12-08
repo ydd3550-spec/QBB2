@@ -8,25 +8,40 @@ import QBKit
 final class LibraryStore: ObservableObject {
     @Published private(set) var items: [MediaItem] = []
     private var list = Watchlist()
-    private let file: URL? = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
-        .appendingPathComponent("library.json")
-    private let writer: OrderedFileWriter?
+    /// QBB2-24: the watching profile's file (the default profile keeps Application Support/library.json).
+    private var file: URL? = ProfileLocation.shared.url(.library)
+    private var writer: OrderedFileWriter?
 
     init() {
         writer = file.map { OrderedFileWriter(url: $0, label: "qb.library") }
-        if let file, let data = try? Data(contentsOf: file) {
-            if let saved = Watchlist.decode(data) {
-                list = saved
-            } else {
-                // Not readable at all: keep a copy so the next tap does not wipe what he saved.
-                let backup = file.deletingLastPathComponent().appendingPathComponent("library.unreadable.json")
-                try? data.write(to: backup, options: .atomic)
-            }
-        }
+        if let file { list = Self.read(file) ?? Watchlist() }
         items = list.items
-        let w = writer
         NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil,
-                                               queue: .main) { _ in w?.flush() }
+                                               queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.writer?.flush() }
+        }
+    }
+
+    /// Reads a saved list (any thread). Not readable at all: a copy is kept beside it so the next tap does not wipe
+    /// what he saved.
+    nonisolated static func read(_ file: URL) -> Watchlist? {
+        guard let data = try? Data(contentsOf: file) else { return nil }
+        if let saved = Watchlist.decode(data) { return saved }
+        let backup = file.deletingLastPathComponent().appendingPathComponent("library.unreadable.json")
+        try? data.write(to: backup, options: .atomic)
+        return nil
+    }
+
+    /// QBB2-24: everything asked for is on disk (before a profile switch).
+    func flush() { writer?.flush() }
+
+    /// QBB2-24: another profile's list, already read off the main thread. The old file was flushed first.
+    func adopt(file newFile: URL, list newList: Watchlist?) {
+        writer?.flush()
+        file = newFile
+        writer = OrderedFileWriter(url: newFile, label: "qb.library")
+        list = newList ?? Watchlist()
+        if items != list.items { items = list.items }
     }
 
     func removeAll() {
@@ -53,6 +68,12 @@ final class LibraryStore: ObservableObject {
 @MainActor
 final class SearchMemory: ObservableObject {
     @Published private(set) var recent: [String] = UserDefaults.standard.stringArray(forKey: "recentSearches") ?? []
+
+    /// QBB2-24: the watching profile's recent searches (its key was swapped in by ProfileManager).
+    func reloadRecent() {
+        let r = UserDefaults.standard.stringArray(forKey: "recentSearches") ?? []
+        if r != recent { recent = r }
+    }
     private var seen: [String: MediaItem] = [:]
 
     func remember(_ query: String) {
