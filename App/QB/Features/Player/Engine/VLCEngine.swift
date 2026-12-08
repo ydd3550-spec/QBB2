@@ -283,7 +283,11 @@ final class VLCEngine: PlayerEngine {
         }
         let len = Double(snap.lengthMs) / 1000
         if len > 1 { duration = len }
-        lastVideoSize = snap.videoSize
+        // QBB2-20: the picture's size arrived or changed: a fill is cut again for it (pixel-exact, centred).
+        if snap.videoSize != lastVideoSize {
+            lastVideoSize = snap.videoSize
+            if filling { applyFill() }
+        }
         if snap.videoSize.height > 0 { videoHeight = Int(snap.videoSize.height) }
         videoTracks = snap.videoTracks
         bytesRead = snap.readBytes
@@ -608,8 +612,7 @@ final class VLCEngine: PlayerEngine {
 
     private func applyFill() {
         let box = Unchecked(player)
-        let b = draw.bounds.size
-        let ratio: String? = filling && b.width > 0 && b.height > 0 ? "\(Int(b.width.rounded())):\(Int(b.height.rounded()))" : nil
+        let ratio: String? = filling ? VLCEngine.fillGeometry(screen: fillTargetSize, video: lastVideoSize) : nil
         if filling && ratio == nil { return }   // no size yet: done on the first layout
         commands.async {
             if let ratio {
@@ -620,6 +623,33 @@ final class VLCEngine: PlayerEngine {
             box.value.scaleFactor = 0
         }
         draw.relayoutSoon()
+    }
+
+    /// QBB2-20: the shape the picture must cover: the player's window (the player always fills the screen), which
+    /// is already landscape while the drawing view may still carry its old portrait size during the rotation (a fill
+    /// cut to the portrait shape left a narrow strip in the middle); the view's own size when it has no window yet.
+    private var fillTargetSize: CGSize {
+        if let w = draw.window?.bounds.size, w.width > 0, w.height > 0 {
+            let b = draw.bounds.size
+            // A view that is clearly the other way round from its window is mid-rotation: the window wins.
+            if b.width <= 0 || b.height <= 0 || (b.width > b.height) != (w.width > w.height) { return w }
+            return b
+        }
+        return draw.bounds.size
+    }
+
+    /// QBB2-20: VLC's crop for filling `screen` with no black bars and no stretching. With the picture's size known:
+    /// the exact centred pixel window "WxH+X+Y" of the screen's shape inside the picture; before that, the screen's
+    /// proportions "W:H" (VLC centres it). Nil without a screen size.
+    static func fillGeometry(screen: CGSize, video: CGSize) -> String? {
+        guard screen.width > 0, screen.height > 0 else { return nil }
+        let target: Double = Double(screen.width) / Double(screen.height)
+        let vw: Double = Double(video.width), vh: Double = Double(video.height)
+        guard vw > 0, vh > 0 else { return "\(Int(screen.width.rounded())):\(Int(screen.height.rounded()))" }
+        var cw: Double = vw, ch: Double = vh
+        if vw / vh > target { cw = (vh * target).rounded() } else { ch = (vw / target).rounded() }
+        let x: Int = Int(((vw - cw) / 2).rounded()), y: Int = Int(((vh - ch) / 2).rounded())
+        return "\(Int(cw))x\(Int(ch))+\(x)+\(y)"
     }
 
     // MARK: background
