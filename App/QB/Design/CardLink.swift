@@ -13,7 +13,7 @@ struct CardLink<Label: View>: View {
     @Environment(\.present) private var present
     /// QBB2-21: where this card is on screen, kept without redrawing (a plain box, not observed), so the Details card
     /// can grow out of it.
-    @State private var frame = CardFrameBox()
+    @State private var placement = CardFrameBox()
 
     init(item: MediaItem, source: String, identifier: String? = nil, @ViewBuilder label: @escaping () -> Label) {
         self.item = item
@@ -27,13 +27,13 @@ struct CardLink<Label: View>: View {
             // QBB2-15: the haptic comes with the tap that opens the title (was on touch-down, so a finger that
             // landed on a card and then scrolled the row buzzed for nothing). The press look is unchanged.
             Haptics.press()
-            CardStack.shared.offerSource(frame.rect)
+            CardStack.shared.offerSource(placement.rect)
             present(.title(item, source: source))
         } label: {
             label()
         }
         .buttonStyle(CardPressStyle(haptic: false))
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame.rect = $0 }
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { placement.rect = $0 }
         .modifier(CardMenu(item: item))
         .onAppear { if let app = AppState.current { DetailsPrefetcher.shared.appeared(item, tmdb: app.tmdb) } }
         .onDisappear { DetailsPrefetcher.shared.disappeared(item) }

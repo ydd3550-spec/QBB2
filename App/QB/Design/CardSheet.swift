@@ -147,7 +147,7 @@ struct CardSheet: View {
             // Dim over everything behind this card; tapping the strip above the card closes it.
             // The page behind stays as it is (still), only dimmed a little: it shows above the card too, never a band.
             Color.black
-                .opacity((shown ? 0.5 : 0) * (1 - progress) * Double(1 - m))
+                .opacity(Double((shown ? CGFloat(0.5) : CGFloat(0)) * (CGFloat(1) - progress) * (CGFloat(1) - m)))
                 .contentShape(Rectangle())
                 .onTapGesture { if depth == 0 { close() } }
                 .accessibilityHidden(true)
