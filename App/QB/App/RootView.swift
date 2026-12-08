@@ -255,10 +255,14 @@ struct QTabBar: View {
                             .minimumScaleFactor(0.8)
                     }
                     .foregroundStyle(active ? Theme.red : Color.white)
-                    .lensMagnified(active && lens.moving)
                     .frame(maxWidth: .infinity)
                     .frame(height: Self.height - 10)
-                    .background { if active { indicator } }
+                    // QBB2-20: on iOS 26 the selected tab's icon and name are the CONTENT of the indicator's glass
+                    // (drawn on top of it by the system). As a separate Color.clear glass in .background, inside the
+                    // bar's GlassEffectContainer, the glass was composited over the label and the selected tab
+                    // showed an empty blob (build 39, device and simulator).
+                    .modifier(TabIndicator(active: active, moving: lens.moving, ns: ns))
+                    .lensMagnified(active && lens.moving)
                     .contentShape(Capsule())
                 }
                 .buttonStyle(JellyPressStyle())
@@ -276,24 +280,37 @@ struct QTabBar: View {
         .padding(.horizontal, 18)
         .padding(.bottom, 2)
     }
+}
 
-    /// The selected-tab pill: grey glass with a faint red tint (TryBox), sliding between tabs.
-    @ViewBuilder
-    private var indicator: some View {
+/// The selected-tab pill: grey glass with a faint red tint (TryBox), sliding between tabs. iOS 26: the label wears the
+/// glass itself (glassEffect on the label, so the label is drawn on the glass) and the glassEffectID makes it travel
+/// to the next tab inside the bar's GlassEffectContainer; clear glass while the lens moves. Before iOS 26: the
+/// frosted pill behind the label, sliding with a matchedGeometryEffect, as before.
+private struct TabIndicator: ViewModifier {
+    let active: Bool
+    let moving: Bool
+    let ns: Namespace.ID
+
+    func body(content: Content) -> some View {
         if #available(iOS 26.0, *) {
-            Color.clear
-                // Not interactive: the jelly press swells the tab (one effect, not two). Clear while it travels.
-                .glassEffect(lens.moving ? Glass.clear.tint(Theme.red.opacity(0.10)) : Glass.regular.tint(Theme.red.opacity(0.18)),
-                             in: Capsule(style: .continuous))
-                .scaleEffect(lens.moving ? CGFloat(1.06) : CGFloat(1))
-                .glassEffectID("indicator", in: ns)
-                .matchedGeometryEffect(id: "indicator", in: ns)
-        } else {
-            ZStack {
-                SiteGlass(shape: Capsule(style: .continuous))
-                Capsule(style: .continuous).fill(Theme.redWash).opacity(0.5)
+            if active {
+                content
+                    .glassEffect(moving ? Glass.clear.tint(Theme.red.opacity(0.10)) : Glass.regular.tint(Theme.red.opacity(0.18)),
+                                 in: Capsule(style: .continuous))
+                    .glassEffectID("indicator", in: ns)
+            } else {
+                content
             }
-            .matchedGeometryEffect(id: "indicator", in: ns)
+        } else {
+            content.background {
+                if active {
+                    ZStack {
+                        SiteGlass(shape: Capsule(style: .continuous))
+                        Capsule(style: .continuous).fill(Theme.redWash).opacity(0.5)
+                    }
+                    .matchedGeometryEffect(id: "indicator", in: ns)
+                }
+            }
         }
     }
 }
