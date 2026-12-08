@@ -17,7 +17,7 @@ struct WatchedButton: View {
             action()
         } label: {
             Image(systemName: watched ? "checkmark.circle.fill" : "checkmark.circle")
-                .font(.system(size: 19, weight: .semibold))
+                .font(.system(size: size >= CGFloat(44) ? CGFloat(19) : CGFloat(16), weight: .semibold))
                 .contentTransition(.symbolEffect(.replace))
                 .foregroundStyle(watched ? Color.black : Color.white)
                 .frame(width: size, height: size)
@@ -64,7 +64,8 @@ struct DownloadButton: View {
                 .background(Theme.control2, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                 .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
             } else {
-                DownloadRing(state: state, fraction: record?.fraction ?? 0, size: 24)
+                // QBB2-26: an 18 pt ring in the 36 pt square of the compact action bar.
+                DownloadRing(state: state, fraction: record?.fraction ?? 0, size: height >= CGFloat(44) ? CGFloat(24) : CGFloat(18))
                     .foregroundStyle(.white)
                     .frame(width: height, height: height)
                     .siteGlass(12)

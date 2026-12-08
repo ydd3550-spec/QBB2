@@ -77,16 +77,23 @@ private struct DetailsContent: View {
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: 0) {
                     header(w: w)
-                    VStack(alignment: .leading, spacing: 14) {
-                        titleBlock
-                        metaLine
-                        actions
+                    // QBB2-26 (compact stack): compact 16:9 hero, then title / facts / one-row action bar tight
+                    // together, a 2-line story, and every section after that 24 pt apart.
+                    VStack(alignment: .leading, spacing: Theme.sectionGap) {
+                        VStack(alignment: .leading, spacing: 10) {
+                            titleBlock
+                            metaLine
+                            actions
+                            if !loading {
+                                story
+                                    .transition(.opacity)
+                            }
+                        }
                         if loading {
                             DetailsSkeleton()
                                 .transition(.opacity)
                         } else {
                             Group {
-                                story
                                 if let error = model.error, model.details == nil {
                                     ErrorRetry(message: error) { Task { await model.load() } }
                                 }
@@ -95,13 +102,16 @@ private struct DetailsContent: View {
                                     // QBB2-19 (TryBox): score badges, then طاقم التمثيل over round photos.
                                     DetailsRatingsRow(item: item)
                                     if let cast = model.details?.cast, !cast.isEmpty {
-                                        Text(L("طاقم التمثيل")).font(.system(size: 17, weight: .bold)).foregroundStyle(Theme.text)
-                                            .padding(.horizontal, Theme.pad)
-                                            .padding(.bottom, -6)
+                                        VStack(alignment: .leading, spacing: Theme.headerGap) {
+                                            Text(L("طاقم التمثيل")).font(.system(size: 17, weight: .bold)).foregroundStyle(Theme.text)
+                                                .padding(.horizontal, Theme.pad)
+                                            castSection
+                                        }
                                     }
-                                    castSection
-                                    tabsBar
-                                    tabContent(w: w)
+                                    VStack(alignment: .leading, spacing: 14) {
+                                        tabsBar
+                                        tabContent(w: w)
+                                    }
                                 }
                             }
                             .transition(.opacity)
@@ -172,7 +182,9 @@ private struct DetailsContent: View {
                     present(.person(id: c.id, name: c.name, profilePath: c.profilePath))
                 }
             }
-            .presentationDetents([.large])
+            // QBB2-26 (compact): the ⓘ details open as a half-height sheet first (drag up for all of it).
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
             .glassSheetBackground(Theme.layer1)
             .presentationCornerRadius(24)
             .environment(\.layoutDirection, app.language.direction)
@@ -283,9 +295,10 @@ private struct DetailsContent: View {
 
     private var titleBlock: some View {
         Text(item.title)
-            .font(.system(size: 24, weight: .heavy))
+            .font(.system(size: 22, weight: .heavy))
             .foregroundStyle(Theme.text)
             .lineLimit(3)
+            .lineSpacing(2)
             .padding(.horizontal, Theme.pad)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("details.title")
@@ -343,8 +356,15 @@ private struct DetailsContent: View {
     private var actions: some View {
         Group {
             if let release = upcomingRelease {
-                CinemaSoonLabel(date: release.date, daysLeft: release.days)
-                    .accessibilityIdentifier("details.cinemaSoon")
+                // QBB2-26: صندوقي moved into the action bar, so it stays beside the cinema date for an unreleased film.
+                HStack(spacing: 8) {
+                    CinemaSoonLabel(date: release.date, daysLeft: release.days)
+                        .accessibilityIdentifier("details.cinemaSoon")
+                    BoxButton(saved: library.contains(item), look: .icon, height: Theme.pillHeight) {
+                        library.toggle(item)
+                    }
+                    .accessibilityIdentifier("details.box")
+                }
             } else {
                 DetailsPlayRow(model: model, downloadShakes: downloadShakes,
                                onPlay: { t in play(season: t.season, episode: t.episode, name: t.name) },
@@ -357,8 +377,7 @@ private struct DetailsContent: View {
     // MARK: action row: تنزيل الموسم / مشاركة / المراجعات / صندوقي
 
     private var actionRow: some View {
-        let saved = library.contains(item)
-        return HStack(alignment: .top, spacing: 0) {
+        HStack(alignment: .top, spacing: 0) {
             if item.kind == .tv {
                 SeasonDownloadTile(item: item, season: model.season ?? firstSeason, episodes: model.episodes[model.season ?? firstSeason],
                                    shakes: seasonShakes) { downloadSeason() }
@@ -382,21 +401,13 @@ private struct DetailsContent: View {
             .buttonStyle(FlatPressStyle(haptic: false))
             .accessibilityIdentifier("details.reviews")
             .frame(maxWidth: .infinity)
-            Button {
-                Haptics.confirm()
-                app.toggleLibrary(item)
-            } label: {
-                ActionTileLabel(icon: saved ? "checkmark" : "plus", title: L("صندوقي"), on: saved)
-            }
-            .buttonStyle(FlatPressStyle(haptic: false))
-            .accessibilityLabel(saved ? L("في صندوقي") : L("أضف لصندوقي"))
-            .accessibilityValue(saved ? "saved" : "empty")
-            .accessibilityIdentifier("details.box")
-            .frame(maxWidth: .infinity)
         }
         .padding(.horizontal, 8)
-        // QBB2-19 (Liquid Glass UI Button Group): the four actions share one body of glass on iOS 26.
-        .modifier(ButtonGroupGlass())
+        .padding(.vertical, 4)
+        // QBB2-26 (OLED): a plain row between two hairlines - glass is only for floating controls now. صندوقي moved
+        // up into the one-row action bar beside تشغيل (same id).
+        .overlay(alignment: .top) { Rectangle().fill(Theme.hairline).frame(height: Theme.hair) }
+        .overlay(alignment: .bottom) { Rectangle().fill(Theme.hairline).frame(height: Theme.hair) }
     }
 
     private var firstSeason: Int {
@@ -477,15 +488,22 @@ private struct DetailsContent: View {
 
     private var story: some View {
         let text = Format.digits(model.details?.overview ?? item.overview)
+        let tagline = model.details?.tagline ?? ""
+        let cast = model.details?.cast ?? []
+        let people = model.details?.directors ?? []
+        // QBB2-26 (compact): the story shows 2 lines; a tap on it (or المزيد) opens the rest - the tagline and the
+        // بطولة / إخراج lines come with it.
+        let more = text.count > 90 || !tagline.isEmpty || !cast.isEmpty || !people.isEmpty
         return VStack(alignment: .leading, spacing: 6) {
-            if let tagline = model.details?.tagline, !tagline.isEmpty {
+            if storyExpanded, !tagline.isEmpty {
                 Text(tagline).readingFont(14, weight: .semibold, relativeTo: .subheadline).foregroundStyle(Theme.text).italic()
+                    .transition(.opacity)
             }
             if text.isEmpty {
                 Text(L("ما فيه قصة مكتوبة لهذا العمل بعد")).readingFont(15).foregroundStyle(Theme.text3)
             } else {
-                TranslatableParagraph(text: text, lineLimit: storyExpanded ? nil : 3, hasAccessory: text.count > 140) {
-                    if text.count > 140 {
+                TranslatableParagraph(text: text, lineSpacing: 5, color: Theme.text2, lineLimit: storyExpanded ? nil : 2, hasAccessory: more) {
+                    if more {
                         Button {
                             withAnimation(Motion.open) { storyExpanded.toggle() }
                         } label: {
@@ -499,12 +517,19 @@ private struct DetailsContent: View {
                     }
                 }
                 .id(text)
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    guard more else { return }
+                    withAnimation(Motion.open) { storyExpanded.toggle() }
+                }
             }
-            if let cast = model.details?.cast, !cast.isEmpty {
-                peopleLine(L("بطولة:"), cast.prefix(4).map(\.name))
-            }
-            if let people = model.details?.directors, !people.isEmpty {
-                peopleLine(item.kind == .movie ? L("إخراج:") : L("صناعة:"), people)
+            if storyExpanded {
+                if !cast.isEmpty {
+                    peopleLine(L("بطولة:"), cast.prefix(4).map(\.name))
+                }
+                if !people.isEmpty {
+                    peopleLine(item.kind == .movie ? L("إخراج:") : L("صناعة:"), people)
+                }
             }
         }
         .padding(.horizontal, Theme.pad)
@@ -877,7 +902,7 @@ private struct ActionTileLabel: View {
                 .multilineTextAlignment(.center)
         }
         .foregroundStyle(on ? Theme.text : Theme.text2)
-        .frame(maxWidth: .infinity, minHeight: 52)
+        .frame(maxWidth: .infinity, minHeight: 48)
         .contentShape(Rectangle())
     }
 }
@@ -1095,8 +1120,9 @@ struct CinemaSoonLabel: View {
         }
         .padding(.horizontal, 16)
         .frame(maxWidth: .infinity)
-        .frame(height: 48)
-        .siteGlass(12)
+        .frame(height: 44)
+        // QBB2-26 (OLED): a near-black card with a hairline (glass is only for floating controls).
+        .oledSurface(12)
         .accessibilityElement(children: .combine)
         .accessibilityValue("\(daysLeft)")
     }
@@ -1111,19 +1137,25 @@ private struct DetailsPlayRow: View {
     let onDownload: ((season: Int?, episode: Int?, name: String?)) -> Void
     @ObservedObject private var history = HistoryStore.shared
     @ObservedObject private var downloads = DownloadManager.shared
+    @EnvironmentObject private var library: LibraryStore
 
     private var item: MediaItem { model.details?.item ?? model.item }
 
     var body: some View {
         let target = playTarget
-        // QBB2-17 (TryBox / Netflix): a full-width white تشغيل, then a grey تنزيل beside شاهدته (same height as Play).
-        VStack(spacing: 8) {
-            PrimaryButton(title: downloadingTitle(target) ?? playTitle(target), icon: "play.fill", height: 44) {
+        // QBB2-26 (compact): ONE row - a white تشغيل that takes the room, then صندوقي, تنزيل and شاهدته as 36 pt
+        // squares, all 36 pt high (QBB2-17 had Play on its own row and a wide grey تنزيل under it).
+        HStack(spacing: 8) {
+            PrimaryButton(title: downloadingTitle(target) ?? playTitle(target), icon: "play.fill", height: Theme.pillHeight) {
                 onPlay(target)
             }
             .accessibilityIdentifier("details.play")
+            BoxButton(saved: library.contains(item), look: .icon, height: Theme.pillHeight) {
+                library.toggle(item)
+            }
+            .accessibilityIdentifier("details.box")
             HStack(spacing: 8) {
-                DownloadButton(record: downloads.record(for: downloadKey(target)), shakes: downloadShakes, wide: true, height: 44) {
+                DownloadButton(record: downloads.record(for: downloadKey(target)), shakes: downloadShakes, height: Theme.pillHeight) {
                     onDownload(target)
                 }
                 .contextMenu {
@@ -1134,7 +1166,7 @@ private struct DetailsPlayRow: View {
                     }
                 }
                 .accessibilityIdentifier("details.download")
-                WatchedButton(watched: history.isWatched(item), size: 44) { history.toggleWatched(item) }
+                WatchedButton(watched: history.isWatched(item), size: Theme.pillHeight) { history.toggleWatched(item) }
                     .accessibilityIdentifier("details.watched")
             }
         }
