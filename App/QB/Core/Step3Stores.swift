@@ -42,6 +42,7 @@ final class HistoryStore: ObservableObject {
         h.record(item, season: season, episode: episode, episodeName: episodeName, position: position, duration: duration)
         if h != history { history = h }
         save(now: flush)
+        ExtrasStore.shared.watchTime(item, season: season, episode: episode, position: position)   // QBB2-27 (item 70)
     }
 
     func isWatched(_ item: MediaItem) -> Bool { history.isWatched(item) }
@@ -49,6 +50,26 @@ final class HistoryStore: ObservableObject {
     func toggleWatched(_ item: MediaItem) {
         var h = history
         if h.isWatched(item) { h.unmarkWatched(item) } else { h.markWatched(item) }
+        history = h
+        save(now: true)
+    }
+
+    // QBB2-27 (item 69): episode marks, a whole season at once, and its undo.
+    func isWatched(key: PlaybackKey) -> Bool { history.isWatched(key: key) }
+
+    /// Marks the episodes and returns the history as it was before, for the undo.
+    func markEpisodes(_ item: MediaItem, season: Int, episodes: [Episode]) -> WatchHistory {
+        let before = history
+        var h = history
+        h.markEpisodes(item, season: season, episodes: episodes.map { (number: $0.number, name: Optional($0.name)) })
+        history = h
+        save(now: true)
+        return before
+    }
+
+    func restore(_ snapshot: WatchHistory) {
+        var h = history
+        h.restore(snapshot)
         history = h
         save(now: true)
     }

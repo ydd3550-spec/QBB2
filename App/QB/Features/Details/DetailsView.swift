@@ -615,6 +615,7 @@ private struct DetailsContent: View {
         if let seasons = model.details?.seasons, !seasons.isEmpty {
             let n = model.season ?? firstSeason
             VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 8) {
                 Menu {
                     ForEach(seasons) { s in
                         Button {
@@ -643,6 +644,10 @@ private struct DetailsContent: View {
                     .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.hairline, lineWidth: Theme.hair))
                 }
                 .accessibilityIdentifier("season.\(n)")
+                Spacer(minLength: 0)
+                // QBB2-27 (item 69): mark the season as watched; the button itself becomes the undo.
+                SeasonWatchedButton(item: item, season: n, episodes: model.episodes[n] ?? [])
+                }
                 .padding(.horizontal, Theme.pad)
                 episodesList(n)
             }
@@ -706,6 +711,7 @@ private struct DetailsContent: View {
 
     @ViewBuilder
     private func similarSection(w: CGFloat) -> some View {
+        SimilarTabExtras(item: item)   // QBB2-27: the film series (item 93) and بنفس الأجواء (item 58)
         let list = Array((model.details?.similar ?? []).filter { $0.id != item.id }.prefix(18).enumerated())
         if list.isEmpty {
             Text(L("ما فيه أعمال مشابهة"))
@@ -736,6 +742,7 @@ private struct DetailsContent: View {
         let gallery = model.details?.gallery ?? []
         let logos = model.details?.logos ?? []
         VStack(alignment: .leading, spacing: 16) {
+            MomentBookmarksList(item: item, details: model.details)   // QBB2-27 (item 99)
             ForEach(Array(keys.prefix(6).enumerated()), id: \.offset) { i, key in
                 Button {
                     Haptics.press()
@@ -945,6 +952,7 @@ private struct EpisodeRow: View {
                         .frame(width: 128, height: 72)
                         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                         .opacity(upcoming ? 0.6 : 1)
+                        .overlay(alignment: .topLeading) { EpisodeWatchedMark(key: downloadKey) }   // QBB2-27 (item 69)
                         VStack(alignment: .leading, spacing: 4) {
                             Text(verbatim: "\(episode.number). " + (episode.name.isEmpty ? L("الحلقة %@", "\(episode.number)") : episode.name))
                                 .font(.system(size: 14, weight: .semibold))
