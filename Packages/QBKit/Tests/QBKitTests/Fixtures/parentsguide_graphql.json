@@ -1,0 +1,16 @@
+{
+  "data": {
+    "title": {
+      "parentsGuide": {
+        "categories": [
+          { "category": { "id": "NUDITY", "text": "Sex & Nudity" }, "severity": { "id": "mildSeverity", "text": "Mild" } },
+          { "category": { "id": "VIOLENCE", "text": "Violence & Gore" }, "severity": { "id": "moderateSeverity", "text": "Moderate" } },
+          { "category": { "id": "PROFANITY", "text": "Profanity" }, "severity": { "id": "moderateSeverity", "text": "Moderate" } },
+          { "category": { "id": "ALCOHOL", "text": "Alcohol, Drugs & Smoking" }, "severity": { "id": "mildSeverity", "text": "Mild" } },
+          { "category": { "id": "FRIGHTENING", "text": "Frightening & Intense Scenes" }, "severity": { "id": "moderateSeverity", "text": "Moderate" } }
+        ]
+      }
+    }
+  },
+  "extensions": { "disclaimer": "Public, commercial, and/or non-private use of the IMDb data provided by this API is not allowed." }
+}
