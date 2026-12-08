@@ -105,6 +105,10 @@ final class VLCEngine: PlayerEngine {
     var loadedAhead: Double? { nil }
     /// QBB2-16: the seek being held for has not landed yet.
     var seekPending: Bool { seekHold.isPending }
+    /// QBB2-20: VLC's own last second (the controller checks a reopen landed there).
+    private(set) var reportedTime: Double = 0
+    /// QBB2-20: only the latest seek waits for the link to become seekable (touched on the command queue only).
+    private let seekTicket = SeekTicket()
 
     private var url: URL?
     private var headers: [String: String] = [:]
@@ -239,6 +243,9 @@ final class VLCEngine: PlayerEngine {
     /// The reading taken off the main thread, applied here (main thread, no VLC call).
     private func apply(_ snap: VLCSnapshot) {
         guard started, !shut else { return }
+        // QBB2-20: nothing VLC says while the app is in the background (always paused there, its picture parked)
+        // changes the film: a paused film came back after ~5 s at 0:00. Readings start again on return.
+        if parkedVideo != nil || UIApplication.shared.applicationState == .background { return }
         let s = snap.state
         switch s {
         case .opening, .buffering, .esAdded:
@@ -273,6 +280,7 @@ final class VLCEngine: PlayerEngine {
         let now = Self.uptime
         let t = Double(snap.timeMs) / 1000
         if t.isFinite, t >= 0 {
+            reportedTime = t
             time = seekHold.resolve(reported: t, now: now)
             if !seekHold.isPending, t != clockTime {
                 clockTime = t
@@ -401,6 +409,8 @@ final class VLCEngine: PlayerEngine {
         lastMove = Date()
         let box = Unchecked(player)
         let resuming = hasPlayed && pausedAt != nil
+        // QBB2-20: also after a paused reopen (the film has not moved yet): it starts from the paused second.
+        let goBack = pausedAt != nil && pausedAtMs > 0
         pausedAt = nil
         let at = pausedAtMs
         commands.async {
@@ -410,7 +420,7 @@ final class VLCEngine: PlayerEngine {
             // it catches up (1-3 s of silence). Going to the very second it was paused on first makes VLC start
             // sound and picture again together, from the cache (a tiny stutter instead of silence). The check
             // below stays as a backstop.
-            if resuming, at > 0, p.isSeekable { p.time = VLCTime(int: at) }
+            if goBack, at > 0, p.isSeekable { p.time = VLCTime(int: at) }
             p.play()
         }
         if hasPlayed { state = .playing }
@@ -476,11 +486,30 @@ final class VLCEngine: PlayerEngine {
         clockAt = .distantPast
         frameTime = target
         lastMove = Date()
-        let box = Unchecked(player)
         let ms = Int32(clamping: Int(target * 1000))
+        // QBB2-20: a seek while paused is where play() goes on from (it went back to the old paused second).
+        if pausedAt != nil { pausedAtMs = ms }
+        let box = Unchecked(player)
+        let ticket = seekTicket
+        let q = commands
         commands.async {
-            guard box.value.isSeekable else { return }
+            ticket.number += 1
+            VLCEngine.seekWhenSeekable(box, ms: ms, ticket: ticket, number: ticket.number, queue: q, triesLeft: 24)
+        }
+    }
+
+    /// QBB2-20: a seek given before the link can seek (just after an open or a reopen) was dropped and the film
+    /// stayed at 0:00. It now waits for the link (up to 6 s), unless a newer seek replaced it. Command queue only.
+    nonisolated private static func seekWhenSeekable(_ box: Unchecked<VLCMediaPlayer>, ms: Int32, ticket: SeekTicket,
+                                                     number: Int, queue: DispatchQueue, triesLeft: Int) {
+        guard ticket.number == number else { return }
+        if box.value.isSeekable {
             box.value.time = VLCTime(int: ms)
+            return
+        }
+        guard triesLeft > 0 else { return }
+        queue.asyncAfter(deadline: .now() + 0.25) {
+            VLCEngine.seekWhenSeekable(box, ms: ms, ticket: ticket, number: number, queue: queue, triesLeft: triesLeft - 1)
         }
     }
 
@@ -531,6 +560,8 @@ final class VLCEngine: PlayerEngine {
         trackSignature = ""
         if seconds > 1 { seekHold.begin(seconds, now: Self.uptime) }
         time = seconds
+        // QBB2-20: a paused film opened again goes on from this second when he presses play.
+        if !wantsPlay { pausedAt = Date(); pausedAtMs = Int32(clamping: Int(max(0, seconds) * 1000)) }
         state = .loading
         loadStarted = Date()
         AudioSession.shared.activate()
@@ -770,6 +801,11 @@ final class VLCEngine: PlayerEngine {
         }
         return nil
     }
+}
+
+/// QBB2-20: the number of the latest seek (read and written on VLC's command queue only).
+final class SeekTicket: @unchecked Sendable {
+    var number = 0
 }
 
 /// One reading of VLC, taken on the reading queue (QBB2-11). Holds only plain values.

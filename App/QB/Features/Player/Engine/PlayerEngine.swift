@@ -66,11 +66,14 @@ protocol PlayerEngine: AnyObject {
     func setFill(_ on: Bool)
     /// QBB2-16: a seek was asked for and the player has not reached it yet.
     var seekPending: Bool { get }
+    /// QBB2-20: the player's own second (not the target shown while a seek is pending): a reopen checks it.
+    var reportedTime: Double { get }
 }
 
 extension PlayerEngine {
     /// QBB2-16: a seek was asked for and the player has not reached it yet (the ±10 buttons show their ring).
     var seekPending: Bool { false }
+    var reportedTime: Double { time }
 }
 
 /// Holds the engine's view; the playing engine's view is on top, a replacement waits under it during a switch.

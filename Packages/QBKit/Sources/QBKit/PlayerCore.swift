@@ -341,3 +341,66 @@ public enum AwayRecovery {
         return (readRate ?? 0) < 1_000
     }
 }
+
+// MARK: - QBB2-20: paused, a few seconds away, back: the film stays where it was
+
+/// QBB2-20 (build 47): paused, out of the app ~5 s, back: the film started again from the beginning. A short time
+/// away with a paused film now changes nothing (same frame, same second, still paused); a dead link found then is
+/// only opened again when he presses play. A reopen goes back to the film's last good second and checks that the
+/// player really got there.
+public enum ReturnAction: Equatable, Sendable {
+    /// Keep everything as it is (the picture is only drawn again).
+    case nothing
+    /// Open the film again now at its second (paused or playing as it was).
+    case reopen
+    /// Stay paused; the dead link is opened again at its second when he presses play.
+    case reopenOnPlay
+}
+
+extension AwayRecovery {
+    /// What to do on coming back to the app.
+    public static func onReturn(away: Double, wasPlaying: Bool, engineDead: Bool, endedEarly: Bool) -> ReturnAction {
+        let broken = engineDead || endedEarly
+        if away > reopenAfterAway { return .reopen }
+        if wasPlaying { return broken ? .reopen : .nothing }
+        return broken ? .reopenOnPlay : .nothing
+    }
+
+    /// The second a reopen goes back to: the film's own second while the engine is healthy; else the last second
+    /// it was seen healthy on (a failing engine can report 0), else the saved one.
+    public static func reopenSecond(current: Double, lastGood: Double, saved: Double?, engineHealthy: Bool) -> Double {
+        if engineHealthy, current > 1 { return current }
+        if lastGood > 1 { return lastGood }
+        if let s = saved, s > 1 { return s }
+        return max(0, current)
+    }
+
+    /// The watchdogs (no movement after play, stored film not read, a stall reload, a reopen on "ended"/"failed")
+    /// only run while the film should play and the app is in front.
+    public static func watchdogsRun(playing: Bool, appActive: Bool) -> Bool { playing && appActive }
+}
+
+/// QBB2-20: after a reopen, the player must really be at the saved second (a seek given before the link could seek,
+/// or a start time the player ignored, opened the film at 0:00). Checked once the picture and the length are known;
+/// behind by more than `tolerance`: seek there again, at most `maxSeeks` times.
+public struct ResumeVerify: Sendable {
+    public enum Step: Equatable, Sendable { case wait, ok, seek, giveUp }
+
+    public let target: Double
+    public var tolerance: Double = 5
+    public var maxSeeks = 2
+    public private(set) var seeks = 0
+
+    public init(target: Double) { self.target = target }
+
+    /// `reported` is the player's own second (not the one shown while a seek is pending); `ready` = picture shown
+    /// and the length known.
+    public mutating func check(reported: Double, ready: Bool) -> Step {
+        guard target > tolerance else { return .ok }
+        guard ready else { return .wait }
+        if reported >= target - tolerance { return .ok }
+        guard seeks < maxSeeks else { return .giveUp }
+        seeks += 1
+        return .seek
+    }
+}
