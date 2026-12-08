@@ -439,9 +439,12 @@ struct SheetGlass: View {
 
     var body: some View {
         if #available(iOS 26.0, *) {
+            // QBB2-20: a near-opaque tint over the glass, so the page behind never reads through the pane (Home's
+            // rows showed through it); the glass keeps only its light and edge.
             Color.clear
                 .ignoresSafeArea(edges: .bottom)
-                .glassEffect(Glass.regular.tint(solid.opacity(0.82)), in: Rectangle())
+                .glassEffect(Glass.regular.tint(solid.opacity(0.97)), in: Rectangle())
+                .background(solid.opacity(0.9).ignoresSafeArea(edges: .bottom))
         } else {
             solid.ignoresSafeArea(edges: .bottom)
         }

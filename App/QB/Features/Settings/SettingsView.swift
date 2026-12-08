@@ -28,7 +28,12 @@ struct SettingsPanel: View {
                 SettingsView(onClose: { close() }, dragHandle: AnyGesture(sheetDrag(height: travel).map { _ in () }))
                     .frame(width: geo.size.width)
                     .frame(maxHeight: .infinity, alignment: .top)
-                    // QBB2-19 (Liquid Glass UI Dialog): a pane of dark glass on iOS 26 (solid before).
+                    // QBB2-20: the sheet runs to the very bottom edge of the screen, under the home indicator (it
+                    // stopped at the safe area and Home's rows showed below it). Its list still keeps clear of the
+                    // home indicator by itself (a scroll view insets its content by the safe area it overlaps).
+                    .padding(.bottom, -geo.safeAreaInsets.bottom)
+                    // QBB2-19 (Liquid Glass UI Dialog): a pane of dark glass on iOS 26 (solid before). QBB2-20: all but
+                    // opaque, so nothing of Home reads through it.
                     .background { SheetGlass(solid: Theme.layer1) }
                     .clipShape(UnevenRoundedRectangle(topLeadingRadius: Theme.sheetTopRadius, topTrailingRadius: Theme.sheetTopRadius,
                                                       style: .continuous))
@@ -239,12 +244,9 @@ struct SettingsView: View {
                                 .environment(\.layoutDirection, .leftToRight)
                         }
                     }
-                    HStack(spacing: 6) {
-                        Image("Logo").resizable().interpolation(.high).scaledToFit().frame(width: 16, height: 16)
-                        Text(L("بيانات الأعمال من TMDB")).font(Typo.caption()).foregroundStyle(Theme.text3)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.bottom, 24)
+                    // QBB2-20: the "بيانات الأعمال من TMDB" footer line and its icon are gone (his request); only
+                    // the breathing room under the last card stays.
+                    Color.clear.frame(height: 24)
                 }
                 .padding(.horizontal, Theme.pad)
                 .padding(.top, 8)
