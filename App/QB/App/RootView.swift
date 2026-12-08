@@ -79,6 +79,18 @@ struct RootView: View {
                 }
                 // QBB2-19: no shade under the status bar (it dimmed the header buttons); pages run to the top.
                 if !keyboardUp {
+                    // QBB2-20: a soft fade of the page colour under the floating bar, so rows passing under it (the
+                    // continue-watching cards at the bottom of Home) melt away instead of showing cut off below it.
+                    LinearGradient(stops: [.init(color: Theme.bg.opacity(0), location: 0),
+                                           .init(color: Theme.bg.opacity(0.85), location: 0.55),
+                                           .init(color: Theme.bg, location: 1)],
+                                   startPoint: .top, endPoint: .bottom)
+                        .frame(height: QTabBar.height + CGFloat(28))
+                        .frame(maxWidth: .infinity)
+                        .ignoresSafeArea(edges: .bottom)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                        .transition(.opacity)
                     QTabBar(selection: $app.tab) { app.reselect($0) }
                         .ignoresSafeArea(.keyboard, edges: .bottom)
                         .transition(.opacity)

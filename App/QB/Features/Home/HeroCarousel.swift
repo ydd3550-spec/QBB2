@@ -36,6 +36,8 @@ struct HeroCarousel: View {
 
     /// QBB2-19: exactly 2:3, the shape of a poster, so the whole key art shows (1.42 cut the top and bottom off).
     static let aspect: CGFloat = 1.5   // height / width
+    /// QBB2-20: how far the ambient glow reaches above its old top edge (status bar + a long rubber-band pull).
+    static let ambientReach: CGFloat = 640
     /// The mute circle sits 12 pt from the card's top and left edges: 12 minus the 7 pt its 44 pt tap area overhangs.
     static let muteInset: CGFloat = CGFloat(12) - (CGFloat(44) - MuteButton.size) / CGFloat(2)
 
@@ -193,13 +195,21 @@ struct HeroCarousel: View {
         if !model.hero.isEmpty, width > 0 {
             let item = model.hero[index]
             let path = model.heroArt[item.id]?.textlessPosterPath ?? item.posterPath
+            // QBB2-20: the glow reaches up under the status bar and well past it (Self.ambientReach), so the top of
+            // the screen is never a separate black band and a pull down at the top (rubber-band) shows the same glow
+            // behind Home, not a plain backdrop. Below the old top edge it is drawn exactly as before.
+            let base: CGFloat = width * Self.aspect * CGFloat(0.9)
+            let reach: CGFloat = Self.ambientReach
+            let total: CGFloat = base + reach
             RemoteImage(path: path, kind: .poster, width: CGFloat(60))
-                .frame(width: width + CGFloat(120), height: width * Self.aspect * CGFloat(0.9))
+                .frame(width: width + CGFloat(120), height: total)
                 .blur(radius: 60)
                 .opacity(0.42)
-                .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black.opacity(0.6), location: 0.5),
+                .mask(LinearGradient(stops: [.init(color: .black, location: 0),
+                                             .init(color: .black, location: reach / total),
+                                             .init(color: .black.opacity(0.6), location: (reach + base * CGFloat(0.5)) / total),
                                              .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
-                .offset(y: CGFloat(-140))
+                .offset(y: CGFloat(-140) - reach)
                 .animation(Motion.fade, value: item.id)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
