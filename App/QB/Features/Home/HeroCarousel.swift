@@ -370,7 +370,7 @@ struct HeroCarousel: View {
                     }
                     .foregroundStyle(.black)
                     .frame(maxWidth: .infinity)
-                    .frame(height: 42)
+                    .frame(height: Theme.pillHeight)
                     .background(Color.white, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
                 .buttonStyle(SweepPressStyle(color: Color(white: 0.45)))
@@ -388,9 +388,9 @@ struct HeroCarousel: View {
                     }
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity)
-                    .frame(height: 42)
-                    // QBB2-19 (TryBox): solid dark grey, white text, no see-through.
-                    .background(Theme.control2, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .frame(height: Theme.pillHeight)
+                    // QBB2-26: a floating pill over the poster - Liquid Glass (non-interactive pane, no nested blur).
+                    .background(SiteGlass(shape: RoundedRectangle(cornerRadius: 8, style: .continuous)))
                 }
                 .buttonStyle(PressStyle(haptic: false))
                 .accessibilityIdentifier("hero.info")

@@ -141,7 +141,7 @@ private struct BrowseGrid: View {
 
     var body: some View {
         GeometryReader { geo in
-            let col = floor((geo.size.width - Theme.pad * 2 - 16) / 3)
+            let col = floor((geo.size.width - Theme.pad * 2 - Theme.posterGap * 2) / 3)
             let top = model.hasTop10 ? Array(model.items.prefix(10)) : []
             let grid = model.hasTop10 ? Array(model.items.dropFirst(10)) : model.items
             ScrollView(.vertical) {
@@ -176,7 +176,7 @@ private struct BrowseGrid: View {
                         }
                         .transition(.opacity)
                     }
-                    LazyVGrid(columns: Array(repeating: GridItem(.fixed(col), spacing: 8), count: 3), spacing: 12) {
+                    LazyVGrid(columns: Array(repeating: GridItem(.fixed(col), spacing: Theme.posterGap), count: 3), spacing: Theme.posterGap) {
                         if model.items.isEmpty && model.error == nil {
                             ForEach(0..<12, id: \.self) { _ in SkeletonBox(width: col, height: col * 1.5) }
                         }
@@ -308,9 +308,9 @@ private struct PlatformPage: View {
 
     var body: some View {
         GeometryReader { geo in
-            let col = floor((geo.size.width - Theme.pad * 2 - 16) / 3)
+            let col = floor((geo.size.width - Theme.pad * 2 - Theme.posterGap * 2) / 3)
             ScrollView(.vertical) {
-                VStack(alignment: .leading, spacing: 22) {
+                VStack(alignment: .leading, spacing: Theme.sectionGap) {
                     HStack(spacing: 10) {
                         PlatformLogo(path: platform.logoPath, size: 34, radius: 9)
                         Text(name)
@@ -362,7 +362,7 @@ private struct PlatformPage: View {
                     if let error = model.error, model.items.isEmpty {
                         ErrorRetry(message: error) { Task { await model.loadNext() } }
                     }
-                    LazyVGrid(columns: Array(repeating: GridItem(.fixed(col), spacing: 8), count: 3), spacing: 12) {
+                    LazyVGrid(columns: Array(repeating: GridItem(.fixed(col), spacing: Theme.posterGap), count: 3), spacing: Theme.posterGap) {
                         if model.items.isEmpty && model.error == nil {
                             ForEach(0..<6, id: \.self) { _ in SkeletonBox(width: col, height: col * 1.5) }
                         }
@@ -409,8 +409,8 @@ private struct PlatformPage: View {
                 .opacity(Double(fold))
             HStack {
                 if pushed {
-                    CircleButton(icon: "chevron.backward", size: 36, solid: true) { dismiss() }
-                        .frame(width: 36, height: 36)
+                    CircleButton(icon: "chevron.backward", size: Theme.headerIcon, solid: true) { dismiss() }
+                        .frame(width: Theme.headerIcon, height: Theme.headerIcon)
                         .accessibilityLabel(L("رجوع"))
                         .accessibilityIdentifier("page.back")
                 }
@@ -418,7 +418,7 @@ private struct PlatformPage: View {
             }
         }
         .padding(.horizontal, Theme.pad)
-        .frame(height: 48)
+        .frame(height: 44)
         .background {
             Theme.bg.opacity(Double(fold))
                 .ignoresSafeArea(edges: .top)
@@ -430,7 +430,7 @@ private struct PlatformPage: View {
         VStack(alignment: .leading, spacing: 10) {
             SectionHeader(title: s.title)
             ScrollView(.horizontal) {
-                LazyHStack(alignment: .top, spacing: 8) {
+                LazyHStack(alignment: .top, spacing: Theme.posterGap) {
                     ForEach(Array(items.prefix(20).enumerated()), id: \.element.id) { i, item in
                         CardLink(item: item, source: "platform-\(s.id)|\(item.id)", identifier: "prow.\(s.id).\(i)") {
                             PosterCard(item: item, width: RowMetrics.poster)
@@ -450,7 +450,7 @@ private struct PlatformPage: View {
     private var skeletonRow: some View {
         VStack(alignment: .leading, spacing: 10) {
             SkeletonBox(width: 140, height: 16, radius: 5).padding(.horizontal, Theme.pad)
-            HStack(spacing: 8) {
+            HStack(spacing: Theme.posterGap) {
                 ForEach(0..<4, id: \.self) { _ in SkeletonBox(width: RowMetrics.poster, height: RowMetrics.poster * 1.5) }
             }
             .padding(.horizontal, Theme.pad)

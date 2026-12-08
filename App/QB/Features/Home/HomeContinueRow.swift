@@ -13,7 +13,7 @@ struct HomeContinueRow: View {
             VStack(alignment: .leading, spacing: Theme.headerGap) {
                 SectionHeader(title: L("متابعة المشاهدة"))
                 ScrollView(.horizontal) {
-                    LazyHStack(spacing: 12) {
+                    LazyHStack(spacing: Theme.posterGap) {
                         ForEach(Array(list.enumerated()), id: \.element.id) { i, e in
                             ContinueCard(entry: e, index: i, idPrefix: "home.continue") {
                                 app.playback = DownloadManager.shared.playbackRequest(item: e.item, details: nil, season: e.season,

@@ -40,9 +40,10 @@ struct HeaderCircleIcon: View {
 
     var body: some View {
         Image(systemName: systemName)
-            .font(.system(size: 15, weight: .semibold))
+            .font(.system(size: 13, weight: .semibold))
             .foregroundStyle(Theme.text)
-            .frame(width: 40, height: 40)
+            // QBB2-26 (compact): 32 pt glass circle (was 40); the tap area stays 44 pt.
+            .frame(width: Theme.headerIcon, height: Theme.headerIcon)
             .liquidGlass(Circle())
             .frame(width: 44, height: 44)
             .contentShape(Circle())
@@ -53,6 +54,6 @@ struct HeaderCircleIcon: View {
 struct PageTitle: View {
     let text: String
     var body: some View {
-        Text(text).font(.system(size: 28, weight: .heavy)).foregroundStyle(Theme.text).lineLimit(1)
+        Text(text).font(.system(size: 24, weight: .heavy)).foregroundStyle(Theme.text).lineLimit(1)
     }
 }

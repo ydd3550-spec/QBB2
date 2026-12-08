@@ -281,8 +281,8 @@ struct PageHeaderRow: View {
     var body: some View {
         HStack(spacing: 12) {
             if pushed {
-                CircleButton(icon: "chevron.backward", size: 36, solid: true) { dismiss() }
-                    .frame(width: 36, height: 36)
+                CircleButton(icon: "chevron.backward", size: Theme.headerIcon, solid: true) { dismiss() }
+                    .frame(width: Theme.headerIcon, height: Theme.headerIcon)
                     .accessibilityLabel(L("رجوع"))
                     .accessibilityIdentifier("page.back")
             }
@@ -290,7 +290,7 @@ struct PageHeaderRow: View {
                 PlatformLogo(path: logoPath, size: 30, radius: 8)
             }
             Text(title)
-                .font(.system(size: 22, weight: .bold))
+                .font(.system(size: 20, weight: .bold))
                 .foregroundStyle(Theme.text)
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)

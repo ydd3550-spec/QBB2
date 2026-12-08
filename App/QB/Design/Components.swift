@@ -21,12 +21,16 @@ struct CategoryPill: View {
             Text(title).font(.system(size: 14, weight: .semibold)).lineLimit(1)
         }
         .foregroundStyle(selected ? Color.black : Color.white)
-        .padding(.horizontal, 18)
-        .frame(height: 36)
+        .padding(.horizontal, 15)
+        .frame(height: Theme.pillHeight)
         .background {
-            // QBB2-19 (TryBox): unselected chips are solid dark grey #2C2D2F, the selected one solid white.
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(selected ? (drawsSelection ? Color.white : Color.clear) : Theme.control2)
+            // QBB2-26: the chips float over the hero, so the unselected ones are Liquid Glass (a light, non-interactive
+            // pane - no blur nested in another), the selected one solid white. QBB2-19 had solid grey #2C2D2F.
+            if selected {
+                RoundedRectangle(cornerRadius: 12, style: .continuous).fill(drawsSelection ? Color.white : Color.clear)
+            } else {
+                SiteGlass(shape: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
         }
         .padding(.vertical, 4)
         .contentShape(Rectangle())
@@ -102,7 +106,7 @@ struct SectionHeader: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: 8) {
-            Text(title).font(.system(size: 18, weight: .bold)).foregroundStyle(Theme.text).lineLimit(1)
+            Text(title).font(.system(size: 17, weight: .bold)).foregroundStyle(Theme.text).lineLimit(1)
             if let count {
                 Text("\(count)")
                     .font(.system(size: 11, weight: .bold))
@@ -164,7 +168,7 @@ struct WideCard: View {
                 .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(Theme.hairline, lineWidth: Theme.hair))
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.title).font(Typo.rowTitle()).foregroundStyle(Theme.text).lineLimit(1)
-                Text(MetaLine.short(item)).font(Typo.secondary()).foregroundStyle(Theme.text2).lineLimit(1)
+                CardMetaText(item: item)
             }
             .frame(width: width, alignment: .leading)
         }
@@ -300,6 +304,14 @@ struct TitleFallback: View {
 }
 
 enum MetaLine {
+    /// QBB2-26 (compact): a browse card's one line - "2024 • 7.8 ★" (year, rating; no type, tags or description).
+    static func card(_ item: MediaItem) -> String {
+        var parts: [String] = []
+        if let y = item.year { parts.append(y) }
+        if let r = item.ratingText { parts.append("\(r) ★") }
+        return parts.joined(separator: " • ")
+    }
+
     /// "فيلم · 2024 · ★ 7.8"
     static func short(_ item: MediaItem) -> String {
         var parts = [item.kind == .movie ? L("فيلم") : L("مسلسل")]
@@ -587,5 +599,20 @@ enum LogoTone {
     static func store(_ image: UIImage, _ key: String) {
         lock.lock(); defer { lock.unlock() }
         images[key] = image
+    }
+}
+
+/// QBB2-26 (compact): the one metadata line under a browse / row card - "Year • Rating ★", 11 pt, muted grey (45 %),
+/// one line. Laid out left-to-right so the numbers and the star never flip in Arabic.
+struct CardMetaText: View {
+    let item: MediaItem
+
+    var body: some View {
+        Text(MetaLine.card(item))
+            .font(.system(size: 11, weight: .medium))
+            .foregroundStyle(Theme.text3)
+            .lineLimit(1)
+            .monospacedDigit()
+            .environment(\.layoutDirection, .leftToRight)
     }
 }

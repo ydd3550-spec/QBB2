@@ -36,7 +36,7 @@ struct GalleryViewer: View {
 
             VStack {
                 HStack(spacing: 12) {
-                    CircleButton(icon: "xmark", size: 36) { dismiss() }
+                    CircleButton(icon: "xmark", size: Theme.headerIcon) { dismiss() }
                         .accessibilityIdentifier("gallery.close")
                         .accessibilityLabel(L("إغلاق"))
                     Spacer()

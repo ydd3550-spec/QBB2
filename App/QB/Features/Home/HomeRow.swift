@@ -76,7 +76,7 @@ struct HomeRow: View {
         } else {
             let shown = Array(items.prefix(spec.style == .top10 ? 10 : 20))
             ScrollView(.horizontal) {
-                LazyHStack(alignment: .top, spacing: spec.style == .top10 ? 18 : 12) {
+                LazyHStack(alignment: .top, spacing: spec.style == .top10 ? 18 : Theme.posterGap) {
                     ForEach(Array(shown.enumerated()), id: \.element.id) { i, item in
                         CardLink(item: item, source: source(item), identifier: "card.\(spec.id).\(i)") {
                             card(item, rank: i + 1)
@@ -109,7 +109,7 @@ struct HomeRow: View {
     private func featured(_ items: [MediaItem]) -> some View {
         let bigW = max(200, width - Theme.pad * 2)
         let bigH = (bigW * 9 / 16).rounded()
-        return VStack(alignment: .leading, spacing: 12) {
+        return VStack(alignment: .leading, spacing: Theme.posterGap) {
             if let first = items.first {
                 CardLink(item: first, source: source(first), identifier: "card.\(spec.id).0") {
                     FeaturedCard(item: first, width: bigW, height: bigH)
@@ -118,7 +118,7 @@ struct HomeRow: View {
             }
             let small = Array(items.dropFirst().prefix(15))
             ScrollView(.horizontal) {
-                LazyHStack(alignment: .top, spacing: 8) {
+                LazyHStack(alignment: .top, spacing: Theme.posterGap) {
                     ForEach(Array(small.enumerated()), id: \.element.id) { i, item in
                         CardLink(item: item, source: source(item), identifier: "card.\(spec.id).\(i + 1)") {
                             PosterCard(item: item, width: 96)
@@ -138,20 +138,20 @@ struct HomeRow: View {
     private var rowHeight: CGFloat {
         switch spec.style {
         case .top10: RowMetrics.top10 * 1.5
-        case .wide, .seriesWide: (RowMetrics.wide * 9 / 16).rounded() + 48
+        case .wide, .seriesWide: (RowMetrics.wide * 9 / 16).rounded() + 44
         case .logoWide: (RowMetrics.logoWide * 9 / 16).rounded()
         case .bigPoster, .upcoming: RowMetrics.bigPoster * 1.5
         case .platforms: RowMetrics.platform
         case .poster: RowMetrics.poster * 1.5
         case .genreTiles: 88 * 2 + 8
-        case .featured: (max(200, width - Theme.pad * 2) * 9 / 16).rounded() + 12 + 144
+        case .featured: (max(200, width - Theme.pad * 2) * 9 / 16).rounded() + Theme.posterGap + 144
         }
     }
 
     // MARK: skeleton / error
 
     private var skeleton: some View {
-        HStack(alignment: .top, spacing: 12) {
+        HStack(alignment: .top, spacing: Theme.posterGap) {
             ForEach(0..<6, id: \.self) { _ in
                 switch spec.style {
                 case .wide, .seriesWide:
@@ -341,7 +341,7 @@ struct SeriesWideCard: View {
             .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(Theme.hairline, lineWidth: Theme.hair))
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.title).font(Typo.rowTitle()).foregroundStyle(Theme.text).lineLimit(1)
-                Text(MetaLine.short(item)).font(Typo.secondary()).foregroundStyle(Theme.text2).lineLimit(1)
+                CardMetaText(item: item)
             }
             .frame(width: width, alignment: .leading)
         }
@@ -387,15 +387,8 @@ struct FeaturedCard: View {
                            startPoint: .top, endPoint: .bottom)
             VStack(alignment: .leading, spacing: 4) {
                 Text(item.title).font(.system(size: 22, weight: .heavy)).foregroundStyle(.white).lineLimit(1)
-                Text(MetaLine.short(item)).font(Typo.secondary()).foregroundStyle(Theme.text2).lineLimit(1)
-                if !item.overview.isEmpty {
-                    Text(item.overview)
-                        .font(.system(size: 13))
-                        .foregroundStyle(Theme.text2)
-                        .lineLimit(2)
-                        .textDirection(SmartSearch.hasArabic(item.overview) ? "ar" : "en")
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
+                // QBB2-26 (compact): one quiet line, no description on a row card.
+                CardMetaText(item: item)
             }
             .padding(16)
         }

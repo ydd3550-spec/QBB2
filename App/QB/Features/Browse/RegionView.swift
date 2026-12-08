@@ -215,7 +215,7 @@ private struct RegionGrid: View {
         let top = ranked ? Array(shelf.items.prefix(10)) : []
         let grid = ranked ? Array(shelf.items.dropFirst(10)) : shelf.items
         GeometryReader { geo in
-            let col = floor((geo.size.width - Theme.pad * 2 - 16) / 3)
+            let col = floor((geo.size.width - Theme.pad * 2 - Theme.posterGap * 2) / 3)
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: 16) {
                     if let error = shelf.error, shelf.items.isEmpty {
@@ -240,7 +240,7 @@ private struct RegionGrid: View {
                             .frame(height: RowMetrics.top10 * 1.5)
                         }
                     }
-                    LazyVGrid(columns: Array(repeating: GridItem(.fixed(col), spacing: 8), count: 3), spacing: 12) {
+                    LazyVGrid(columns: Array(repeating: GridItem(.fixed(col), spacing: Theme.posterGap), count: 3), spacing: Theme.posterGap) {
                         if shelf.items.isEmpty && shelf.error == nil {
                             ForEach(0..<12, id: \.self) { _ in SkeletonBox(width: col, height: col * 1.5) }
                         }

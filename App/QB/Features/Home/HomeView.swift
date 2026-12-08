@@ -25,7 +25,8 @@ struct HomeView: View {
     private var feed: HomeFeed { HomeFeed(rawValue: feedRaw) ?? .all }
 
     /// QBB2-17: header height (title row + chips); the hero card starts under it.
-    static let headerHeight: CGFloat = 104
+    /// QBB2-26 (compact): 40 pt title row + 44 pt chip row (36 pt chips) + gaps = 96 (was 104).
+    static let headerHeight: CGFloat = 96
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -83,27 +84,30 @@ struct HomeView: View {
     /// QBB2-17 (TryBox look): a solid black header pinned at the top - the logo and the page title stay, the chips
     /// fold away while scrolling down and come back at the top.
     private var header: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: 4) {
             HStack(spacing: 10) {
-                QLogoMark(progress: 1, size: 28)
+                QLogoMark(progress: 1, size: 24)
                     .accessibilityHidden(true)
                 Text(feed.title)
-                    .font(.system(size: 26, weight: .heavy))
+                    .font(.system(size: 22, weight: .heavy))
                     .foregroundStyle(Theme.text)
                     .contentTransition(.opacity)
                 Spacer()
                 Button { app.showSettings = true } label: {
+                    // QBB2-26: a 32 pt Liquid Glass button (floating header control; red is for primary actions only).
                     Image(systemName: "person.fill")
-                        .font(.system(size: 14, weight: .bold))
+                        .font(.system(size: 13, weight: .bold))
                         .foregroundStyle(.white)
-                        .frame(width: 34, height: 34)
-                        .background(Theme.red, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        .frame(width: 44, height: 44)
+                        .frame(width: Theme.headerIcon, height: Theme.headerIcon)
+                        .liquidGlass(Circle())
+                        .frame(width: 44, height: 40)
+                        .contentShape(Rectangle())
                 }
-                .buttonStyle(FlatPressStyle())
+                .buttonStyle(JellyPressStyle(glass: true))
                 .accessibilityLabel(L("الإعدادات"))
                 .accessibilityIdentifier("home.settings")
             }
+            .frame(height: 40)
             if headerVisible {
                 pills
                     .transition(.opacity.combined(with: .move(edge: .top)))
@@ -429,7 +433,8 @@ private struct FeedPage: View {
                 PullStretchView(pull, shape: AnyShape(HeroCarousel.shape), maxScale: CGFloat(1.15)) {
                     FeedHero(model: model, active: active && app.tab == .home, scroll: scroll)
                 }
-                    .padding(.horizontal, 20)
+                    // QBB2-26: the same 16 pt side margin as every other screen (was 20).
+                    .padding(.horizontal, Theme.pad)
                     .padding(.top, HomeView.headerHeight)
                 picksRow
                 if feed == .all {
@@ -507,7 +512,7 @@ private struct FeedPage: View {
                 .padding(.horizontal, Theme.pad)
             }
         }
-        .frame(height: 40)
+        .frame(height: Theme.pillHeight)
     }
 
     private var picksButton: some View {
@@ -521,8 +526,8 @@ private struct FeedPage: View {
                 Text(L("اقتراحات لك")).font(.system(size: 14, weight: .bold))
             }
             .foregroundStyle(.black)
-            .padding(.horizontal, 16)
-            .frame(height: 40)
+            .padding(.horizontal, 15)
+            .frame(height: Theme.pillHeight)
             .background(Color.white, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .buttonStyle(PressStyle())
@@ -563,12 +568,12 @@ private struct MoodChip: View {
                 Text(mood.title).font(.system(size: 14, weight: .bold))
             }
             .foregroundStyle(selected ? Color.black : Color.white)
-            .padding(.horizontal, 16)
-            .frame(height: 40)
-            .background(selected ? AnyShapeStyle(Color.white) : AnyShapeStyle(Theme.layer2),
+            .padding(.horizontal, 15)
+            .frame(height: Theme.pillHeight)
+            .background(selected ? AnyShapeStyle(Color.white) : AnyShapeStyle(Theme.raised),
                         in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(Color.white.opacity(selected ? 0 : 0.2), lineWidth: 1))
+                .strokeBorder(Color.white.opacity(selected ? 0 : 0.14), lineWidth: Theme.hair))
             .animation(Motion.control, value: selected)
         }
         .buttonStyle(PressStyle(haptic: false))

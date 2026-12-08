@@ -38,9 +38,9 @@ struct MyBoxView: View {
 
     var body: some View {
         GeometryReader { geo in
-            let col = floor((geo.size.width - Theme.pad * 2 - 16) / 3)
+            let col = floor((geo.size.width - Theme.pad * 2 - Theme.posterGap * 2) / 3)
             ScrollView(.vertical) {
-                VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: Theme.sectionGap) {
                     // QBB2-19 (TryBox): the title, then round glass search and sort buttons at the other side.
                     HStack(spacing: 4) {
                         PageTitle(text: L("صندوقي"))
@@ -97,7 +97,7 @@ struct MyBoxView: View {
                         .accessibilityElement(children: .combine)
                         .accessibilityIdentifier("mybox.empty")
                     } else {
-                        LazyVGrid(columns: Array(repeating: GridItem(.fixed(col), spacing: 8), count: 3), spacing: 12) {
+                        LazyVGrid(columns: Array(repeating: GridItem(.fixed(col), spacing: Theme.posterGap), count: 3), spacing: Theme.posterGap) {
                             ForEach(Array(items.enumerated()), id: \.element.id) { i, item in
                                 CardLink(item: item, source: "mybox|\(item.id)", identifier: "mybox.item.\(i)") {
                                     PosterCard(item: item, width: col)
@@ -161,7 +161,7 @@ struct MyBoxView: View {
             VStack(alignment: .leading, spacing: Theme.headerGap) {
                 SectionHeader(title: L("مقترح لك"))
                 ScrollView(.horizontal) {
-                    LazyHStack(spacing: 8) {
+                    LazyHStack(spacing: Theme.posterGap) {
                         ForEach(Array(list.enumerated()), id: \.element.id) { i, item in
                             CardLink(item: item, source: "mybox-suggested|\(item.id)", identifier: "mybox.suggested.\(i)") {
                                 PosterCard(item: item, width: 120)
@@ -195,7 +195,7 @@ struct MyBoxView: View {
         VStack(alignment: .leading, spacing: Theme.headerGap) {
             SectionHeader(title: L("متابعة المشاهدة"), count: continuing.count)
             ScrollView(.horizontal) {
-                LazyHStack(spacing: 12) {
+                LazyHStack(spacing: Theme.posterGap) {
                     ForEach(Array(continuing.enumerated()), id: \.element.id) { i, e in
                         ContinueCard(entry: e, index: i) {
                             let req = DownloadManager.shared.playbackRequest(item: e.item, details: nil, season: e.season,
@@ -224,7 +224,7 @@ struct MyBoxView: View {
         VStack(alignment: .leading, spacing: Theme.headerGap) {
             SectionHeader(title: L("شاهدته مؤخرًا"))
             ScrollView(.horizontal) {
-                LazyHStack(spacing: 8) {
+                LazyHStack(spacing: Theme.posterGap) {
                     ForEach(Array(recent.enumerated()), id: \.element.id) { i, e in
                         CardLink(item: e.item, source: "mybox-recent|\(e.item.id)", identifier: "mybox.recent.\(i)") {
                             PosterCard(item: e.item, width: 112)

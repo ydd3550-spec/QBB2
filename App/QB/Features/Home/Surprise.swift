@@ -30,7 +30,7 @@ struct SurpriseOverlay: View {
                         .accessibilityIdentifier("surprise.heading")
                     HStack {
                         Spacer(minLength: 0)
-                        CircleButton(icon: "xmark", size: 36) { close() }
+                        CircleButton(icon: "xmark", size: Theme.headerIcon) { close() }
                             .accessibilityIdentifier("surprise.close")
                             .accessibilityLabel(L("إغلاق"))
                     }

@@ -54,7 +54,7 @@ private struct AddonCatalogRow: View {
                     .frame(height: 32)
                     .padding(.horizontal, Theme.pad)
                     ScrollView(.horizontal) {
-                        LazyHStack(spacing: 12) {
+                        LazyHStack(spacing: Theme.posterGap) {
                             if let metas {
                                 ForEach(Array(metas.prefix(30).enumerated()), id: \.element.id) { j, m in
                                     card(m, j)

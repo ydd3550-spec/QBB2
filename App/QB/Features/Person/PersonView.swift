@@ -18,7 +18,7 @@ struct PersonView: View {
         GeometryReader { geo in
             let w = geo.size.width
             ScrollView(.vertical) {
-                VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: Theme.sectionGap) {
                     HStack {
                         CircleButton(icon: "xmark", size: 32, solid: true) { closeCard() }
                             .accessibilityLabel(L("إغلاق"))
@@ -40,7 +40,7 @@ struct PersonView: View {
                             SkeletonBox(width: 180, height: 12, radius: 4)
                         }
                         .padding(16)
-                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                        .oledSurface(24)
                         .padding(.horizontal, Theme.pad)
                     }
                     TabBarSpacer()
@@ -151,7 +151,7 @@ struct PersonView: View {
             VStack(alignment: .leading, spacing: Theme.headerGap) {
                 SectionHeader(title: L("ألبوم"))
                 ScrollView(.horizontal) {
-                    LazyHStack(spacing: 8) {
+                    LazyHStack(spacing: Theme.posterGap) {
                         ForEach(Array(p.photos.enumerated()), id: \.element.id) { i, img in
                             Button {
                                 Haptics.press()
@@ -182,10 +182,10 @@ struct PersonView: View {
         // TryBox shows every title, also those without art (their name and year on a dark card).
         let list = p.credits
         if !list.isEmpty {
-            let col = floor((w - Theme.pad * 2 - 16) / 3)
+            let col = floor((w - Theme.pad * 2 - Theme.posterGap * 2) / 3)
             VStack(alignment: .leading, spacing: Theme.headerGap) {
                 SectionHeader(title: L("اشتهر بـ"), count: list.count)
-                LazyVGrid(columns: Array(repeating: GridItem(.fixed(col), spacing: 8), count: 3), spacing: 14) {
+                LazyVGrid(columns: Array(repeating: GridItem(.fixed(col), spacing: Theme.posterGap), count: 3), spacing: Theme.posterGap) {
                     ForEach(Array(list.enumerated()), id: \.element.id) { i, item in
                         CardLink(item: item, source: "person|\(item.id)", identifier: "person.credit.\(i)") {
                             VStack(alignment: .leading, spacing: 4) {
