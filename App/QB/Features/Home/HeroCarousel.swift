@@ -33,11 +33,16 @@ struct HeroCarousel: View {
     /// QBB2-14: the pager is moving (finger down, gliding or animating to a page): the trailer pauses and hides, and
     /// no new one mounts until it rests.
     @State private var paging = false
+    /// QBB2-20: the pager's sideways offset, kept without redrawing (read when it comes to rest).
+    @State private var pagerOffset = PagerOffset()
 
     /// QBB2-19: exactly 2:3, the shape of a poster, so the whole key art shows (1.42 cut the top and bottom off).
     static let aspect: CGFloat = 1.5   // height / width
     /// QBB2-20: how far the ambient glow reaches above its old top edge (status bar + a long rubber-band pull).
     static let ambientReach: CGFloat = 640
+    /// QBB2-20: the space between two cards while they slide (half on each side of a card). More than the 20 pt page
+    /// margin, so the next card is fully off screen at rest.
+    static let cardGap: CGFloat = 24
     /// The mute circle sits 12 pt from the card's top and left edges: 12 minus the 7 pt its 44 pt tap area overhangs.
     static let muteInset: CGFloat = CGFloat(12) - (CGFloat(44) - MuteButton.size) / CGFloat(2)
 
@@ -52,94 +57,61 @@ struct HeroCarousel: View {
         GeometryReader { geo in
             let w = geo.size.width, h = geo.size.height
             ZStack(alignment: .bottom) {
-                // One black layer behind the picture: nothing lighter can ever show at its edges.
-                Color.black
                 if model.hero.isEmpty {
-                    if let error = model.heroFailed {
-                        ErrorRetry(message: error) { Task { await model.loadHero(force: true) } }
-                            .padding(.bottom, 64)
-                    } else {
-                        Color.clear.shimmer()
-                    }
-                } else {
-                    let item = model.hero[index]
-                    // The picture and its shading are one layer. Home has no pull to refresh; since QBB2-14 it bounces
-                    // again at its top, and the stretch below fills the space a pull opens above the hero.
-                    // Scrolling up moves it with the page (no parallax: a picture sliding out under its own shading
-                    // left a hard-edged dim copy below the hero).
-                    ZStack {
-                        ZStack {
-                            // QBB2-14: a native paging ScrollView. Slides are keyed by title (no rebuild, no reload
-                            // at the end of a swipe); it follows the app's direction, so in Arabic the next slide
-                            // comes from the left.
-                            ScrollView(.horizontal) {
-                                LazyHStack(spacing: 0) {
-                                    ForEach(model.hero, id: \.id) { it in
-                                        artwork(it, w: w, h: h)
-                                            .frame(width: w, height: h)
-                                            .clipped()
-                                    }
-                                }
-                                .scrollTargetLayout()
-                            }
-                            .scrollTargetBehavior(.paging)
-                            .scrollPosition(id: $heroID)
-                            .scrollIndicators(.hidden)
-                            .scrollDisabled(model.hero.count < 2)
-                            .frame(width: w, height: h)
-                            .onScrollPhaseChange { _, p in pagerPhase(p) }
-                            if let key = trailerKey {
-                                // Paused and hidden (not torn down) while the pager moves; removed once it rests on
-                                // another slide.
-                                TrailerLayer(key: key, engine: engine)
-                                    .frame(width: w, height: h)
-                                    .opacity(paging ? 0 : 1)
-                                    .id(key)
-                            }
+                    ZStack(alignment: .bottom) {
+                        // One black layer behind the picture: nothing lighter can ever show at its edges.
+                        Color.black
+                        if let error = model.heroFailed {
+                            ErrorRetry(message: error) { Task { await model.loadHero(force: true) } }
+                                .padding(.bottom, 64)
+                        } else {
+                            Color.clear.shimmer()
                         }
-                        .frame(width: w, height: h)
-                        .clipped()
-                        scrims
                     }
                     .frame(width: w, height: h)
-                    // Full bleed from the very top of the glass: the top corners follow the screen's own curve, the
-                    // bottom ones are continuous too (they sit in the black the picture fades into, so no edge shows).
                     .clipShape(Self.shape)
-                    .overlay(Self.shape.strokeBorder(Color.white.opacity(0.10), lineWidth: Theme.hair))
-                    .contentShape(Rectangle())
-                    // QBB2-14 (feel): the same light tap feel as every other card when the picture opens the title.
-                    .onTapGesture {
-                        Haptics.press()
-                        present(.title(item, source: "hero|\(item.id)"))
-                    }
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(item.title)
-                    .accessibilityAddTraits(.isButton)
-                    .accessibilityIdentifier("hero.art")
-                    info(item, w: w)
-                        .padding(.horizontal, 16)
-                        .padding(.bottom, 14)
-                        .visualEffect { content, proxy in
-                            let y = proxy.frame(in: .scrollView).minY
-                            return content.opacity(Double(max(0, min(1, (y - 40) / 180))))
+                } else {
+                    // QBB2-20 (his request): the CARD is what moves. Each title is its own rounded card - its poster
+                    // pinned inside it (no parallax, no picture sliding inside a fixed frame), its awards line, logo
+                    // and buttons - and a swipe pages whole cards. Pages are the card plus a gap (Self.cardGap) so
+                    // the cards read as separate boxes while they slide and the next one is off screen at rest; the
+                    // pager is not clipped to the card, so a card slides out to the screen edge. Still a native
+                    // paging ScrollView keyed by title (no rebuild or reload at the end of a swipe), in the app's
+                    // direction (in Arabic the next card comes from the left).
+                    let page: CGFloat = w + Self.cardGap
+                    ScrollViewReader { proxy in
+                        ScrollView(.horizontal) {
+                            LazyHStack(spacing: 0) {
+                                ForEach(model.hero, id: \.id) { it in
+                                    card(it, w: w, h: h, current: it.id == model.hero[index].id)
+                                        .frame(width: w, height: h)
+                                        .padding(.horizontal, Self.cardGap / 2)
+                                        .frame(width: page, height: h)
+                                        .id(it.id)
+                                }
+                            }
+                            .scrollTargetLayout()
                         }
-                    if engine.visible {
-                        // QBB2-19: small (30 pt) in the card's top-left corner - the physical left in Arabic too -
-                        // 12 pt from both edges (the 44 pt tap area overhangs by 7), clear of the awards line,
-                        // the logo and the buttons at the bottom.
-                        MuteButton(muted: engine.muted) { engine.muted.toggle() }
-                            .accessibilityIdentifier("hero.mute")
-                            .padding(.leading, Self.muteInset)
-                            .padding(.top, Self.muteInset)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                            .environment(\.layoutDirection, .leftToRight)
-                            .transition(.opacity)
+                        .scrollTargetBehavior(.paging)
+                        .scrollPosition(id: $heroID)
+                        .scrollIndicators(.hidden)
+                        .scrollDisabled(model.hero.count < 2)
+                        .scrollClipDisabled()
+                        .frame(width: page, height: h)
+                        .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.x } action: { _, x in pagerOffset.x = x }
+                        .onScrollPhaseChange { _, p in
+                            pagerPhase(p)
+                            if p == .idle { resnap(proxy, page: page) }
+                        }
+                        // QBB2-20: a new width or a new list of titles puts the pager back exactly on its card (an
+                        // offset kept from an old width left the card stuck part-way, a black strip beside it).
+                        .onChange(of: w) { _, _ in snap(proxy) }
+                        .onChange(of: model.hero.map(\.id)) { _, _ in snap(proxy) }
                     }
+                    .frame(width: w, height: h)
                 }
             }
             .frame(width: w, height: h)
-            .clipShape(Self.shape)
-            .contentShape(Rectangle())
         }
         .onAppear { syncPager(animated: false) }
         // The pager settled on a slide: the model follows (no animation: the pager already moved).
@@ -184,6 +156,90 @@ struct HeroCarousel: View {
         }
         .animation(Motion.fade, value: engine.visible)
         .screenID("hero")
+    }
+
+    // MARK: card
+
+    /// QBB2-20: one title's whole card - poster (and its trailer when it is the card on screen), the fade, the awards
+    /// line, logo and buttons, and the small sound button - clipped to the rounded card shape as one unit. Only the
+    /// card on screen is visible to VoiceOver and UI tests (the ids stay unique); the others are pictures in passing.
+    @ViewBuilder
+    private func card(_ item: MediaItem, w: CGFloat, h: CGFloat, current: Bool) -> some View {
+        ZStack(alignment: .bottom) {
+            // One black layer behind the picture: nothing lighter can ever show at its edges.
+            Color.black
+            ZStack {
+                ZStack {
+                    artwork(item, w: w, h: h)
+                        .frame(width: w, height: h)
+                        .clipped()
+                    if current, let key = trailerKey {
+                        // Paused and hidden (not torn down) while the pager moves; removed once it rests on another
+                        // card.
+                        TrailerLayer(key: key, engine: engine)
+                            .frame(width: w, height: h)
+                            .opacity(paging ? 0 : 1)
+                            .id(key)
+                    }
+                }
+                .frame(width: w, height: h)
+                .clipped()
+                scrims
+            }
+            .frame(width: w, height: h)
+            .contentShape(Rectangle())
+            // QBB2-14 (feel): the same light tap feel as every other card when the picture opens the title.
+            .onTapGesture {
+                Haptics.press()
+                present(.title(item, source: "hero|\(item.id)"))
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(item.title)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityIdentifier(current ? "hero.art" : "hero.art.other")
+            info(item, w: w)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 14)
+                .visualEffect { content, proxy in
+                    // Fades as Home scrolls up (the vertical page, not the sideways pager).
+                    let y = proxy.frame(in: .scrollView(axis: .vertical)).minY
+                    return content.opacity(Double(max(0, min(1, (y - 40) / 180))))
+                }
+            if current && engine.visible {
+                // QBB2-19: small (30 pt) in the card's top-left corner - the physical left in Arabic too - 12 pt from
+                // both edges (the 44 pt tap area overhangs by 7), clear of the awards line, the logo and the buttons.
+                MuteButton(muted: engine.muted) { engine.muted.toggle() }
+                    .accessibilityIdentifier("hero.mute")
+                    .padding(.leading, Self.muteInset)
+                    .padding(.top, Self.muteInset)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .environment(\.layoutDirection, .leftToRight)
+                    .transition(.opacity)
+            }
+        }
+        .frame(width: w, height: h)
+        .clipShape(Self.shape)
+        .overlay(Self.shape.strokeBorder(Color.white.opacity(0.10), lineWidth: Theme.hair))
+        .accessibilityHidden(!current)
+    }
+
+    /// QBB2-20: puts the pager exactly on the card on screen, at once (after a width or list change).
+    private func snap(_ proxy: ScrollViewProxy) {
+        guard !model.hero.isEmpty else { return }
+        let id = heroID ?? model.hero[index].id
+        var t = Transaction()
+        t.disablesAnimations = true
+        withTransaction(t) { proxy.scrollTo(id, anchor: .center) }
+    }
+
+    /// QBB2-20: when the pager comes to rest between two cards (it never should; a stuck offset showed a black strip
+    /// beside the card), it settles onto the nearest one with the usual short spring.
+    private func resnap(_ proxy: ScrollViewProxy, page: CGFloat) {
+        guard !model.hero.isEmpty, page > 1 else { return }
+        let r = abs(pagerOffset.x).truncatingRemainder(dividingBy: page)
+        guard r > CGFloat(1), r < page - CGFloat(1) else { return }
+        let id = heroID ?? model.hero[index].id
+        withAnimation(Self.settle) { proxy.scrollTo(id, anchor: .center) }
     }
 
     // MARK: art
@@ -510,4 +566,9 @@ struct LogoReveal<Content: View>: View {
         guard reveals else { return }
         withAnimation(Motion.reduceMotion ? Motion.fade : Motion.expoOut(0.35)) { shown = true }
     }
+}
+
+/// QBB2-20: the hero pager's last offset, written on every scroll frame without redrawing the hero.
+private final class PagerOffset {
+    var x: CGFloat = 0
 }
