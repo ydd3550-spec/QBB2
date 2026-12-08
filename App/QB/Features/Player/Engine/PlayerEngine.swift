@@ -77,10 +77,54 @@ extension PlayerEngine {
 }
 
 /// Holds the engine's view; the playing engine's view is on top, a replacement waits under it during a switch.
+/// QBB2-22: the controller's container is docked inside a small host view instead of being SwiftUI's own view, so
+/// the same running picture can move between the full player and the mini player (no new engine, no reload).
 struct EngineSurface: UIViewRepresentable {
     let container: UIView
-    func makeUIView(context: Context) -> UIView { container }
-    func updateUIView(_ uiView: UIView, context: Context) {}
+    func makeUIView(context: Context) -> EngineDockView { EngineDockView(container: container) }
+    func updateUIView(_ uiView: EngineDockView, context: Context) {}
+}
+
+/// QBB2-22: takes the picture's container when made (moving it out of the other screen's dock), keeps it sized to
+/// itself, and takes it back a moment later if the screen it came from let go of it on its way out (only when it is
+/// off screen: a dock never pulls the picture away from a screen that shows it).
+final class EngineDockView: UIView {
+    let container: UIView
+
+    init(container: UIView) {
+        self.container = container
+        super.init(frame: .zero)
+        backgroundColor = .black
+        clipsToBounds = true
+        isUserInteractionEnabled = false
+        adopt()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    private func adopt() {
+        guard container.superview !== self else { return }
+        container.removeFromSuperview()
+        container.frame = bounds
+        addSubview(container)
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if container.superview === self, container.frame != bounds { container.frame = bounds }
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        guard window != nil else { return }
+        for delay in [0.05, 0.35, 0.9] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                guard let self, self.window != nil, self.container.window == nil else { return }
+                self.adopt()
+            }
+        }
+    }
 }
 
 /// Box to hand UIKit / VLC objects to the command queue (all touched from that one queue in order).
