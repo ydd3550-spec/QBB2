@@ -396,5 +396,21 @@
   "تحديد كمشاهد": "Mark as watched",
   "إزالة من متابعة المشاهدة": "Remove from Continue Watching",
   "قم بتنزيل الأفلام والحلقات من صفحة أي عمل للمشاهدة دون اتصال بالإنترنت.": "Download films and episodes from any title page to watch without internet.",
-  "اسحب للمسح": "Slide to clear"
+  "اسحب للمسح": "Slide to clear",
+  "أصغر": "Smaller",
+  "أكبر": "Larger",
+  "السطوع": "Brightness",
+  "المقدمة": "Intro",
+  "الملخص": "Recap",
+  "بدون مزامنة": "No sync",
+  "تصغير المشغل": "Minimize player",
+  "تكبير": "Expand",
+  "حجم الخط": "Text size",
+  "شارة النهاية": "End credits",
+  "صورة داخل صورة": "Picture in Picture",
+  "عربي رسمي": "Official Arabic",
+  "عربي مُزامن تلقائيًا": "AI-Synced Arabic",
+  "مستوى الصوت": "Volume",
+  "من ملف الفيلم": "From the video file",
+  "يطابق الكلام": "Matches the speech"
 }

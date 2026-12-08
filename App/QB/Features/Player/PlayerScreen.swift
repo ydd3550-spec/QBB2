@@ -37,10 +37,14 @@ struct PlayerScreen: View {
     /// QBB2-19: the option pairs in the lists (fit/fill, size, style, auto sync) travel as a lens.
     @StateObject private var choiceLens = LensTravel()
     @Namespace private var choiceNS
+    /// QBB2-22: how far the shrink-down pull has gone (0 ... 1); the picture follows the finger.
+    @State private var pull: Double = 0
 
     init(request: PlaybackRequest) {
         self.request = request
-        _player = StateObject(wrappedValue: PlayerController(request: request))
+        // QBB2-22: back from the mini player (or the same film opened again while it plays there): the running
+        // controller is taken back - nothing is reopened.
+        _player = StateObject(wrappedValue: PlayerSession.shared.take(request) ?? PlayerController(request: request))
     }
 
     private var preparing: Bool { player.phase != .playing && player.phase != .stopped }
@@ -53,6 +57,11 @@ struct PlayerScreen: View {
                 .ignoresSafeArea()
                 .accessibilityHidden(true)
             if player.phase == .playing {
+                // QBB2-22: the system volume slider, nearly invisible, so the volume gesture shows our pill only.
+                HiddenVolumeView()
+                    .frame(width: 1, height: 1)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
                 gestureLayer
                 SubtitleOverlay(text: player.subtitleLine, settings: subtitlePrefs.settings, raised: controls)
                     .allowsHitTesting(false)
@@ -145,6 +154,10 @@ struct PlayerScreen: View {
         // showed as empty glass; and every rotation / dismissal re-composed all of the screen's glass in one body
         // (the back button rotated to portrait, then the app hung). The lists and the side panel still are dark
         // Liquid Glass and still pour out of their chips; only the chip-to-list glass morph is gone.
+        // QBB2-22: pulled down in the middle, the whole player shrinks toward the bottom with the finger (Reduce
+        // Motion: it only dims). No clip here: the film runs past the safe area and must not be cut.
+        .scaleEffect(Motion.reduceMotion ? 1 : CGFloat(1 - 0.3 * pull), anchor: .bottom)
+        .opacity(Motion.reduceMotion ? 1 - 0.35 * pull : 1)
         .animation(Motion.reduceMotion ? Motion.fade : Motion.smoothOut(0.3), value: preparing)
         .animation(Motion.fade, value: controls)
         .statusBarHidden(true)
@@ -153,9 +166,18 @@ struct PlayerScreen: View {
             if !app.addons.enabled.isEmpty || request.direct != nil { Orientation.set(.landscape) }
             AudioSession.shared.onInterruption = { [weak p = player] began, resume in p?.interrupted(began: began, shouldResume: resume) }
             AudioSession.shared.onOutputLost = { [weak p = player] in p?.outputLost() }
-            player.start(addons: app.addons.enabled, tmdb: app.tmdb)
+            if player.didStart {
+                // QBB2-22: taken back from the mini player: it is already playing.
+                controls = true
+                scheduleHide()
+            } else {
+                player.start(addons: app.addons.enabled, tmdb: app.tmdb)
+            }
         }
         .onDisappear {
+            SystemLevels.restoreBrightness()
+            // QBB2-22: shrunk into the mini player: the film plays on there.
+            if PlayerSession.shared.isMini(player) { return }
             player.close()
             AudioSession.shared.onInterruption = nil
             AudioSession.shared.onOutputLost = nil
@@ -163,7 +185,9 @@ struct PlayerScreen: View {
         }
         .onChange(of: scenePhase) { _, p in
             switch p {
-            case .background: player.background()
+            case .background:
+                SystemLevels.restoreBrightness()
+                player.background()
             case .active: player.foreground()
             default: player.savePosition(flush: true)
             }
@@ -270,29 +294,24 @@ struct PlayerScreen: View {
         if controls { scheduleHide() }
     }
 
+    /// QBB2-22 (PlayerGestureLayer): taps and pinch as before, plus scrub / brightness / volume / shrink drags.
     private var gestureLayer: some View {
-        HStack(spacing: 0) {
-            side(-1)
-            side(1)
-        }
-        .environment(\.layoutDirection, .leftToRight)
-        .ignoresSafeArea()
-        // QBB2-13: pinch out fills the screen, pinch in fits the whole picture (taps keep working).
-        .simultaneousGesture(
-            MagnifyGesture()
-                .onEnded { v in
-                    if v.magnification > 1.15 { player.setFill(true) } else if v.magnification < 0.87 { player.setFill(false) }
-                }
-        )
+        PlayerGestureLayer(player: player,
+                           onTap: { tapped($0) },
+                           onBegin: { hideTask?.cancel() },
+                           onEnd: { scheduleHide() },
+                           onPull: { p in
+                               if p == 0 {
+                                   withAnimation(Motion.reduceMotion ? Motion.fade : .spring(response: 0.3, dampingFraction: 0.85)) { pull = 0 }
+                               } else {
+                                   pull = p
+                               }
+                           },
+                           onMinimize: { minimize() })
     }
 
-    private func side(_ dir: Int) -> some View {
-        Color.clear
-            .contentShape(Rectangle())
-            .onTapGesture { tapped(dir) }
-    }
-
-    private func tapped(_ dir: Int) {
+    /// One tap shows / hides the controls; a second quick tap on the same side seeks 10 s (true = it did).
+    private func tapped(_ dir: Int) -> Bool {
         let now = Date()
         if let l = lastTap, l.side == dir, now.timeIntervalSince(l.at) < 0.3 {
             lastTap = (dir, now)
@@ -301,10 +320,30 @@ struct PlayerScreen: View {
             if dir < 0 { backBounce += 1 } else { fwdBounce += 1 }
             if !controls { withAnimation(Motion.fade) { controls = true } }
             scheduleHide()
-            return
+            return true
         }
         lastTap = (dir, now)
         toggleControls()
+        return false
+    }
+
+    /// QBB2-22: into the mini player: the controller is handed over still playing, the full player closes at once
+    /// (no slide), the app turns back to portrait.
+    private func minimize() {
+        guard !leaving, player.phase == .playing else {
+            pull = 0
+            return
+        }
+        leaving = true
+        Haptics.confirm()
+        SystemLevels.restoreBrightness()
+        panel = nil
+        hideTask?.cancel()
+        PlayerSession.shared.minimize(player)
+        var t = Transaction()
+        t.disablesAnimations = true
+        withTransaction(t) { app.playback = nil }
+        Orientation.set(.portrait)
     }
 
     // MARK: controls
@@ -379,6 +418,9 @@ struct PlayerScreen: View {
     /// Lock, fill/fit and AirPlay in one glass capsule (TryBox's group), each a 44 pt tap target.
     private var toolGroup: some View {
         HStack(spacing: 0) {
+            // QBB2-22: shrink into the mini player (the same as swiping down on the middle of the film).
+            toolIcon("chevron.down", label: L("تصغير المشغل"), id: "player.minimize") { minimize() }
+                .opacity(player.phase == .playing ? 1 : 0.4)
             toolIcon("lock.open", label: L("قفل الشاشة"), id: "player.lock") {
                 withAnimation(Motion.fade) {
                     locked = true
@@ -396,6 +438,13 @@ struct PlayerScreen: View {
             }
             .accessibilityValue(prefs.fillScreen ? "fill" : "fit")
             .opacity(player.phase == .playing || player.phase == .switching ? 1 : 0.4)
+            // QBB2-22: system Picture in Picture - AVPlayer only (VLC has no AVPlayerLayer to hand to the system).
+            if player.pipAvailable {
+                toolIcon(player.pipActive ? "pip.exit" : "pip.enter", label: L("صورة داخل صورة"), id: "player.pip") {
+                    player.togglePiP()
+                }
+                .accessibilityValue(player.pipActive ? "on" : "off")
+            }
             if player.engineName == "AVPlayer" {
                 AirPlayButton()
                     .frame(width: 40, height: 36)
@@ -587,7 +636,8 @@ struct PlayerScreen: View {
             .buttonStyle(FlatPressStyle(haptic: false))
             .frame(width: 190)
             .accessibilityIdentifier("player.replay")
-            if player.nextEpisode != nil {
+            // QBB2-22: never after a give-up on a dead link (AwayRecovery): only at the episode's real end.
+            if player.nextEpisode != nil, player.realEnd {
                 PrimaryButton(title: L("الحلقة التالية"), icon: "forward.end.fill", height: 46) { playNext() }
                     .frame(width: 190)
                     .accessibilityIdentifier("player.nextEpisode")
@@ -624,7 +674,7 @@ struct PlayerScreen: View {
         } else if let f = subFolder {
             rows = (folders.first { $0.code == f }?.items.count ?? 0) + 1
         } else {
-            rows = menu.pinned.count + (menu.others.isEmpty ? 0 : 1) + 1 + (noArabic ? 1 : 0)
+            rows = menu.pinned.count + (menu.others.isEmpty ? 0 : 1) + 1 + (noArabic ? 1 : 0) + quickChoices.count
         }
         let onLeft = anchor.midX < screen.width / 2
         let x0 = onLeft ? anchor.minX : anchor.maxX - Self.listWidth
@@ -654,6 +704,32 @@ struct PlayerScreen: View {
             .position(x: left + Self.listWidth / 2, y: top + panelH / 2)
             .transition(.pourOut(from: unit))
             .zIndex(1)
+    }
+
+    /// QBB2-22: the quick choices that have a file now.
+    private var quickChoices: [SubtitleQuick.Choice] {
+        SubtitleQuick.Choice.allCases.filter { player.quickTrack($0) != nil }
+    }
+
+    private func quickTitle(_ c: SubtitleQuick.Choice) -> String {
+        switch c {
+        case .arabicOfficial: return LanguageFlag.emoji(for: "ar") + " " + L("عربي رسمي")
+        case .arabicSynced: return LanguageFlag.emoji(for: "ar") + " " + L("عربي مُزامن تلقائيًا")
+        case .english: return LanguageFlag.emoji(for: "en") + " English"
+        }
+    }
+
+    private func quickCaption(_ c: SubtitleQuick.Choice) -> String? {
+        if let t = player.quickTrack(c), player.subtitleLoading == t.id { return L("جارٍ التحميل…") }
+        switch c {
+        case .arabicOfficial:
+            if case .some(.embedded) = player.quickTrack(c)?.source { return L("من ملف الفيلم") }
+            return L("بدون مزامنة")
+        case .arabicSynced:
+            return player.currentQuick == .arabicSynced && player.syncState == .listening ? L("جارٍ مطابقة الترجمة مع الكلام...") : L("يطابق الكلام")
+        case .english:
+            return nil
+        }
     }
 
     /// QBB2-16: every subtitle source answered and there is no Arabic file.
@@ -740,6 +816,13 @@ struct PlayerScreen: View {
                                 }
                             }
                         } else {
+                            // QBB2-22: the quick switch - one tap between the three he uses most.
+                            ForEach(quickChoices, id: \.self) { c in
+                                trackRow(name: quickTitle(c), caption: quickCaption(c), on: player.currentQuick == c) {
+                                    player.selectQuick(c)
+                                }
+                                .accessibilityIdentifier("subs.quick.\(c.rawValue)")
+                            }
                             if let off = player.subtitles.first {
                                 trackRow(name: off.name, caption: nil, on: player.currentSubtitle == "off") { player.selectSubtitle(off) }
                                     .accessibilityIdentifier("subs.track.0")
@@ -1007,7 +1090,7 @@ struct PlayerScreen: View {
 
     // MARK: subtitle sync, size, style and timing
 
-    private static let subtitleControlsHeight: CGFloat = 4 * (8 + 16 + 6 + 36) + 8 + 40
+    private static let subtitleControlsHeight: CGFloat = 5 * (8 + 16 + 6 + 36) + 8 + 40
 
     private var subtitleControls: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -1037,6 +1120,27 @@ struct PlayerScreen: View {
                     }
                 }
             }
+            // QBB2-22: finer text size (saved), on top of صغير / وسط / كبير.
+            controlGroup(L("حجم الخط")) {
+                HStack(spacing: 4) {
+                    timingButton(icon: "textformat.size.smaller", title: L("أصغر"), id: "subs.font.smaller") {
+                        subtitlePrefs.settings.smallerText()
+                    }
+                    .disabled(subtitlePrefs.settings.textScale <= SubtitleSettings.scaleRange.lowerBound)
+                    Text(verbatim: "\(Int((subtitlePrefs.settings.textScale * 100).rounded()))%")
+                        .font(Typo.mono(13))
+                        .foregroundStyle(Theme.text)
+                        .contentTransition(.numericText())
+                        .animation(Motion.snappy, value: subtitlePrefs.settings.textScale)
+                        .environment(\.layoutDirection, .leftToRight)
+                        .frame(width: 64, height: 36)
+                        .accessibilityIdentifier("subs.font.scale")
+                    timingButton(icon: "textformat.size.larger", title: L("أكبر"), id: "subs.font.larger") {
+                        subtitlePrefs.settings.biggerText()
+                    }
+                    .disabled(subtitlePrefs.settings.textScale >= SubtitleSettings.scaleRange.upperBound)
+                }
+            }
             controlGroup(L("الشكل")) {
                 HStack(spacing: 4) {
                     ForEach(SubtitleSettings.Style.allCases, id: \.self) { style in
@@ -1052,6 +1156,9 @@ struct PlayerScreen: View {
                     Text(L("%@ ث", player.subtitleTiming.offsetLabel))
                         .font(Typo.mono(13))
                         .foregroundStyle(Theme.text)
+                        // QBB2-22: the number rolls to its new value right beside the button (no toast).
+                        .contentTransition(.numericText())
+                        .animation(Motion.snappy, value: player.subtitleTiming.offset)
                         .environment(\.layoutDirection, .leftToRight)
                         .frame(width: 64, height: 36)
                         .accessibilityIdentifier("subs.offset")
@@ -1785,7 +1892,8 @@ struct SubtitleOverlay: View {
 
     @ViewBuilder
     private func line(_ text: String) -> some View {
-        let size = CGFloat(settings.size.points)
+        // QBB2-22: his size choice times his own text scale (A− / A+ in the subtitle list).
+        let size = CGFloat(settings.points)
         let c = settings.color.rgb
         let label = Text(text)
             .font(.system(size: size, weight: .semibold))
@@ -1803,10 +1911,11 @@ struct SubtitleOverlay: View {
                 .shadow(color: .black, radius: 0, x: 1, y: -1)
                 .shadow(color: .black, radius: 0, x: -1, y: 1)
         case .box:
+            // QBB2-22: a soft dark pill behind the words (rounder, a little more room).
             label
-                .padding(.horizontal, 10)
-                .padding(.vertical, 4)
-                .background(Color.black.opacity(settings.boxOpacity), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .padding(.horizontal, 14)
+                .padding(.vertical, 5)
+                .background(Color.black.opacity(settings.boxOpacity), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         case .shadow:
             label
                 .shadow(color: .black.opacity(0.9), radius: 4, x: 0, y: 1)

@@ -9,6 +9,10 @@ import QBKit
 ///   it now; the small × hides it for this episode. Going back before that point lets it come again. The end card
 ///   stays as it was (this button is gone once the film has ended).
 /// Follows the playing second itself (PlayerClock), so the controls are not rebuilt on every tick.
+/// QBB2-22: the skip pill shows only inside the intro / recap window, with a thin line of how far into it the film
+/// is; the next-episode card comes in the last 15 s (or at the credits), shows which episode and the seconds left,
+/// and only ever at a real end of a healthy film (NextEpisodePrompt.allowed: never while the link is being opened
+/// again, never after an "ended" with time left; the end-of-film auto-play needs PlayerController.realEnd).
 struct PlayerSegmentsLayer: View {
     @ObservedObject var player: PlayerController
     @ObservedObject var clock: PlayerClock
@@ -28,7 +32,18 @@ struct PlayerSegmentsLayer: View {
 
     private var showNext: Bool {
         guard !player.ended, !nextDismissed, !nextFired, let start = promptStart else { return false }
-        return clock.time >= start
+        return clock.time >= start && nextAllowed(clock.time)
+    }
+
+    private func nextAllowed(_ t: Double) -> Bool {
+        guard player.phase == .playing else { return false }
+        return NextEpisodePrompt.allowed(time: t, duration: player.duration,
+                                         creditsStart: player.segments?.creditsStart(duration: player.duration),
+                                         reopening: player.isReopening)
+    }
+
+    private var pillIn: AnyTransition {
+        Motion.reduceMotion ? .opacity : .scale(scale: 0.9, anchor: .bottomTrailing).combined(with: .opacity)
     }
 
     var body: some View {
@@ -38,10 +53,10 @@ struct PlayerSegmentsLayer: View {
             Color.clear.allowsHitTesting(false)
             if next {
                 nextButton
-                    .transition(.opacity)
+                    .transition(pillIn)
             } else if let skip {
                 skipButton(skip)
-                    .transition(.opacity)
+                    .transition(pillIn)
             }
         }
         .padding(.trailing, 24)
@@ -55,7 +70,8 @@ struct PlayerSegmentsLayer: View {
         .onChange(of: clock.time) { _, t in tick(t) }
         .onChange(of: player.ended) { _, ended in
             // The film ended while the countdown ran: the next episode now, as the ring promised.
-            if ended, nextFrom != nil, !nextDismissed, !nextFired { fire() }
+            // QBB2-22: only a real end (never a give-up on a dead link).
+            if ended, player.realEnd, nextFrom != nil, !nextDismissed, !nextFired { fire() }
         }
     }
 
@@ -68,13 +84,26 @@ struct PlayerSegmentsLayer: View {
         } label: {
             HStack(spacing: 8) {
                 Text(s.kind == .intro ? L("تخطي المقدمة") : L("تخطي الملخص"))
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(size: 14, weight: .semibold))
                     .lineLimit(1)
                 Image(systemName: "forward.fill").font(.system(size: 11, weight: .bold))
             }
             .foregroundStyle(.white)
-            .padding(.horizontal, 14)
-            .frame(height: 34)
+            .padding(.horizontal, 16)
+            .frame(height: 40)
+            // QBB2-22: a hairline along the bottom of the pill shows how far into the intro the film is.
+            .overlay(alignment: .bottom) {
+                GeometryReader { g in
+                    Capsule()
+                        .fill(Color.white.opacity(0.55))
+                        .frame(width: g.size.width * CGFloat(player.segments?.skipProgress(at: clock.time) ?? 0), height: 2)
+                        .animation(.linear(duration: 0.3), value: clock.time)
+                }
+                .frame(height: 2)
+                .padding(.horizontal, 18)
+                .padding(.bottom, 5)
+                .allowsHitTesting(false)
+            }
             .glassSurface(Capsule(), style: .player, interactive: true) { PlayerChrome.glass(Capsule()) }
             .contentShape(Capsule())
         }
@@ -84,6 +113,18 @@ struct PlayerSegmentsLayer: View {
     }
 
     // MARK: next episode
+
+    @Environment(\.layoutDirection) private var direction
+
+    /// Seconds before the next episode plays by itself.
+    private var secondsLeft: Int {
+        Int((NextEpisodePrompt.countdown * (1 - countdown)).rounded(.up))
+    }
+
+    private var nextLine: String? {
+        guard let n = player.nextEpisode else { return nil }
+        return L("الموسم %@ · الحلقة %@", "\(n.season)", "\(n.episode)")
+    }
 
     private var countdown: Double {
         guard let from = nextFrom else { return 0 }
@@ -99,7 +140,7 @@ struct PlayerSegmentsLayer: View {
                 Image(systemName: "xmark")
                     .font(.system(size: 11, weight: .bold))
                     .foregroundStyle(.white)
-                    .frame(width: 34, height: 34)
+                    .frame(width: 40, height: 40)
                     .glassSurface(Circle(), style: .player, interactive: true) { PlayerChrome.glass(Circle()) }
                     .contentShape(Circle())
             }
@@ -118,17 +159,30 @@ struct PlayerSegmentsLayer: View {
                             .stroke(Color.black, style: StrokeStyle(lineWidth: 3, lineCap: .round))
                             .rotationEffect(.degrees(-90))
                             .animation(.linear(duration: 0.3), value: countdown)
-                        Image(systemName: "forward.end.fill").font(.system(size: 10, weight: .heavy))
+                        Text(verbatim: "\(secondsLeft)")
+                            .font(.system(size: 11, weight: .heavy, design: .rounded))
+                            .contentTransition(.identity)
                     }
-                    .frame(width: 22, height: 22)
-                    Text(L("الحلقة الجاية"))
-                        .font(.system(size: 13, weight: .semibold))
-                        .lineLimit(1)
+                    .frame(width: 28, height: 28)
+                    // QBB2-22: which episode comes, as a small card (RTL text inside).
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(L("الحلقة الجاية"))
+                            .font(.system(size: 13, weight: .bold))
+                            .lineLimit(1)
+                        if let line = nextLine {
+                            Text(line)
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(Color.black.opacity(0.6))
+                                .lineLimit(1)
+                        }
+                    }
+                    .environment(\.layoutDirection, direction)
+                    Image(systemName: "forward.end.fill").font(.system(size: 12, weight: .heavy))
                 }
                 .foregroundStyle(.black)
-                .padding(.leading, 10)
+                .padding(.leading, 8)
                 .padding(.trailing, 14)
-                .frame(height: 34)
+                .frame(height: 46)
                 .background(Color.white, in: Capsule())
                 .contentShape(Capsule())
             }
@@ -149,6 +203,8 @@ struct PlayerSegmentsLayer: View {
             return
         }
         guard let start = promptStart else { return }
+        // QBB2-22: a reopen or an early "ended" holds the countdown where it is.
+        if t >= start, !nextAllowed(t) { return }
         if t < start - 1 {
             // He went back before the credits: the button may come again.
             nextFrom = nil
