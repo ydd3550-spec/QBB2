@@ -106,7 +106,9 @@ final class TrailerEngine: ObservableObject {
             quality = body["q"] as? String ?? quality
             time = t
             duration = d
-            if phase == .loading, t >= 1.2, Self.goodQuality(quality) || t >= 3.0 {
+            // QBB2-20: the hero starts past the opening (heroStart), so "played cleanly" is counted from there.
+            let from = interactive ? 0 : Self.heroStart
+            if phase == .loading, t >= from + 1.2, Self.goodQuality(quality) || t >= from + 3.0 {
                 timeout?.cancel()
                 phase = .showing
             }
@@ -127,6 +129,11 @@ final class TrailerEngine: ObservableObject {
         timeout?.cancel()
         phase = .ended
     }
+
+    /// QBB2-20: where the Home hero's muted trailer starts (seconds). A trailer's first seconds are usually a black
+    /// card with a studio or distributor logo (المتحدة UNITED, rating cards); faded in over the hero they read as the
+    /// poster turning black with only a logo left. Starting past them, the poster stays until real footage shows.
+    static let heroStart: Double = 8
 
     static func goodQuality(_ q: String) -> Bool {
         ["hd720", "hd1080", "hd1440", "hd2160", "highres"].contains(q)
@@ -169,7 +176,7 @@ final class TrailerEngine: ObservableObject {
         let mute = muted ? 1 : 0
         let vars = interactive
             ? "autoplay:1,rel:0,modestbranding:1,playsinline:1,controls:0,fs:0,iv_load_policy:3,disablekb:1,vq:'hd2160',hl:'\(lang)',mute:\(mute),enablejsapi:1,origin:'\(origin)',widget_referrer:'\(origin)'"
-            : "autoplay:1,mute:\(mute),playsinline:1,controls:0,rel:0,iv_load_policy:3,cc_load_policy:0,disablekb:1,fs:0,modestbranding:1,showinfo:0,enablejsapi:1,vq:'hd2160',origin:'\(origin)',widget_referrer:'\(origin)'"
+            : "autoplay:1,start:\(Int(heroStart)),mute:\(mute),playsinline:1,controls:0,rel:0,iv_load_policy:3,cc_load_policy:0,disablekb:1,fs:0,modestbranding:1,showinfo:0,enablejsapi:1,vq:'hd2160',origin:'\(origin)',widget_referrer:'\(origin)'"
         return """
         <!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
         <meta name="referrer" content="strict-origin-when-cross-origin">

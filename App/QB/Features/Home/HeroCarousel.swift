@@ -49,7 +49,10 @@ struct HeroCarousel: View {
     private var index: Int { min(model.heroIndex, max(0, model.hero.count - 1)) }
     /// May keep playing (on screen, app active, allowed).
     private var mayPlay: Bool { active && onScreen && !covered && phase == .active && policy.allowed && app.trailer == nil }
-    private var covered: Bool { !cards.isEmpty }
+    /// QBB2-20: Settings and the pages it opens cover Home too (they are not cards): the muted trailer used to mount
+    /// and play behind Settings, so on closing it the hero showed the trailer's black opening (a studio logo such as
+    /// المتحدة UNITED) instead of the poster.
+    private var covered: Bool { !cards.isEmpty || app.showSettings || app.showSources || app.showPlayers }
     /// May start (also not while scrolling).
     private var canPlay: Bool { mayPlay && !scrolling && !paging }
 

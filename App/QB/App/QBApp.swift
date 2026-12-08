@@ -18,6 +18,21 @@ struct QBApp: App {
                 // QBB2-15: reading text grows with the phone's text size, never past this (buttons stay fixed).
                 .dynamicTypeSize(...DynamicTypeSize.xxLarge)
                 .id(app.language)
+                // QBB2-20: Settings opens as a real full-screen page (never part-way, never resized by scrolling).
+                // It hangs outside the language .id so switching the language rebuilds the app under it while it
+                // stays open; its own content is rebuilt for the new language.
+                .fullScreenCover(isPresented: $app.showSettings) {
+                    SettingsScreen()
+                        .environmentObject(app)
+                        .environmentObject(app.library)
+                        .environmentObject(app.searchMemory)
+                        .environment(\.layoutDirection, app.language.direction)
+                        .environment(\.locale, app.language.locale)
+                        .preferredColorScheme(.dark)
+                        .tint(.white)
+                        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+                        .id(app.language)
+                }
         }
     }
 }

@@ -1,98 +1,62 @@
 import SwiftUI
 import QBKit
 
-/// Settings: its own page (QBB2-10 item 30), opened from the gear on Home. It slides in from the side like any page
-/// and has a back chevron; a swipe from the edge also goes back. Same groups as old QB's settings page, in the new
-/// look: language, playback (data use, sound language, the player), subtitles (language, always sync), sources (his
-/// add-ons and the suggested ones), history, version.
-struct SettingsPanel: View {
+/// QBB2-20 (build 47, his complaint "صفحة الاعدادات ماتفتح كاملة تتمط لفوق"): Settings is a real full-screen page,
+/// presented with `.fullScreenCover` from QBApp (outside the language `.id`, so a language switch rebuilds the app
+/// under it without closing it). The old hand-made sheet (an overlay in RootView with its own offset spring) placed
+/// its top with `geo.safeAreaInsets.top + 10` inside a GeometryReader that already sat inside the safe area, so the
+/// top inset was counted twice and the sheet stopped ~70 pt down with Home's header and chips showing above it, and
+/// its header drag moved the whole sheet up and down with the finger. Now it opens full at once and never resizes:
+/// the content only scrolls. Closing: the × (settings.close), escape, a swipe down on the title bar, or pulling the
+/// list down past its top. The outside players page and the add-ons page open over it from here.
+struct SettingsScreen: View {
     @EnvironmentObject private var app: AppState
-    /// QBB2-13: the language just changed (the whole app is rebuilt for it): the panel is back at once, already
-    /// open, instead of sliding in again (like RootView.didLaunch for the launch animation).
-    static var reopenInstantly = false
-    @State private var shown = SettingsPanel.reopenInstantly
-    @State private var drag: CGFloat = 0
+    @State private var closing = false
+
+    /// The add-ons page opened from Settings is presented by Settings itself (RootView can't present while this page
+    /// is up); RootView keeps it for every other place (Details, the player).
+    private var sources: Binding<Bool> {
+        Binding(get: { app.showSources && app.showSettings }, set: { app.showSources = $0 })
+    }
 
     var body: some View {
-        GeometryReader { geo in
-            let gap = geo.safeAreaInsets.top + 10
-            // QBB2-19: the start position never depends on a not-yet-laid-out frame (a 0 height there left the sheet
-            // stopped part-way up); it starts a full screen below and always ends fully open.
-            let travel = max(geo.size.height + geo.safeAreaInsets.bottom, UIScreen.main.bounds.height)
-            ZStack(alignment: .top) {
-                // QBB2-17 (TryBox): Settings is a sheet over a dimmed page; a tap above it closes it.
-                Color.black.opacity(shown ? 0.5 * (1.0 - min(1.0, Double(drag) / 400.0)) : 0.0)
-                    .ignoresSafeArea()
-                    .onTapGesture { close() }
-                    .accessibilityHidden(true)
-                SettingsView(onClose: { close() }, dragHandle: AnyGesture(sheetDrag(height: travel).map { _ in () }))
-                    .frame(width: geo.size.width)
-                    .frame(maxHeight: .infinity, alignment: .top)
-                    // QBB2-20: the sheet runs to the very bottom edge of the screen, under the home indicator (it
-                    // stopped at the safe area and Home's rows showed below it). Its list still keeps clear of the
-                    // home indicator by itself (a scroll view insets its content by the safe area it overlaps).
-                    .padding(.bottom, -geo.safeAreaInsets.bottom)
-                    // QBB2-19 (Liquid Glass UI Dialog): a pane of dark glass on iOS 26 (solid before). QBB2-20: all but
-                    // opaque, so nothing of Home reads through it.
-                    .background { SheetGlass(solid: Theme.layer1) }
-                    .clipShape(UnevenRoundedRectangle(topLeadingRadius: Theme.sheetTopRadius, topTrailingRadius: Theme.sheetTopRadius,
-                                                      style: .continuous))
-                    .overlay(alignment: .top) {
-                        Capsule().fill(Color.white.opacity(0.35)).frame(width: 36, height: 5).padding(.top, 6)
-                            .allowsHitTesting(false)
-                            .accessibilityHidden(true)
-                    }
-                    .padding(.top, gap)
-                    .offset(y: Motion.reduceMotion ? 0 : (shown ? drag : travel))
-                    .opacity(Motion.reduceMotion && !shown ? 0 : 1)
+        ZStack {
+            Theme.layer1.ignoresSafeArea()
+            SettingsView(onClose: { close() }, dragHandle: AnyGesture(swipeDown.map { _ in () }), onPullDown: { close() })
+            if app.showPlayers {
+                // The outside players list, opened from Settings, slides over it.
+                ExternalPlayersPage()
+                    .transition(.move(edge: .trailing))
+                    .zIndex(1)
             }
         }
-        .ignoresSafeArea(.keyboard)
-        .onAppear {
-            if SettingsPanel.reopenInstantly {
-                SettingsPanel.reopenInstantly = false
-                shown = true
-                return
-            }
-            // QBB2-14 (feel): a no-bounce spring (same pace): a drag that catches it mid-way takes over smoothly.
-            withAnimation(Motion.reduceMotion ? Motion.fade : .spring(duration: 0.34, bounce: 0)) { shown = true }
-        }
-        .task {
-            // QBB2-19: if the opening animation was interrupted, the sheet still ends fully open.
-            try? await Task.sleep(nanoseconds: 450_000_000)
-            if !shown { withAnimation(.spring(duration: 0.25, bounce: 0)) { shown = true } }
+        .animation(Motion.reduceMotion ? Motion.fade : Motion.smoothOut(0.3), value: app.showPlayers)
+        .fullScreenCover(isPresented: sources) {
+            SourcesScreen(store: app.addons)
+                .environmentObject(app)
+                .environment(\.layoutDirection, app.language.direction)
+                .environment(\.locale, app.language.locale)
+                .preferredColorScheme(.dark)
         }
         .accessibilityAddTraits(.isModal)
         .accessibilityAction(.escape) { close() }
     }
 
-    /// Pulling the sheet's header down follows the finger; far or fast enough closes it.
-    private func sheetDrag(height: CGFloat) -> some Gesture {
-        DragGesture(minimumDistance: 8)
-            .onChanged { v in drag = max(0, v.translation.height) }
+    /// A clear downward swipe on the title bar closes the page (the page itself never follows the finger).
+    private var swipeDown: some Gesture {
+        DragGesture(minimumDistance: 12)
             .onEnded { v in
-                if drag > 120 || (drag > 0 && v.predictedEndTranslation.height > 300) {
-                    close(velocity: v.velocity.height, remaining: height - drag)
-                } else {
-                    let back = FlingMotion.relativeVelocity(-Double(v.velocity.height), distance: Double(drag))
-                    withAnimation(Motion.reduceMotion ? Motion.fade : .interpolatingSpring(Self.settle, initialVelocity: back)) { drag = 0 }
-                }
+                let down = v.translation.height
+                guard down > abs(v.translation.width) else { return }
+                if down > 70 || v.predictedEndTranslation.height > 220 { close() }
             }
     }
 
-    private static let settle = Spring(duration: 0.28, bounce: 0)
-
-    /// `velocity`: the finger's speed toward the edge at release (0 from the back button or escape); `remaining`:
-    /// how far the page still has to go.
-    private func close(velocity: CGFloat = 0, remaining: CGFloat = 0) {
-        let v = FlingMotion.relativeVelocity(Double(max(0, velocity)), distance: Double(remaining))
-        withAnimation(Motion.reduceMotion ? Motion.fade : .interpolatingSpring(Self.settle, initialVelocity: v),
-                      completionCriteria: .logicallyComplete) {
-            shown = false
-            drag = 0
-        } completion: {
-            app.showSettings = false
-        }
+    private func close() {
+        guard !closing else { return }
+        closing = true
+        app.showPlayers = false
+        app.showSettings = false
     }
 }
 
@@ -103,11 +67,18 @@ struct SettingsView: View {
     let onClose: () -> Void
     /// QBB2-17: the drag that pulls the sheet down (on its header).
     var dragHandle: AnyGesture<Void>? = nil
+    /// QBB2-20: the list was pulled well down past its top (closes the page).
+    var onPullDown: (() -> Void)? = nil
     /// مسح السجل answers inside itself: one tap asks (the row says so for 3 s), a second clears, a check shows.
     @State private var clearStep: ClearStep = .idle
     @State private var clearReset: Task<Void, Never>?
+    /// His finger is on the list (a pull past the top only closes the page then).
+    @State private var pulling = false
 
     enum ClearStep: String { case idle, confirm, done }
+
+    /// How far (pt, negative = above the top) the list must be pulled down to close the page.
+    private static let pullToClose: CGFloat = -110
 
     /// Subtitle languages offered: Arabic, English, or none.
     private static let subtitleLanguages = ["ar", "en", "off"]
@@ -119,11 +90,11 @@ struct SettingsView: View {
     @ObservedObject private var prefs = PlaybackPrefs.shared
 
     /// QBB2-13: the new language is applied without animation (the whole app is rebuilt for it; inside the segment's
-    /// animation every screen cross-faded, a visible hitch), and Settings stays open over the rebuilt app.
+    /// animation every screen cross-faded, a visible hitch), and Settings stays open over the rebuilt app (QBB2-20: it
+    /// is presented from outside the rebuilt part, so it never closes and reopens).
     private var languageChoice: Binding<AppLanguage> {
         Binding(get: { app.language }, set: { lang in
             guard lang != app.language else { return }
-            SettingsPanel.reopenInstantly = true
             var t = Transaction()
             t.disablesAnimations = true
             withTransaction(t) { app.language = lang }
@@ -252,6 +223,15 @@ struct SettingsView: View {
                 .padding(.top, 8)
             }
             .scrollIndicators(.hidden)
+            // QBB2-20: pulling the list down well past its top closes the page (like a sheet); it never moves or
+            // resizes the page itself.
+            .onScrollGeometryChange(for: Bool.self) { g in
+                g.contentOffset.y + g.contentInsets.top < Self.pullToClose
+            } action: { _, pulled in
+                // Only his own pull (finger down), never the bounce after a fast fling to the top.
+                if pulled && pulling { onPullDown?() }
+            }
+            .onScrollPhaseChange { _, p in pulling = p == .interacting }
         }
         .frame(maxWidth: .infinity)
         .screenID("settings.sheet")

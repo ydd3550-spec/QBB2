@@ -95,16 +95,7 @@ struct RootView: View {
             .animation(Motion.quickFade, value: keyboardUp)
             CardLayer(stack: cards)
                 .zIndex(4)
-            if app.showSettings {
-                SettingsPanel()
-                    .zIndex(4.5)
-            }
-            if app.showPlayers {
-                // The outside players list, opened from Settings, slides over it.
-                ExternalPlayersPage()
-                    .transition(.move(edge: .trailing))
-                    .zIndex(4.6)
-            }
+            // QBB2-20: Settings (and the outside players page it opens) is a full-screen page presented from QBApp.
             if let t = app.trailer {
                 // The trailer window, as on the website: dark glass over whatever is on screen.
                 TrailerModal(request: t) { app.trailer = nil }
@@ -126,11 +117,11 @@ struct RootView: View {
             }
         }
         .animation(Motion.fade, value: app.surprise?.id)
-        .animation(Motion.reduceMotion ? Motion.fade : Motion.smoothOut(0.3), value: app.showPlayers)
         .fullScreenCover(item: $app.gallery) { g in
             GalleryViewer(request: g)
         }
-        .fullScreenCover(isPresented: $app.showSources) {
+        // While Settings is up, Settings presents the add-ons page itself (SettingsScreen).
+        .fullScreenCover(isPresented: Binding(get: { app.showSources && !app.showSettings }, set: { app.showSources = $0 })) {
             SourcesScreen(store: app.addons)
                 .environmentObject(app)
                 .environment(\.layoutDirection, app.language.direction)
@@ -144,7 +135,12 @@ struct RootView: View {
             let item = MediaItem(tmdbID: link.tmdbID, kind: link.kind, title: link.title)
             let stream = AddonStream(url: link.stream, name: "", title: link.title, addonID: "qbb2.web", addonName: "QBB2")
             let request = PlaybackRequest(item: item, details: nil, season: nil, episode: nil, episodeName: nil, direct: stream)
-            if app.playback != nil {
+            if app.showSettings {
+                // QBB2-20: Settings is a full-screen page: it closes first so the player can be presented.
+                app.showSettings = false
+                app.showPlayers = false
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { app.playback = request }
+            } else if app.playback != nil {
                 app.playback = nil
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { app.playback = request }
             } else {
