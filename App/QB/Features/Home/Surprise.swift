@@ -12,6 +12,8 @@ struct SurpriseOverlay: View {
     @State private var landed = false
     @State private var ring: CGFloat = 0
     @State private var spinTask: Task<Void, Never>?
+    /// QBB2-21: the overlay follows a downward drag 1:1 and closes on a flick (springs back otherwise).
+    @State private var drag: CGFloat = 0
     private static var recent: [String] = []
 
     private let cardW: CGFloat = 200
@@ -91,6 +93,9 @@ struct SurpriseOverlay: View {
                 .accessibilityHidden(true)
             }
         .animation(Motion.control, value: landed)
+        .contentShape(Rectangle())
+        .gesture(FlickDown.gesture(drag: $drag, onClose: { close() }))
+        .flickDownPage(drag)
         .onAppear { spin() }
         .onDisappear { spinTask?.cancel() }
         .screenID("surprise.overlay")

@@ -32,6 +32,9 @@ struct QBApp: App {
                         .tint(.white)
                         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
                         .id(app.language)
+                        // QBB2-21: a see-through cover, so while the page follows a swipe down the app shows behind
+                        // it (the page paints its own solid background at rest).
+                        .presentationBackground(.clear)
                 }
         }
     }

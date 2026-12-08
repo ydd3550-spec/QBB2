@@ -12,6 +12,8 @@ import QBKit
 struct SettingsScreen: View {
     @EnvironmentObject private var app: AppState
     @State private var closing = false
+    /// QBB2-21: how far the page follows his finger down from the title bar (1:1).
+    @State private var drag: CGFloat = 0
 
     /// The add-ons page opened from Settings is presented by Settings itself (RootView can't present while this page
     /// is up); RootView keeps it for every other place (Details, the player).
@@ -22,7 +24,9 @@ struct SettingsScreen: View {
     var body: some View {
         ZStack {
             Theme.layer1.ignoresSafeArea()
-            SettingsView(onClose: { close() }, dragHandle: AnyGesture(swipeDown.map { _ in () }), onPullDown: { close() })
+            SettingsView(onClose: { close() },
+                         dragHandle: AnyGesture(FlickDown.gesture(drag: $drag, onClose: { close() }).map { _ in () }),
+                         onPullDown: { close() })
             if app.showPlayers {
                 // The outside players list, opened from Settings, slides over it.
                 ExternalPlayersPage()
@@ -31,25 +35,19 @@ struct SettingsScreen: View {
             }
         }
         .animation(Motion.reduceMotion ? Motion.fade : Motion.Springs.modal, value: app.showPlayers)
+        // QBB2-21: the page follows a drag on its title bar 1:1 and closes on a flick or a long pull (springs back
+        // otherwise). The list itself never moves the page (its own pull past the top still closes it, as before).
+        .flickDownPage(drag)
         .fullScreenCover(isPresented: sources) {
             SourcesScreen(store: app.addons)
                 .environmentObject(app)
                 .environment(\.layoutDirection, app.language.direction)
                 .environment(\.locale, app.language.locale)
                 .preferredColorScheme(.dark)
+                .presentationBackground(.clear)
         }
         .accessibilityAddTraits(.isModal)
         .accessibilityAction(.escape) { close() }
-    }
-
-    /// A clear downward swipe on the title bar closes the page (the page itself never follows the finger).
-    private var swipeDown: some Gesture {
-        DragGesture(minimumDistance: 12)
-            .onEnded { v in
-                let down = v.translation.height
-                guard down > abs(v.translation.width) else { return }
-                if down > 70 || v.predictedEndTranslation.height > 220 { close() }
-            }
     }
 
     private func close() {

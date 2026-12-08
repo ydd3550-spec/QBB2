@@ -15,6 +15,10 @@ struct SourcesScreen: View {
     @Namespace private var fieldNS
     /// QBB2-17 (TryBox): المثبتة (his add-ons) or استكشاف (the add-ons the app suggests).
     @State private var tab = 0
+    /// QBB2-21: how far the page follows his finger down from the title bar (1:1).
+    @State private var drag: CGFloat = 0
+    /// QBB2-21: his finger is on the list (a pull past the top only closes the page then, never a fling's bounce).
+    @State private var pulling = false
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -64,8 +68,17 @@ struct SourcesScreen: View {
             }
             .scrollIndicators(.hidden)
             .scrollDismissesKeyboard(.interactively)
+            // QBB2-21: pulling the list well down past its top closes the page (as in Settings).
+            .onScrollGeometryChange(for: Bool.self) { g in
+                g.contentOffset.y + g.contentInsets.top < CGFloat(-110)
+            } action: { _, pulled in
+                if pulled && pulling { close() }
+            }
+            .onScrollPhaseChange { _, p in pulling = p == .interacting }
             header
         }
+        // QBB2-21: a drag on the title bar moves the page 1:1 and closes it on a flick or a long pull.
+        .flickDownPage(drag)
         .screenID("sources.screen")
     }
 
@@ -84,6 +97,8 @@ struct SourcesScreen: View {
         .padding(.trailing, 8)
         .frame(height: 64)
         .background(Theme.bg.ignoresSafeArea(edges: .top))
+        .contentShape(Rectangle())
+        .gesture(FlickDown.gesture(drag: $drag, onClose: { close() }))
     }
 
     private func close() {

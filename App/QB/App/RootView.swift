@@ -129,6 +129,8 @@ struct RootView: View {
                 .environment(\.layoutDirection, app.language.direction)
                 .environment(\.locale, app.language.locale)
                 .preferredColorScheme(.dark)
+                // QBB2-21: see-through cover, so a swipe down shows the app behind the page as it follows the finger.
+                .presentationBackground(.clear)
         }
         // The website's "open in our app" button: qbb2://play?url=...&title=...&tmdb=...&type=movie|tv opens the
         // player straight on that link. Anything else is ignored silently.
