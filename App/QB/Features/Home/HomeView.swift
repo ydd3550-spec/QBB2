@@ -13,11 +13,12 @@ struct HomeView: View {
     @Namespace private var pillNS
     /// QBB2-19 (Liquid Glass UI Tabs): the chip selection travels as a clear lens on iOS 26.
     @StateObject private var lens = LensTravel()
-    /// QBB2-19 (Liquid Glass UI Menu): where the التصنيفات chip and its list are, in the header's space, so the list
-    /// grows out of the chip and folds back into it.
-    @State private var chipFrame: CGRect = .zero
-    @State private var menuFrame: CGRect = .zero
-    @State private var headerWidth: CGFloat = 0
+    /// QBB2-19 (Liquid Glass UI Menu): where the التصنيفات chip is, in the header's space, so the list grows out of
+    /// the chip and folds back into it. QBB2-20: kept in a plain box (writing it never redraws Home), read once when
+    /// the list opens; the list's own frame is no longer measured (see menuAnchor).
+    @State private var chipGeometry = ChipGeometry()
+    /// QBB2-20: the point the list grows from, fixed when it opens (never recomputed while it moves).
+    @State private var menuAnchor: UnitPoint = .top
     @Environment(\.layoutDirection) private var direction
 
     private var feed: HomeFeed { HomeFeed(rawValue: feedRaw) ?? .all }
@@ -95,13 +96,12 @@ struct HomeView: View {
         .animation(Motion.fade, value: headerVisible)
         .overlay(alignment: .bottomTrailing) {
             if showCategories {
-                CategoriesMenu(selectedFeed: feed, morph: pillNS, pickFeed: { f in
+                CategoriesMenu(selectedFeed: feed, pickFeed: { f in
                     Haptics.tick()
                     lens.kick()
                     withAnimation(Motion.snappy) { feedRaw = (feed == f ? HomeFeed.all : f).rawValue }
                     closeCategories()
                 }, close: { closeCategories() })
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("homeHeader")) } action: { menuFrame = $0 }
                 // The list hangs from under the chips, at the chip's side (the left in Arabic).
                 .alignmentGuide(.bottom) { d in d[.top] - 6 }
                 .padding(.trailing, Theme.pad)
@@ -110,9 +110,10 @@ struct HomeView: View {
             }
         }
         .coordinateSpace(.named("homeHeader"))
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { headerWidth = $0 }
-        // iOS 26: the chip's glass and the list's glass are one body, so the chip morphs into the list.
-        .glassMorphGroup(spacing: CGFloat(8))
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { chipGeometry.headerWidth = $0 }
+        // QBB2-20: no GlassEffectContainer / glassEffectID morph between the chip (inside the sideways ScrollView)
+        // and the list any more - with the list measuring its own moving frame it never settled and froze Home on a
+        // tap on التصنيفات. The list is still dark Liquid Glass and still pours out of the chip.
     }
 
     private func closeCategories() {
@@ -136,6 +137,7 @@ struct HomeView: View {
                 let menuFeed = CategoriesMenu.menuFeeds.contains(feed)
                 Button {
                     Haptics.tick()
+                    if !showCategories { menuAnchor = anchorForMenu() }
                     withAnimation(showCategories ? GlassMotion.fold : GlassMotion.pour) { showCategories.toggle() }
                 } label: {
                     CategoryPill(title: menuFeed ? feed.title : L("التصنيفات"), selected: menuFeed && !lens.moving, menu: true, drawsSelection: false)
@@ -150,15 +152,13 @@ struct HomeView: View {
                             }
                         }
                         .overlay { lensCarrier(menuFeed) }
-                        // iOS 26: the chip's own glass, the body the list grows out of; while the list is out the
-                        // chip has let go of it (and its label fades, as the web kit's menu button does).
-                        .modifier(CategoryChipGlass(open: showCategories, ns: pillNS))
+                        // While the list is out the chip's label fades, as the web kit's menu button does.
                         .opacity(showCategories && GlassMotion.hasGlass ? 0.3 : 1)
                 }
                 .buttonStyle(JellyPressStyle(haptic: false))
                 .accessibilityIdentifier("pill.categories")
                 .accessibilityAddTraits(menuFeed ? .isSelected : [])
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("homeHeader")) } action: { chipFrame = $0 }
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("homeHeader")) } action: { chipGeometry.chip = $0 }
             }
             .padding(.horizontal, Theme.pad)
         }
@@ -201,40 +201,27 @@ struct HomeView: View {
         }
     }
 
-    /// The chip's centre in the list's own space: the point the list grows out of.
-    private var menuAnchor: UnitPoint {
-        guard chipFrame.width > 0 else { return .top }
-        if menuFrame.width > 0, menuFrame.height > 0 {
-            return UnitPoint(x: (chipFrame.midX - menuFrame.minX) / menuFrame.width,
-                             y: (chipFrame.midY - menuFrame.minY) / menuFrame.height)
-        }
-        // First opening (the list has not been measured yet): where it will be - at the trailing edge, under the chips.
+    /// The chip's centre in the list's own space: the point the list grows out of. QBB2-20: worked out only from
+    /// the chip and where the list is laid out (trailing edge, under the chips, its fixed width) - never from the
+    /// list's measured frame. That frame includes the list's own grow transform, so feeding it back into the
+    /// transition's anchor made every pass move the frame again (at the first frame the scale is 0.08 x 0.05, so each
+    /// pass multiplied the error by about 11 sideways and 19 up/down) and SwiftUI never finished the update.
+    private func anchorForMenu() -> UnitPoint {
+        let chip = chipGeometry.chip
+        guard chip.width > 0 else { return .top }
         let w: CGFloat = CategoriesMenu.width
-        let minX: CGFloat = direction == .rightToLeft ? Theme.pad : headerWidth - Theme.pad - w
-        let minY: CGFloat = chipFrame.maxY + CGFloat(12)
-        return UnitPoint(x: (chipFrame.midX - minX) / w, y: (chipFrame.midY - minY) / CGFloat(400))
+        let minX: CGFloat = direction == .rightToLeft ? Theme.pad : chipGeometry.headerWidth - Theme.pad - w
+        let minY: CGFloat = chip.maxY + CGFloat(12)
+        let x: CGFloat = (chip.midX - minX) / w
+        let y: CGFloat = (chip.midY - minY) / CGFloat(400)
+        return UnitPoint(x: min(max(x, CGFloat(0)), CGFloat(1)), y: min(max(y, CGFloat(-0.2)), CGFloat(0)))
     }
 }
 
-/// iOS 26: the التصنيفات chip wears glass with the list's glassEffectID while the list is closed, so opening morphs
-/// the chip's glass into the list. The chip's solid grey face stays on top, so it looks as before.
-private struct CategoryChipGlass: ViewModifier {
-    let open: Bool
-    let ns: Namespace.ID
-
-    func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
-            if open {
-                content
-            } else {
-                content
-                    .glassEffect(Glass.regular.tint(GlassSurfaceStyle.menu.tint), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .glassEffectID("categories.menu", in: ns)
-            }
-        } else {
-            content
-        }
-    }
+/// QBB2-20: the التصنيفات chip's place, written by onGeometryChange without redrawing Home (a class held in @State).
+private final class ChipGeometry {
+    var chip: CGRect = .zero
+    var headerWidth: CGFloat = 0
 }
 
 /// Whether Home sits at its top (hero under the status bar). The status bar shade stays out of the way then, so the

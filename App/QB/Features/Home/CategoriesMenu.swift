@@ -7,8 +7,6 @@ import QBKit
 /// The genre and platform pages open on Home's own stack.
 struct CategoriesMenu: View {
     let selectedFeed: HomeFeed
-    /// QBB2-19: the namespace the chip's glass lives in; the list's glass carries the same id and morphs out of it.
-    let morph: Namespace.ID
     let pickFeed: (HomeFeed) -> Void
     let close: () -> Void
     @EnvironmentObject private var app: AppState
@@ -74,9 +72,9 @@ struct CategoriesMenu: View {
         .frame(maxHeight: 520)
         .fixedSize(horizontal: false, vertical: true)
         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-        // QBB2-19 (Liquid Glass UI Menu): dark Liquid Glass on iOS 26, morphing out of the chip's glass; the solid
-        // #262628 card with its light rim before.
-        .glassSurface(RoundedRectangle(cornerRadius: 22, style: .continuous), style: .menu, id: "categories.menu", in: morph) {
+        // QBB2-19 (Liquid Glass UI Menu): dark Liquid Glass on iOS 26; the solid #262628 card with its light rim before.
+        // QBB2-20: no glassEffectID morph with the chip any more (it took part in the freeze on opening the list).
+        .glassSurface(RoundedRectangle(cornerRadius: 22, style: .continuous), style: .menu) {
             RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color(red: 38 / 255, green: 38 / 255, blue: 40 / 255))
         }
         .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Color.white.opacity(0.10), lineWidth: Theme.hair))
