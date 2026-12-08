@@ -16,6 +16,9 @@ struct DownloadsView: View {
                 PageTitle(text: L("التنزيلات"))
                     .padding(.horizontal, Theme.pad)
                     .padding(.top, 4)
+                // QBB2-25: offline / held line, then his download switches.
+                DownloadsBanner()
+                DownloadSwitches()
                 if downloads.list.items.isEmpty {
                     // QBB2-19 (TryBox): one raised card - a ringed download icon, the title and one line.
                     VStack(spacing: 10) {
@@ -44,7 +47,9 @@ struct DownloadsView: View {
                     .accessibilityIdentifier("downloads.empty")
                 } else {
                     storage
-                    VStack(spacing: 10) {
+                    FreeSpaceButton()
+                    // QBB2-25: rows are built as they come on screen (long lists of episodes).
+                    LazyVStack(spacing: 10) {
                         ForEach(Array(downloads.list.items.enumerated()), id: \.element.id) { i, r in
                             DownloadRow(record: r, index: i, shakes: shakes[r.id] ?? 0,
                                         onPlay: { play(r) }, onAction: { act(r) },
@@ -70,7 +75,7 @@ struct DownloadsView: View {
     private var storage: some View {
         let used = downloads.usedBytes
         let free = downloads.freeBytes ?? 0
-        let fraction = used + free > 0 ? Double(used) / Double(used + free) : 0
+        let fraction = FreeSpace.fraction(used: used, free: free)
         return VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text(L("مستخدمة %@", ByteSize.text(used)))

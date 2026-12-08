@@ -396,5 +396,22 @@
   "تحديد كمشاهد": "Mark as watched",
   "إزالة من متابعة المشاهدة": "Remove from Continue Watching",
   "قم بتنزيل الأفلام والحلقات من صفحة أي عمل للمشاهدة دون اتصال بالإنترنت.": "Download films and episodes from any title page to watch without internet.",
-  "اسحب للمسح": "Slide to clear"
+  "اسحب للمسح": "Slide to clear",
+  "720p خفيف": "720p Light",
+  "أنت بدون إنترنت · تقدر تشغّل اللي نزّلته مع ترجماته": "You're offline · your downloads play with their subtitles",
+  "إذا ما اخترت ترجمة، ننزّل أنسب ترجمة عربية": "If you pick no subtitle, the best-matching Arabic one comes along",
+  "إلغاء": "Cancel",
+  "احذف": "Delete",
+  "اكتمل التنزيل": "Download complete",
+  "التنزيل على Wi-Fi بس": "Download on Wi-Fi only",
+  "التنزيلات موقوفة لين ترجع على Wi-Fi": "Downloads are paused until you're back on Wi-Fi",
+  "تحرير المساحة · %@": "Free up space · %@",
+  "ترجمة عربية مع كل تنزيل": "Arabic subtitle with every download",
+  "تنزيل الموسم كامل": "Download full season",
+  "تنزيل ذكي": "Smart downloads",
+  "نحذف %@ شفتها؟ (%@)": "Delete %@ you've watched? (%@)",
+  "وقّفنا التنزيلات لأن البطارية أقل من 15%، وترجع لحالها إذا شحنت": "Downloads paused: battery below 15%. They continue when you charge",
+  "ينزّل الحلقتين الجايات من المسلسل اللي تتابعه ويحذف اللي خلصتها": "Gets the next 2 episodes of the series you're watching and removes ones you've finished",
+  "يوقف على بيانات الجوال ويكمل على Wi-Fi": "Pauses on cellular data and continues on Wi-Fi",
+  "≈ %@ تقريبًا": "≈ %@ (estimate)"
 }

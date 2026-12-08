@@ -118,6 +118,8 @@ struct RemoteImage: View {
                     .resizable()
                     .interpolation(.high)
                     .aspectRatio(contentMode: mode)
+                    // QBB2-25 (blur-up): the small first copy is shown softened, then the sharp one fades over it.
+                    .blur(radius: lowURL != nil && shownURL == lowURL ? 6 : 0, opaque: true)
                     .id(shownURL)
                     .transition(.opacity)
             }

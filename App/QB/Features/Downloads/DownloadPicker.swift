@@ -23,6 +23,11 @@ struct DownloadPicker: View {
     @State private var subs: [AddonSubtitle]?
     @State private var picks = DownloadSubtitles.Selection()
     @State private var shakes: [DownloadQuality: Int] = [:]
+    /// QBB2-25: تنزيل الموسم كامل is looking up the season's episodes; and its shakes when nothing could start.
+    @State private var seasonBusy = false
+    @State private var seasonShakes = 0
+    /// QBB2-25: the source search runs again (the retry pill).
+    @State private var searchRound = 0
 
     private enum Page: Equatable { case main, languages, files(String) }
 
@@ -46,7 +51,7 @@ struct DownloadPicker: View {
             .scrollBounceBehavior(.basedOnSize)
         }
         .animation(Motion.fade, value: pageID)
-        .task {
+        .task(id: searchRound) {
             rows = await DownloadManager.sources(item: item, season: season, episode: episode, addons: app.addons.enabled, tmdb: app.tmdb)
         }
         .task {
@@ -109,9 +114,15 @@ struct DownloadPicker: View {
             .font(.system(size: 12, weight: .semibold))
             .foregroundStyle(Theme.text3)
             .padding(.top, 14)
-        ForEach(DownloadQuality.allCases, id: \.self) { q in
-            qualityRow(q).accessibilityIdentifier("download.quality.\(q.rawValue)")
+        // QBB2-25: the qualities as one group (each row keeps its own identifier).
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(DownloadQuality.allCases, id: \.self) { q in
+                qualityRow(q).accessibilityIdentifier("download.quality.\(q.rawValue)")
+            }
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("downloads.quality")
+        if season != nil { seasonRow }
         allFiles
     }
 
@@ -162,10 +173,16 @@ struct DownloadPicker: View {
     private func qualityRow(_ q: DownloadQuality) -> some View {
         let pick = rows.flatMap { q.pick($0, profile: prefs.data) }
         let missing = rows != nil && pick == nil
+        // QBB2-25: no size from the add-on: a guess from the length ("≈", marked as a guess).
+        let guess: String? = {
+            let tier = pick?.tier ?? q.tier
+            guard pick?.size == nil, let tier, let b = DownloadEstimate.bytes(tier, runtimeMinutes: runtime) else { return nil }
+            return L("≈ %@ تقريبًا", ByteSize.text(b))
+        }()
         let caption: String? = {
             if missing { return L("ما فيه ملف بهذه الجودة") }
-            guard let r = pick else { return nil }
-            return [r.qualityLabel, r.size.map { ByteSize.text($0) }, r.addonName].compactMap { $0 }.joined(separator: " · ")
+            guard let r = pick else { return guess }
+            return [r.qualityLabel, r.size.map { ByteSize.text($0) } ?? guess, r.addonName].compactMap { $0 }.joined(separator: " · ")
         }()
         return Button {
             guard let rows else { return }
@@ -178,7 +195,7 @@ struct DownloadPicker: View {
         } label: {
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(q == .auto ? L("تلقائي (Auto)") : q.title).font(.system(size: 15, weight: .bold))
+                    Text(q == .auto ? L("تلقائي (Auto)") : (q == .hd ? L("720p خفيف") : q.title)).font(.system(size: 15, weight: .bold))
                     if let caption {
                         Text(caption)
                             .font(.system(size: 12, weight: .medium))
@@ -207,9 +224,64 @@ struct DownloadPicker: View {
 
     private func start(_ r: SourceRow) {
         Haptics.confirm()
+        var chosen = picks.files(in: subs ?? [])
+        // QBB2-25: none picked: the best-matching Arabic file comes along (his switch; on by default).
+        let auto = chosen.isEmpty && DownloadPrefs.shared.autoArabic
+        if auto, let subs, let best = DownloadSubtitles.bestArabic(subs, fileName: r.stream.fileName ?? r.url.lastPathComponent) {
+            chosen = [best]
+        }
         DownloadManager.shared.start(item: item, season: season, episode: episode, episodeName: episodeName, row: r,
-                                     subtitles: picks.files(in: subs ?? []))
+                                     subtitles: chosen, findArabic: auto && subs == nil)
         onDone()
+    }
+
+    /// Minutes of the film or episode, for the size guess.
+    private var runtime: Int? { details?.runtime }
+
+    // MARK: whole season (QBB2-25)
+
+    /// تنزيل الموسم كامل: every aired episode of this season not on the phone yet starts (each finds its own link,
+    /// like the page's season button). Nothing aired or no answer: the row shakes, nothing is written.
+    private var seasonRow: some View {
+        Button {
+            guard !seasonBusy, let s = season else { return }
+            Haptics.tick()
+            seasonBusy = true
+            Task { @MainActor in
+                defer { seasonBusy = false }
+                let eps = (try? await app.tmdb.episodes(item.tmdbID, s, maxAge: Services.Age.details)) ?? []
+                let aired = eps.filter { ep in Format.date(ep.airDate).map { $0 <= Date() } ?? false }
+                guard !aired.isEmpty, !app.addons.enabled.isEmpty else {
+                    Haptics.error()
+                    seasonShakes += 1
+                    return
+                }
+                Haptics.confirm()
+                for ep in aired {
+                    DownloadManager.shared.start(item: item, season: s, episode: ep.number, episodeName: ep.name,
+                                                 addons: app.addons.enabled, tmdb: app.tmdb) { }
+                }
+                onDone()
+            }
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "square.stack.3d.down.right.fill").font(.system(size: 16, weight: .semibold))
+                Text(L("تنزيل الموسم كامل")).font(.system(size: 15, weight: .bold))
+                Spacer(minLength: 6)
+                if seasonBusy { RingSpinner(size: 16) } else { Image(systemName: "arrow.down.circle").font(.system(size: 18, weight: .semibold)) }
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 14)
+            .frame(maxWidth: .infinity)
+            .frame(height: 54)
+            .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+        .buttonStyle(FlatPressStyle(haptic: false))
+        .shake(seasonShakes)
+        .padding(.top, 8)
+        .accessibilityIdentifier("downloads.season")
+        .accessibilityValue(seasonBusy ? "loading" : "ready")
     }
 
     // MARK: every file (item 11)
@@ -243,6 +315,24 @@ struct DownloadPicker: View {
                     .foregroundStyle(Theme.text2)
                     .padding(.top, 12)
                     .accessibilityIdentifier("download.none")
+                if rows.isEmpty {
+                    // QBB2-25: a slow add-on or a dropped connection: ask again from here.
+                    Button {
+                        Haptics.tick()
+                        self.rows = nil
+                        searchRound += 1
+                    } label: {
+                        Label(L("إعادة المحاولة"), systemImage: "arrow.clockwise")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 14)
+                            .frame(height: 34)
+                            .background(Color.white.opacity(0.1), in: Capsule())
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(FlatPressStyle(haptic: false))
+                    .accessibilityIdentifier("download.retry")
+                }
             }
             ForEach(Array(groups.enumerated()), id: \.element.id) { k, g in
                 Text(g.tier.label ?? L("أقل"))

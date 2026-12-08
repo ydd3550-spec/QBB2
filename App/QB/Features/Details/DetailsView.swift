@@ -152,6 +152,9 @@ private struct DetailsContent: View {
             Task { @MainActor in openMs = ms }
         }
         .task { await model.load() }
+        // QBB2-25: a page he stays on warms its links for Play (left before 1 s: nothing is asked).
+        .task { StreamWarmer.shared.rested(item, dwell: 1.0) }
+        .onDisappear { StreamWarmer.shared.left(item) }
         .task(id: model.uhdTargetID) { await model.checkUHD() }
         // The trailer at the top: once the page has shown for a moment, muted, once per page.
         .task(id: "\(model.details?.trailer?.key ?? "")-\(mayPlay)") { await mountTrailer() }
