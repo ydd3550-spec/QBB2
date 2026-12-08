@@ -29,6 +29,20 @@ struct SearchView: View {
     @FocusState private var focused: Bool
     /// QBB2-19: the field and its ⨯ droplet are one glass body (iOS 26).
     @Namespace private var fieldNS
+    // QBB2-23: AI discovery - sentence search, moods, voice, surprise, filters.
+    @State private var mood: SearchMood?
+    @State private var refine = SearchRefine()
+    @State private var smart: SmartDiscover.Result?
+    @State private var smartLoading = false
+    @State private var moodItems: [MediaItem] = []
+    @State private var showFilters = false
+    @State private var surpriseBusy = false
+    @StateObject private var voice = VoiceSearch()
+    private static var recentSurprises: [String] = []
+    private static let currentYear = Calendar(identifier: .gregorian).component(.year, from: Date())
+
+    private struct SearchKey: Equatable { let query: String; let refine: SearchRefine }
+    private struct MoodKey: Equatable { let mood: SearchMood?; let refine: SearchRefine; let arabic: Bool }
 
     private var trimmed: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
@@ -38,8 +52,20 @@ struct SearchView: View {
             VStack(alignment: .leading, spacing: 16) {
                 header
                 field
+                SearchDiscoveryBar(mood: $mood, filterCount: refine.count, surpriseBusy: surpriseBusy, width: geo.size.width,
+                                   openFilters: { focused = false; showFilters = true },
+                                   surprise: { Task { await surpriseMe() } })
+                if voice.denied || voice.unavailable {
+                    Text(voice.denied ? L("فعّل المايك والتعرّف على الكلام للتطبيق من الإعدادات عشان تبحث بصوتك.")
+                                      : L("البحث بالصوت مو متاح بهاللغة على جهازك."))
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(Theme.text3)
+                        .padding(.horizontal, Theme.pad)
+                        .accessibilityIdentifier("search.mic.note")
+                }
                 // One letter is not a search yet (it showed "nothing found"): suggestions stay until two letters.
                 if SmartSearch.fold(trimmed).count < 2 {
+                    if mood != nil { moodSection(col: floor((geo.size.width - Theme.pad * 2 - CGFloat(16)) / CGFloat(3))) }
                     emptyState
                 } else {
                     // QBB2-19 (Liquid Glass UI Search): the results bud out from under the field and melt back
@@ -47,6 +73,7 @@ struct SearchView: View {
                     VStack(alignment: .leading, spacing: 16) {
                         Segmented(options: SearchFilter.allCases, title: { $0.title }, selection: $filter, idPrefix: "search.filter")
                             .padding(.horizontal, Theme.pad)
+                        smartSection(col: floor((geo.size.width - Theme.pad * 2 - CGFloat(16)) / CGFloat(3)))
                         if filter == .all, !people.isEmpty { peopleRow }
                         resultsList(col: floor((geo.size.width - Theme.pad * 2 - CGFloat(16)) / CGFloat(3)))
                     }
@@ -62,8 +89,17 @@ struct SearchView: View {
         .scrollDismissesKeyboard(.immediately)
         .background(Theme.bg.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
-        .task(id: trimmed) { await search(trimmed) }
+        .task(id: SearchKey(query: trimmed, refine: refine)) { await search(trimmed) }
+        .task(id: MoodKey(mood: mood, refine: refine, arabic: app.language == .arabic)) { await loadMood() }
         .task { await loadSuggested() }
+        .sheet(isPresented: $showFilters) { SearchFiltersSheet(refine: $refine) }
+        .onAppear {
+            voice.onText = { text, final in
+                query = text
+                if final { memory.remember(text.trimmingCharacters(in: .whitespacesAndNewlines)) }
+            }
+        }
+        .onDisappear { voice.stop() }
         .screenID("search")
     }
 
@@ -111,6 +147,21 @@ struct SearchView: View {
                         focused = false
                     }
                     .accessibilityIdentifier("search.field")
+                // QBB2-23: voice search (Arabic in the Arabic app), inside the glass field.
+                Button {
+                    focused = false
+                    voice.toggle(arabic: app.language == .arabic)
+                } label: {
+                    Image(systemName: voice.denied ? "mic.slash" : (voice.listening ? "mic.fill" : "mic"))
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(voice.listening ? Theme.red : Theme.text2)
+                        .symbolEffect(.pulse, isActive: voice.listening)
+                        .frame(width: 32, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(FlatPressStyle())
+                .accessibilityLabel(voice.listening ? L("إيقاف البحث بالصوت") : L("بحث بالصوت"))
+                .accessibilityIdentifier("search.mic")
                 if !GlassMotion.hasGlass && !query.isEmpty {
                     Button {
                         withAnimation(Motion.quickFade) { query = "" }
@@ -215,7 +266,99 @@ struct SearchView: View {
     // MARK: results
 
     private var filtered: [MediaItem] {
-        filter == .all ? results : results.filter { $0.kind.rawValue == filter.rawValue }
+        var list = filter == .all ? results : results.filter { $0.kind.rawValue == filter.rawValue }
+        // QBB2-23: the hand filters (years, rating) and the mood also order the plain title results; close title
+        // matches stay first.
+        if !refine.isEmpty { list = list.filter { refine.accepts($0) } }
+        if let mood { list = DiscoverRanker.rerankTitles(list, query: trimmed, mood: mood) }
+        return list
+    }
+
+    /// The sentence's results, ranked for the mood, the type tab applied.
+    private var smartRanked: [MediaItem] {
+        guard let smart else { return [] }
+        let ranked = DiscoverRanker.rank(smart.items, intent: smart.intent, mood: mood, similar: smart.similar,
+                                         exclude: smart.reference?.id)
+        return filter == .all ? ranked : ranked.filter { $0.kind.rawValue == filter.rawValue }
+    }
+
+    private var moodRanked: [MediaItem] {
+        guard let mood else { return [] }
+        return DiscoverRanker.rank(moodItems.filter { refine.accepts($0) }, intent: SearchIntent(), mood: mood)
+    }
+
+    // MARK: smart results (QBB2-23)
+
+    @ViewBuilder
+    private func smartSection(col: CGFloat) -> some View {
+        if let smart {
+            let items = Array(smartRanked.prefix(12))
+            VStack(alignment: .leading, spacing: 8) {
+                SectionHeader(title: L("نتائج ذكية"))
+                Label {
+                    Text(SearchIntentSummary.text(smart.intent, reference: smart.reference, genreNames: app.genreNames))
+                        .lineLimit(2)
+                } icon: {
+                    Image(systemName: "sparkles")
+                }
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Theme.text3)
+                .padding(.horizontal, Theme.pad)
+                .accessibilityIdentifier("search.understood")
+                if items.isEmpty {
+                    Text(L("ما لقينا شي يطابق كل الشروط، جرّب تخفف منها."))
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(Theme.text2)
+                        .padding(.horizontal, Theme.pad)
+                        .accessibilityIdentifier("search.smart.none")
+                } else {
+                    pickGrid(items, col: col, idPrefix: "search.smart")
+                }
+            }
+            .transition(.opacity)
+        } else if smartLoading {
+            HStack(spacing: 8) {
+                RingSpinner(size: CGFloat(14))
+                Text(L("نفهم طلبك…")).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.text3)
+            }
+            .padding(.horizontal, Theme.pad)
+            .accessibilityIdentifier("search.smart.loading")
+        }
+    }
+
+    @ViewBuilder
+    private func moodSection(col: CGFloat) -> some View {
+        if let mood {
+            let items = Array(moodRanked.prefix(12))
+            VStack(alignment: .leading, spacing: 8) {
+                SectionHeader(title: mood.title)
+                if items.isEmpty {
+                    LazyVGrid(columns: Array(repeating: GridItem(.fixed(col), spacing: 8), count: 3), alignment: .leading, spacing: 12) {
+                        ForEach(0..<3, id: \.self) { _ in
+                            SkeletonBox(width: col, height: (col * 1.5).rounded(), radius: Theme.Radius.poster)
+                        }
+                    }
+                    .padding(.horizontal, Theme.pad)
+                } else {
+                    pickGrid(items, col: col, idPrefix: "search.moodpick")
+                }
+            }
+            .transition(.opacity)
+        }
+    }
+
+    /// Poster grid whose first three carry «ليش يناسب مزاجك» when a mood is on.
+    private func pickGrid(_ items: [MediaItem], col: CGFloat, idPrefix: String) -> some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.fixed(col), spacing: 8), count: 3), alignment: .leading, spacing: 12) {
+            ForEach(Array(items.enumerated()), id: \.element.id) { i, item in
+                let reason: String? = i < 3 ? mood.flatMap { SearchMoodReason.text(item, mood: $0, genreNames: app.genreNames) } : nil
+                CardLink(item: item, source: "search|\(item.id)", identifier: "\(idPrefix).\(i)") {
+                    SearchMoodCard(item: item, width: col, reason: reason)
+                }
+            }
+        }
+        .padding(.horizontal, Theme.pad)
+        .animation(Motion.quickFade, value: items.map(\.id))
     }
 
     /// QBB2-19 (TryBox): results are a three-column poster grid (the suggestions above stay a list).
@@ -255,6 +398,8 @@ struct SearchView: View {
             }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("search.didyoumean")
+        } else if list.isEmpty && !smartRanked.isEmpty {
+            EmptyView()
         } else if list.isEmpty {
             EmptyStateCard(icon: "magnifyingglass", title: L("ما لقينا نتائج"), message: L("جرّب اسمًا آخر أو اكتبه بالإنجليزي"))
                 .accessibilityIdentifier("search.noresults")
@@ -270,6 +415,7 @@ struct SearchView: View {
     private func search(_ q: String, force: Bool = false) async {
         guard SmartSearch.fold(q).count >= 2 else {
             results = []; people = []; local = []; error = nil; searching = false
+            smart = nil; smartLoading = false
             return
         }
         searching = true
@@ -281,9 +427,17 @@ struct SearchView: View {
         local = hits
         // Debounce: a new keystroke cancels this task before the request starts.
         if !force {
-            try? await Task.sleep(nanoseconds: 300_000_000)
+            try? await Task.sleep(nanoseconds: 250_000_000)
             guard !Task.isCancelled else { return }
         }
+        // QBB2-23: the sentence read into filters (off the main thread); a structured one also asks TMDB discover /
+        // recommendations, at the same time as the title search below.
+        let refineNow = refine
+        let year = Self.currentYear
+        let intent = await Task.detached(priority: .userInitiated) { refineNow.applied(to: NLSearch.parse(q, year: year)) }.value
+        guard !Task.isCancelled else { return }
+        if !intent.isStructured { smart = nil }
+        smartLoading = intent.isStructured && smart?.intent != intent
         let primary = app.tmdb
         let arabicApp = app.language == .arabic
         let arabic = Services.searchClients[.arabic] ?? primary
@@ -296,6 +450,7 @@ struct SearchView: View {
         func endpoint(_ text: String) -> Endpoint {
             Endpoint("search/multi", ["query": text, "include_adult": "false", "page": "1"])
         }
+        async let smartRun = Self.smartIfNeeded(intent, client: primary, english: english)
         async let a = Self.fetchAll(arabic, variants.map(endpoint), maxAge: maxAge)
         async let b = try? english.data(endpoint(variants.first ?? q), maxAge: maxAge)
         let (arData, enData) = await (a, b)
@@ -350,6 +505,65 @@ struct SearchView: View {
         }
         memory.index(merged)
         searching = false
+        let smartFound = await smartRun
+        guard !Task.isCancelled else { return }
+        withAnimation(Motion.quickFade) {
+            smart = smartFound
+            smartLoading = false
+        }
+        if let s = smartFound { memory.index(s.items) }
+        // On-device model (iOS 26, Apple Intelligence): fills what the word list missed. A plain title that the
+        // search already found is left alone.
+        let words = q.split(whereSeparator: { $0.isWhitespace }).count
+        guard SearchAI.available, words >= 3 || intent.isStructured else { return }
+        let strongTitle = ranked.first.map { SmartSearch.score(q, item: $0) >= 0.88 } ?? false
+        guard let hints = await SearchAI.hints(for: q), !Task.isCancelled else { return }
+        let improved = refineNow.applied(to: NLSearch.merge(intent, hints: hints))
+        guard improved != intent, improved.isStructured, intent.isStructured || !strongTitle else { return }
+        let better = await SmartDiscover.run(improved, client: primary, english: english)
+        guard !Task.isCancelled, let better, !better.items.isEmpty else { return }
+        withAnimation(Motion.quickFade) { smart = better }
+        memory.index(better.items)
+    }
+
+    nonisolated private static func smartIfNeeded(_ intent: SearchIntent, client: TMDBClient, english: TMDBClient) async -> SmartDiscover.Result? {
+        guard intent.isStructured else { return nil }
+        return await SmartDiscover.run(intent, client: client, english: english)
+    }
+
+    // MARK: moods and surprise (QBB2-23)
+
+    private func loadMood() async {
+        guard let mood else { moodItems = []; return }
+        let primary = app.tmdb
+        let english = Services.searchClients[.english] ?? primary
+        let items = await SmartDiscover.moodPicks(mood, refine: refine, client: primary, english: english)
+        guard !Task.isCancelled else { return }
+        withAnimation(Motion.quickFade) { moodItems = items }
+        memory.index(items)
+    }
+
+    /// «اختر لي عشوائياً»: a well rated title from what is on screen (the mood's if one is on), its trailer at once.
+    /// No trailer: its page opens instead.
+    private func surpriseMe() async {
+        guard !surpriseBusy else { return }
+        surpriseBusy = true
+        defer { surpriseBusy = false }
+        focused = false
+        var source: [MediaItem] = []
+        if SmartSearch.fold(trimmed).count >= 2 { source = smartRanked + filtered }
+        if source.isEmpty { source = moodRanked }
+        if source.isEmpty, let mood {
+            let primary = app.tmdb
+            source = await SmartDiscover.moodPicks(mood, refine: refine, client: primary,
+                                                   english: Services.searchClients[.english] ?? primary)
+        }
+        if source.isEmpty { source = suggested.filter { refine.accepts($0) } }
+        let pool = DiscoverRanker.surprisePool(source, mood: mood)
+        guard let pick = Surprise.pick(from: pool, avoiding: Self.recentSurprises, random: Double.random(in: 0..<1)) else { return }
+        Self.recentSurprises = Array(([pick.id] + Self.recentSurprises).prefix(8))
+        if await app.playTrailer(pick) { return }
+        CardStack.shared.present(.title(pick, source: "search|\(pick.id)"))
     }
 
     /// Every endpoint asked at once, answers kept in the endpoints' order (nil for one that failed).

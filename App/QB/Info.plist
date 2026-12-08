@@ -54,7 +54,9 @@
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>QBB2 يحفظ الصور اللي تختارها في الصور.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>QBB2 يسمع كلام الفيلم على جهازك فقط عشان يطابق الترجمة مع الكلام.</string>
+	<string>QBB2 يحوّل كلامك لنص عشان تبحث بصوتك، ويسمع كلام الفيلم عشان يطابق الترجمة مع الكلام، وكله على جهازك.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>QBB2 يستخدم المايك بس لما تضغط زر المايك في البحث عشان تبحث بصوتك.</string>
 	<key>LSApplicationQueriesSchemes</key>
 	<array>
 		<string>lenna</string>
