@@ -192,6 +192,7 @@ final class ProfileManager: ObservableObject {
         app.library.flush()
         ProfileStorage.swapSettings(.standard, from: old, to: id, seed: target.kids ? KidsGate.seedSettings : [:])
         ProfileLocation.shared.activeID = id
+        ExtrasStore.shared.adoptCurrentProfile()   // QBB2-28: library46 extras live per profile too
         let loc = ProfileLocation.shared
         let lib = loc.url(.library, id: id), hist = loc.url(.history, id: id)
         let usage = loc.url(.usage, id: id), resume = loc.url(.resume, id: id)

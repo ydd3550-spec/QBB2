@@ -47,6 +47,13 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     /// Portrait everywhere; the player (phase 2) unlocks landscape while it is open.
     static var orientationLock: UIInterfaceOrientationMask = .portrait
 
+    /// QBB2-27 (item 68): Trakt syncs by itself whenever the app comes to the front (only once he connected it).
+    func application(_ application: UIApplication,
+                     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        MainActor.assumeIsolated { TraktStore.shared.start() }
+        return true
+    }
+
     func application(_ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
         Self.orientationLock
     }

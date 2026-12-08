@@ -52,12 +52,16 @@ struct MyBoxView: View {
                         .buttonStyle(JellyPressStyle(haptic: false))
                         .accessibilityLabel(L("بحث"))
                         .accessibilityIdentifier("mybox.search")
+                        if !ProfileManager.shared.isKids {
+                            StatsHeaderButton()   // QBB2-27: weekly stats (item 70) and the annual goal (item 96)
+                        }
                         sortMenu
                     }
                     .padding(.horizontal, Theme.pad)
                     .padding(.top, 4)
                     Segmented(options: SearchFilter.allCases, title: { $0.title }, selection: filter, idPrefix: "mybox.filter")
                         .padding(.horizontal, Theme.pad)
+                    MyBoxLibraryExtras()   // QBB2-27: smart collections (item 67) and new episodes coming (item 98)
                     if !continuing.isEmpty {
                         continueSection
                     }

@@ -56,6 +56,7 @@ struct PlayerScreen: View {
             EngineSurface(container: player.container)
                 .ignoresSafeArea()
                 .accessibilityHidden(true)
+            CinemaCalibrationLayer()   // QBB2-27 (item 94): night colours, when on in Settings
             if player.phase == .playing {
                 // QBB2-22: the system volume slider, nearly invisible, so the volume gesture shows our pill only.
                 HiddenVolumeView()
@@ -404,6 +405,10 @@ struct PlayerScreen: View {
             }
             .layoutPriority(-1)
             Spacer(minLength: 12)
+            SpatialAudioBadge()   // QBB2-27 (item 95)
+            if !ProfileManager.shared.isKids {
+                MomentBookmarkButton(request: request, player: player)   // QBB2-27 (item 99)
+            }
             NetworkPill(speed: player.netSpeed, ahead: player.netAhead, warn: player.stallSoon, busy: player.refreshing) { player.refresh() }
                 .fixedSize()
             toolGroup

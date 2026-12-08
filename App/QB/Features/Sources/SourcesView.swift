@@ -55,6 +55,10 @@ struct SourcesScreen: View {
                         DebridServicesSection()
                         // QBB2-16: subtitle services (SubSource with his own key).
                         SubtitleServicesSection()
+                        // QBB2-27 (item 68): his own Trakt app, two-way watched sync (default profile only, QBB2-28).
+                        if TraktStore.profileAllowed && !ProfileManager.shared.isKids {
+                            TraktSection()
+                        }
                         suggestedSection
                     } else {
                         exploreSection
