@@ -227,6 +227,8 @@ struct HomeRow: View {
                     }
                 }
             }
+            // QBB2-21: the snap had no targets (no scrollTargetLayout), so the row never snapped.
+            .scrollTargetLayout()
             .padding(.horizontal, Theme.pad)
         }
         .scrollIndicators(.hidden)
@@ -256,9 +258,12 @@ struct HomeRow: View {
                     }
                 }
             }
+            .scrollTargetLayout()
             .padding(.horizontal, Theme.pad)
         }
         .scrollIndicators(.hidden)
+        // QBB2-21: momentum with a soft snap to the nearest card (the row still rubber-bands at both ends).
+        .scrollTargetBehavior(.viewAligned)
     }
 }
 

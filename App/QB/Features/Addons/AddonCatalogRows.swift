@@ -65,9 +65,12 @@ private struct AddonCatalogRow: View {
                                 }
                             }
                         }
+                        .scrollTargetLayout()
                         .padding(.horizontal, Theme.pad)
                     }
                     .scrollIndicators(.hidden)
+                    // QBB2-21: momentum with a soft snap to the nearest card (the row still rubber-bands at both ends).
+                    .scrollTargetBehavior(.viewAligned)
                     .frame(height: (Self.cardW * 1.5).rounded())
                 }
                 .accessibilityElement(children: .contain)

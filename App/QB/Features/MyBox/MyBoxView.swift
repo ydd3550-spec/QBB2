@@ -168,9 +168,12 @@ struct MyBoxView: View {
                             }
                         }
                     }
+                    .scrollTargetLayout()
                     .padding(.horizontal, Theme.pad)
                 }
                 .scrollIndicators(.hidden)
+                // QBB2-21: momentum with a soft snap to the nearest card (the row still rubber-bands at both ends).
+                .scrollTargetBehavior(.viewAligned)
                 .frame(height: 180)
             }
             .accessibilityElement(children: .contain)
@@ -203,9 +206,12 @@ struct MyBoxView: View {
                         }
                     }
                 }
+                .scrollTargetLayout()
                 .padding(.horizontal, Theme.pad)
             }
             .scrollIndicators(.hidden)
+            // QBB2-21: momentum with a soft snap to the nearest card (the row still rubber-bands at both ends).
+            .scrollTargetBehavior(.viewAligned)
             .frame(height: ContinueCard.height)
         }
         .accessibilityElement(children: .contain)
@@ -226,9 +232,12 @@ struct MyBoxView: View {
                         }
                     }
                 }
+                .scrollTargetLayout()
                 .padding(.horizontal, Theme.pad)
             }
             .scrollIndicators(.hidden)
+            // QBB2-21: momentum with a soft snap to the nearest card (the row still rubber-bands at both ends).
+            .scrollTargetBehavior(.viewAligned)
             .frame(height: 168)
         }
         .accessibilityElement(children: .contain)
