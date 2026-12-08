@@ -348,7 +348,7 @@ public enum AwayRecovery {
 /// away with a paused film now changes nothing (same frame, same second, still paused); a dead link found then is
 /// only opened again when he presses play. A reopen goes back to the film's last good second and checks that the
 /// player really got there.
-public enum ReturnAction: Equatable, Sendable {
+public enum AwayReturn: Equatable, Sendable {
     /// Keep everything as it is (the picture is only drawn again).
     case nothing
     /// Open the film again now at its second (paused or playing as it was).
@@ -359,7 +359,7 @@ public enum ReturnAction: Equatable, Sendable {
 
 extension AwayRecovery {
     /// What to do on coming back to the app.
-    public static func onReturn(away: Double, wasPlaying: Bool, engineDead: Bool, endedEarly: Bool) -> ReturnAction {
+    public static func onReturn(away: Double, wasPlaying: Bool, engineDead: Bool, endedEarly: Bool) -> AwayReturn {
         let broken = engineDead || endedEarly
         if away > reopenAfterAway { return .reopen }
         if wasPlaying { return broken ? .reopen : .nothing }

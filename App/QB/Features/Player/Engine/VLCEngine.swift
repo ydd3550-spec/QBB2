@@ -214,6 +214,8 @@ final class VLCEngine: PlayerEngine {
         media.addOption(":codec=videotoolbox,any")
         media.addOption(":no-osd")
         media.addOption(":no-video-title-show")
+        // QBB2-20: the small frame copies for the bars never show VLC's snapshot preview on the film.
+        media.addOption(":no-snapshot-preview")
         // Frame and byte counters (the frozen-picture watch, the network pill).
         media.addOption(":stats")
         if let h = maxHeight { media.addOption(":adaptive-maxheight=\(h)") }
@@ -304,8 +306,10 @@ final class VLCEngine: PlayerEngine {
         if len > 1 { duration = len }
         // QBB2-20: the picture's size arrived or changed: a fill is cut again for it (pixel-exact, centred).
         if snap.videoSize != lastVideoSize {
+            // A new picture size (another stream of the file): its bars are looked for again.
+            if lastVideoSize.width > 0, snap.videoSize.width > 0 { barTracker.reset() }
             lastVideoSize = snap.videoSize
-            if filling { applyFill() }
+            if filling { applyFill(); watchBars(firstAfter: 1) }
         }
         if snap.videoSize.height > 0 { videoHeight = Int(snap.videoSize.height) }
         videoTracks = snap.videoTracks
@@ -489,6 +493,7 @@ final class VLCEngine: PlayerEngine {
         let ms = Int32(clamping: Int(target * 1000))
         // QBB2-20: a seek while paused is where play() goes on from (it went back to the old paused second).
         if pausedAt != nil { pausedAtMs = ms }
+        if filling { watchBars(firstAfter: 2) }
         let box = Unchecked(player)
         let ticket = seekTicket
         let q = commands
@@ -562,6 +567,7 @@ final class VLCEngine: PlayerEngine {
         time = seconds
         // QBB2-20: a paused film opened again goes on from this second when he presses play.
         if !wantsPlay { pausedAt = Date(); pausedAtMs = Int32(clamping: Int(max(0, seconds) * 1000)) }
+        if filling { watchBars(firstAfter: 2) }
         state = .loading
         loadStarted = Date()
         AudioSession.shared.activate()
@@ -650,11 +656,13 @@ final class VLCEngine: PlayerEngine {
         filling = on
         draw.onResize = on ? { [weak self] in self?.applyFill() } : nil
         applyFill()
+        // QBB2-20: bars burned into the film are looked for while filling (fit keeps the whole frame).
+        if on { watchBars(firstAfter: 0.8) } else { barTask?.cancel(); barTask = nil }
     }
 
     private func applyFill() {
         let box = Unchecked(player)
-        let ratio: String? = filling ? VLCEngine.fillGeometry(screen: fillTargetSize, video: lastVideoSize) : nil
+        let ratio: String? = filling ? fillCrop() : nil
         if filling && ratio == nil { return }   // no size yet: done on the first layout
         commands.async {
             if let ratio {
@@ -680,18 +688,99 @@ final class VLCEngine: PlayerEngine {
         return draw.bounds.size
     }
 
-    /// QBB2-20: VLC's crop for filling `screen` with no black bars and no stretching. With the picture's size known:
-    /// the exact centred pixel window "WxH+X+Y" of the screen's shape inside the picture; before that, the screen's
-    /// proportions "W:H" (VLC centres it). Nil without a screen size.
-    static func fillGeometry(screen: CGSize, video: CGSize) -> String? {
+    /// QBB2-20: VLC's crop for filling the screen with no black bars and no stretching: the exact centred pixel
+    /// window "WxH+X+Y" of the screen's shape inside the picture's real area (the frame without the bars burned
+    /// into it); before the picture's size is known, the screen's proportions "W:H" (VLC centres it). Nil without
+    /// a screen size. The cut drawn is kept (`shownCrop`) to place the next bar samples in the frame.
+    private func fillCrop() -> String? {
+        let screen = fillTargetSize
         guard screen.width > 0, screen.height > 0 else { return nil }
-        let target: Double = Double(screen.width) / Double(screen.height)
-        let vw: Double = Double(video.width), vh: Double = Double(video.height)
-        guard vw > 0, vh > 0 else { return "\(Int(screen.width.rounded())):\(Int(screen.height.rounded()))" }
-        var cw: Double = vw, ch: Double = vh
-        if vw / vh > target { cw = (vh * target).rounded() } else { ch = (vw / target).rounded() }
-        let x: Int = Int(((vw - cw) / 2).rounded()), y: Int = Int(((vh - ch) / 2).rounded())
-        return "\(Int(cw))x\(Int(ch))+\(x)+\(y)"
+        let vw: Double = Double(lastVideoSize.width), vh: Double = Double(lastVideoSize.height)
+        guard let r = FillCropRect.make(screenWidth: Double(screen.width), screenHeight: Double(screen.height),
+                                        videoWidth: vw, videoHeight: vh, bars: barTracker.accepted) else {
+            shownCrop = nil
+            return "\(Int(screen.width.rounded())):\(Int(screen.height.rounded()))"
+        }
+        shownCrop = r
+        return r.geometry
+    }
+
+    // MARK: QBB2-20: black bars burned into the film, cut away while filling
+
+    /// The bars found so far (cut only once samples agree; picture in a bar gives it back).
+    private var barTracker = BarTracker()
+    /// The pixel cut VLC draws now (nil = the whole frame).
+    private var shownCrop: FillCropRect?
+    private var barTask: Task<Void, Never>?
+    private var barSampling = false
+
+    /// Samples a frame soon (`firstAfter` s), then every 10 s for a minute, then every minute, while filling.
+    /// Called on fill, after a seek and after a reload.
+    private func watchBars(firstAfter: Double) {
+        barTask?.cancel()
+        guard filling else { barTask = nil; return }
+        let round = Date()
+        barTask = Task { [weak self] in
+            var wait = firstAfter
+            while true {
+                try? await Task.sleep(nanoseconds: UInt64(max(0.2, wait) * 1_000_000_000))
+                if Task.isCancelled { return }
+                guard let engine = self, engine.filling, !engine.shut else { return }
+                let taken = await engine.sampleBars()
+                if Task.isCancelled { return }
+                // Not ready yet (no picture, paused, a seek pending, away): tried again in a second.
+                wait = !taken ? 1 : (Date().timeIntervalSince(round) < 60 ? 10 : 60)
+            }
+        }
+    }
+
+    /// One small grey copy of the frame on screen, measured off the main thread. False when no sample was taken.
+    private func sampleBars() async -> Bool {
+        guard started, !shut, filling, !barSampling, frames > 0, parkedVideo == nil, state == .playing,
+              !seekHold.isPending, UIApplication.shared.applicationState == .active else { return false }
+        let vw: Double = Double(lastVideoSize.width), vh: Double = Double(lastVideoSize.height)
+        guard vw > 0, vh > 0 else { return false }
+        barSampling = true
+        defer { barSampling = false }
+        guard let cg = await snapshot(width: 256)?.cgImage else { return false }
+        // The sample is the whole frame, or (VLC can snapshot what it draws) the cut drawn now; anything else
+        // (a cut changed meanwhile) is not used.
+        let ratio: Double = Double(cg.width) / Double(max(1, cg.height))
+        var shown = FrameArea.whole
+        if abs(ratio / (vw / vh) - 1) > 0.02 {
+            guard let c = shownCrop, c.height > 0,
+                  abs(ratio / (Double(c.width) / Double(c.height)) - 1) <= 0.02 else { return true }
+            shown = c.area(videoWidth: vw, videoHeight: vh)
+        }
+        let image = Unchecked(cg)
+        let found: FrameInsets? = await Task.detached(priority: .utility) {
+            VLCEngine.barInsets(image.value)
+        }.value
+        guard filling, !shut, let found else { return true }
+        let observed = BarScan.observe(found, shown: shown)
+        if barTracker.feed(observed) {
+            let a = barTracker.accepted
+            NSLog("[QB vlc] fill: bars top %.3f bottom %.3f left %.3f right %.3f", a.top, a.bottom, a.left, a.right)
+            applyFill()
+        }
+        return true
+    }
+
+    /// The grey pixels of a small frame, row by row from the top, and their bars.
+    nonisolated private static func barInsets(_ cg: CGImage) -> FrameInsets? {
+        let w = cg.width, h = cg.height
+        guard w >= 32, h >= 24, w <= 1024, h <= 1024 else { return nil }
+        var px = [UInt8](repeating: 0, count: w * h)
+        let drawn: Bool = px.withUnsafeMutableBytes { buf -> Bool in
+            guard let ctx = CGContext(data: buf.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w,
+                                      space: CGColorSpaceCreateDeviceGray(),
+                                      bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return false }
+            ctx.interpolationQuality = .none
+            ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+            return true
+        }
+        guard drawn else { return nil }
+        return BarScan.insets(luma: px, width: w, height: h)
     }
 
     // MARK: background
@@ -755,6 +844,8 @@ final class VLCEngine: PlayerEngine {
     func shutdown() {
         guard !shut else { return }
         shut = true
+        barTask?.cancel()
+        barTask = nil
         reader.cancel()
         ticker?.invalidate()
         ticker = nil
@@ -789,11 +880,14 @@ final class VLCEngine: PlayerEngine {
     /// QBB2-14: true while an older VLC copy is still closing this very link.
     static func isStopping(_ link: URL) -> Bool { (stoppingLinks[link] ?? 0) > 0 }
 
-    func captureFrame() async -> UIImage? {
+    func captureFrame() async -> UIImage? { await snapshot(width: 1920) }
+
+    /// VLC's picture now, `width` pixels wide (its own height for the shape). QBB2-20: also small, for the bars.
+    private func snapshot(width: Int32) async -> UIImage? {
         guard started, !shut, frames > 0, parkedVideo == nil else { return nil }
         let path = FileManager.default.temporaryDirectory.appendingPathComponent("qb-frame-\(UUID().uuidString).png").path
         defer { try? FileManager.default.removeItem(atPath: path) }
-        send { p in if p.hasVideoOut { p.saveVideoSnapshot(at: path, withWidth: 1920, andHeight: 0) } }
+        send { p in if p.hasVideoOut { p.saveVideoSnapshot(at: path, withWidth: width, andHeight: 0) } }
         for _ in 0..<40 {
             try? await Task.sleep(nanoseconds: 30_000_000)
             if shut { return nil }
