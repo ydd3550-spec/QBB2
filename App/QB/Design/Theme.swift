@@ -4,10 +4,11 @@ import SwiftUI
 /// depth, white text and white accents. No hue anywhere in the interface; only posters, photos and trailers
 /// keep their own colors.
 enum Theme {
-    /// QBB2-19 (TryBox, sampled from its screens): the page is a near-black charcoal #0A0A0C, not pure black.
-    static let bg = Color(red: 10 / 255, green: 10 / 255, blue: 12 / 255)
-    /// QBB2-19 (TryBox): raised surfaces - cards, empty tiles, fields - #1D1D1D.
-    static let raised = Color(red: 29 / 255, green: 29 / 255, blue: 29 / 255)
+    /// QBB2-26 (OLED): the page is pure black #000000 (pixels off on OLED); QBB2-19 had a #0A0A0C charcoal.
+    static let bg = Color.black
+    /// QBB2-26 (OLED): raised surfaces - cards, empty tiles, panels - near-black #0E0E10 with a hairline edge
+    /// (`oledSurface`), never a grey block (QBB2-19 had #1D1D1D).
+    static let raised = Color(red: 14 / 255, green: 14 / 255, blue: 16 / 255)
     /// The accent is white (selected states, indicators, rings); content on it is black.
     static let accent = Color.white
     static let onAccent = Color.black
@@ -22,12 +23,14 @@ enum Theme {
     static let redDeep = Color(red: 176 / 255, green: 8 / 255, blue: 40 / 255)
     /// QBB2-19 (TryBox): the solid dark grey of secondary buttons and unselected chips / segments (#2C2D2F),
     /// white text on it, no opacity.
-    static let control2 = Color(red: 44 / 255, green: 45 / 255, blue: 47 / 255)
+    /// QBB2-26 (OLED): one step above the cards (#1A1A1D) so a secondary control still reads on pure black.
+    static let control2 = Color(red: 26 / 255, green: 26 / 255, blue: 29 / 255)
     /// A dark red wash behind red icons and the sign-out style buttons.
     /// QBB2-19: solid (the red mixed into the page colour), not a see-through red.
-    static let redWash = Color(red: 44 / 255, green: 14 / 255, blue: 22 / 255)
-    static let text2 = Color.white.opacity(0.80)
-    static let text3 = Color.white.opacity(0.58)
+    static let redWash = Color(red: 36 / 255, green: 8 / 255, blue: 16 / 255)
+    /// QBB2-26 text hierarchy on OLED black: white / 70 % / 45 %.
+    static let text2 = Color.white.opacity(0.70)
+    static let text3 = Color.white.opacity(0.45)
 
     /// Layered surfaces, the website's values (styles.css): --surface #121212, --surface-2 #1C1C1E, the window
     /// surface #141416 (--lg-surface), and #121212 behind every picture frame (.frame).
@@ -36,7 +39,8 @@ enum Theme {
     static let layer2 = raised
     static let card = raised
     static let cardHigh = raised
-    static let placeholder = raised
+    /// QBB2-26: picture placeholders one step lighter than the cards (#141416) so a loading poster still shows its box.
+    static let placeholder = Color(red: 20 / 255, green: 20 / 255, blue: 22 / 255)
 
     /// Every grey the website uses (qbb2-web src/styles.css and Glisse), by where it is used there.
     enum Site {
@@ -44,17 +48,17 @@ enum Theme {
             Color(red: r / 255, green: g / 255, blue: b / 255).opacity(a)
         }
         /// --surface: frames, rows, segmented wells.
-        static let surface = rgb(29, 29, 29)
+        static let surface = rgb(14, 14, 16)
         /// --surface-2: platform tiles, raised chips.
-        static let surface2 = rgb(29, 29, 29)
-        /// --lg-surface (rgb 20 20 22 / 0.94): windows (trailer, settings), menus, sheets. #141416.
-        static let window = rgb(10, 10, 12)
+        static let surface2 = rgb(14, 14, 16)
+        /// --lg-surface: windows (trailer, settings), menus, sheets. QBB2-26: pure black (OLED).
+        static let window = rgb(0, 0, 0)
         static let windowAlpha = 0.94
         /// --lg-glass (rgb 34 34 36 / 0.58): glass buttons, pills, the tab bar.
         static let glass = rgb(34, 34, 36, 0.58)
         /// Sources page: panels #121214, the link field #1F1F22.
-        static let panel = rgb(29, 29, 29)
-        static let field = rgb(31, 31, 34)
+        static let panel = rgb(14, 14, 16)
+        static let field = rgb(24, 24, 27)
         /// The paste button inside the link field (one step lighter than the field).
         static let pasteFill = rgb(44, 44, 46)
         /// Player: round controls and pills rgb(38 38 40 / 0.72), pressed rgb(80 80 82 / 0.85), lists
@@ -88,9 +92,17 @@ enum Theme {
     }
 
     static let pad: CGFloat = Space.s2
-    static let rowGap: CGFloat = Space.s4
+    /// QBB2-26 (compact): 24 pt between sections on every screen (was 32).
+    static let rowGap: CGFloat = Space.s3
+    static let sectionGap: CGFloat = Space.s3
+    /// QBB2-26 (compact): 10 pt between posters in every sideways row (was 12).
+    static let posterGap: CGFloat = 10
+    /// QBB2-26 (compact): round / square header buttons are 32 pt (44 pt tap area kept).
+    static let headerIcon: CGFloat = 32
+    /// QBB2-26 (compact): action pills (Play, List, Download, chips) are 36 pt high.
+    static let pillHeight: CGFloat = 36
     /// Space between a section header and its content.
-    static let headerGap: CGFloat = 12
+    static let headerGap: CGFloat = 10
 
     /// One radius scale, always continuous (Apple style): 8 small, 12 controls and posters, 16 cards, 24 sheets.
     enum Radius {
@@ -154,7 +166,14 @@ extension View {
     func cardDepth(_ radius: CGFloat) -> some View {
         self
             .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Theme.hairline, lineWidth: Theme.hair))
-            .shadow(color: .black.opacity(0.55), radius: 12, x: 0, y: 10)
+            .shadow(color: .black.opacity(0.35), radius: 8, x: 0, y: 6)
+    }
+
+    /// QBB2-26 (OLED): a near-black card (#0E0E10) with a one-pixel hairline edge instead of a grey block.
+    func oledSurface(_ radius: CGFloat) -> some View {
+        self
+            .background(Theme.raised, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Theme.hairline, lineWidth: Theme.hair))
     }
 
     /// Names a screen or section for UI tests without hiding the identifiers of what is inside it.

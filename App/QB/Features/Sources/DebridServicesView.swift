@@ -26,7 +26,7 @@ struct DebridServicesSection: View {
                     }
                 }
             }
-            .background(Theme.Site.panel, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .oledSurface(18)
             .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
             .padding(.horizontal, Theme.pad)
             Text(L("مع خدمة متصلة يشغّل التطبيق روابط التورنت من إضافاتك عبرها، الجاهز منها فقط."))

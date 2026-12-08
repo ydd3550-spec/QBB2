@@ -253,8 +253,7 @@ struct SettingsView: View {
     private func card<C: View>(@ViewBuilder _ content: () -> C) -> some View {
         content()
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.raised, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.hairline, lineWidth: Theme.hair))
+            .oledSurface(18)
     }
 
     /// QBB2-19 (TryBox): a red icon on a small round dark-red wash.

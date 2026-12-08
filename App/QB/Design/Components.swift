@@ -295,7 +295,7 @@ struct TitleFallback: View {
         }
         .padding(10)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(LinearGradient(colors: [Color(white: 0.12), Color(white: 0.07)], startPoint: .top, endPoint: .bottom))
+        .background(LinearGradient(colors: [Color(white: 0.08), Color(white: 0.04)], startPoint: .top, endPoint: .bottom))
     }
 }
 
@@ -466,8 +466,7 @@ struct EmptyStateCard: View {
         .padding(.vertical, 32)
         .padding(.horizontal, 24)
         .frame(maxWidth: .infinity)
-        .background(Theme.layer2, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Theme.hairline, lineWidth: Theme.hair))
+        .oledSurface(24)
         .padding(.horizontal, Theme.pad)
     }
 }

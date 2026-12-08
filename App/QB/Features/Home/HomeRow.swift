@@ -199,8 +199,7 @@ struct HomeRow: View {
         }
         .padding(.horizontal, 16)
         .frame(height: 72)
-        .background(Theme.layer2, in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(Theme.hairline, lineWidth: Theme.hair))
+        .oledSurface(Theme.Radius.card)
         .padding(.horizontal, Theme.pad)
     }
 

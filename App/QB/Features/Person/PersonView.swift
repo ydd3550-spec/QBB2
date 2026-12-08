@@ -112,8 +112,7 @@ struct PersonView: View {
             Spacer(minLength: 0)
         }
         .padding(14)
-        .background(Theme.layer2, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.hairline, lineWidth: Theme.hair))
+        .oledSurface(18)
         .padding(.horizontal, Theme.pad)
     }
 
@@ -140,8 +139,7 @@ struct PersonView: View {
                 }
             }
             .padding(14)
-            .background(Theme.layer2, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.hairline, lineWidth: Theme.hair))
+            .oledSurface(18)
             .padding(.horizontal, Theme.pad)
             .riseIn(1)
         }

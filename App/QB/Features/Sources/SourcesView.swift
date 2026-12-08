@@ -174,8 +174,7 @@ struct SourcesScreen: View {
             .environment(\.layoutDirection, .leftToRight)
         }
         .padding(16)
-        .background(Theme.Site.panel, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.hairline, lineWidth: Theme.hair))
+        .oledSurface(18)
         .padding(.horizontal, Theme.pad)
     }
 
@@ -279,7 +278,7 @@ struct SourcesScreen: View {
         .padding(.vertical, 28)
         .padding(.horizontal, 24)
         .frame(maxWidth: .infinity)
-        .background(Theme.Site.panel, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .oledSurface(24)
         .padding(.horizontal, Theme.pad)
         .screenID("sources.empty")
     }
@@ -303,7 +302,7 @@ struct SourcesScreen: View {
                         }
                     }
                 }
-                .background(Theme.Site.panel, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .oledSurface(18)
                 .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                 .padding(.horizontal, Theme.pad)
             }
@@ -317,8 +316,7 @@ struct SourcesScreen: View {
         VStack(spacing: 10) {
             ForEach(Array(SuggestedAddons.all.enumerated()), id: \.element) { i, e in
                 ExploreRow(entry: e, installed: SuggestedAddons.isInstalled(e, in: store.items), index: i) { await store.install(e) }
-                    .background(Theme.Site.panel, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.hairline, lineWidth: Theme.hair))
+                    .oledSurface(16)
             }
             Text(L("التطبيق ما يضم أي إضافة تشغيل. أضف اللي تبيه برابطه من المثبتة."))
                 .font(Typo.caption())
@@ -343,8 +341,7 @@ struct SourcesScreen: View {
                     AddonRow(addon: addon, index: i, stale: store.refreshFailed.contains(addon.id),
                              toggle: { on in store.setEnabled(addon.id, on) },
                              remove: { withAnimation(Motion.fade) { store.remove(addon.id) } })
-                        .background(Theme.Site.panel, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.hairline, lineWidth: Theme.hair))
+                        .oledSurface(16)
                         .transition(.opacity)
                 }
             }

@@ -38,7 +38,7 @@ struct SubtitleServicesSection: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("subsvc.row.opensubtitles")
             }
-            .background(Theme.Site.panel, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .oledSurface(18)
             .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
             .padding(.horizontal, Theme.pad)
             Text(L("مع مفتاح SubSource تلقى ترجمات عربية أكثر، خاصة للمسلسلات التركية. المفتاح مجاني ويبقى في جوالك فقط."))

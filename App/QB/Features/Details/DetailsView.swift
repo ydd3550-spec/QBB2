@@ -1049,8 +1049,7 @@ private struct DetailsSkeleton: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.layer2, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Theme.hairline, lineWidth: Theme.hair))
+        .oledSurface(24)
         .padding(.horizontal, Theme.pad)
         .accessibilityIdentifier("details.loading")
     }
