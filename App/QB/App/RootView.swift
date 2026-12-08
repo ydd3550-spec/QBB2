@@ -79,18 +79,10 @@ struct RootView: View {
                 }
                 // QBB2-19: no shade under the status bar (it dimmed the header buttons); pages run to the top.
                 if !keyboardUp {
-                    // QBB2-20: a soft fade of the page colour under the floating bar, so rows passing under it (the
-                    // continue-watching cards at the bottom of Home) melt away instead of showing cut off below it.
-                    LinearGradient(stops: [.init(color: Theme.bg.opacity(0), location: 0),
-                                           .init(color: Theme.bg.opacity(0.85), location: 0.55),
-                                           .init(color: Theme.bg, location: 1)],
-                                   startPoint: .top, endPoint: .bottom)
-                        .frame(height: QTabBar.height + CGFloat(28))
-                        .frame(maxWidth: .infinity)
-                        .ignoresSafeArea(edges: .bottom)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                        .transition(.opacity)
+                    // QBB2-20 (real Liquid Glass): no page-colour fade under the bar any more. It was an 85-100 % opaque
+                    // #0A0A0C band right behind the capsule, so the glass only had flat black to refract and read as a
+                    // solid dark-grey pill. The pages now scroll straight under the glass (TabBarSpacer keeps the last
+                    // rows reachable) and the bar bends whatever passes behind it.
                     QTabBar(selection: $app.tab) { app.reselect($0) }
                         .ignoresSafeArea(.keyboard, edges: .bottom)
                         .transition(.opacity)
@@ -277,20 +269,34 @@ struct QTabBar: View {
                     .lensMagnified(active && lens.moving)
                     .contentShape(Capsule())
                 }
-                .buttonStyle(JellyPressStyle())
+                // The selected tab's lens is interactive glass that swells under the finger by itself on iOS 26.
+                .buttonStyle(JellyPressStyle(glass: active))
                 .accessibilityIdentifier("tab.\(tab.rawValue)")
                 .accessibilityAddTraits(active ? .isSelected : [])
             }
         }
         .padding(5)
         .frame(height: Self.height)
-        // QBB2-19 (TryBox): a floating Liquid Glass capsule with a light rim; the indicator is glass inside it.
-        // The indicator's glass lives in its own container (so it morphs between tabs) inside the bar's glass.
+        // QBB2-20 (real Liquid Glass): the container wraps ONLY the bar's own items, so the selected tab's glass lens
+        // morphs from tab to tab (glassEffectID) and can never be drawn over the pages. The bar itself is clear,
+        // interactive system glass straight on the capsule: no fill, no material and no .shadow over it (a shadow on
+        // top of glass renders it off screen and flattens it to a plain grey pill; the system glass casts its own).
         .liquidGlassGroup(spacing: CGFloat(6))
-        .liquidGlass(Capsule(style: .continuous), interactive: false)
-        .shadow(color: .black.opacity(0.45), radius: 16, x: 0, y: 8)
+        .liquidGlass(Capsule(style: .continuous), interactive: true)
+        .modifier(TabBarFallbackShadow())
         .padding(.horizontal, 18)
         .padding(.bottom, 2)
+    }
+}
+
+/// Before iOS 26 the frosted capsule keeps its drop shadow; on iOS 26 the system glass draws its own depth.
+private struct TabBarFallbackShadow: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content
+        } else {
+            content.shadow(color: .black.opacity(0.45), radius: 16, x: 0, y: 8)
+        }
     }
 }
 
@@ -307,7 +313,8 @@ private struct TabIndicator: ViewModifier {
         if #available(iOS 26.0, *) {
             if active {
                 content
-                    .glassEffect(moving ? Glass.clear.tint(Theme.red.opacity(0.10)) : Glass.regular.tint(Theme.red.opacity(0.18)),
+                    .glassEffect(moving ? Glass.clear.tint(Theme.red.opacity(0.10)).interactive()
+                                        : Glass.regular.tint(Theme.red.opacity(0.18)).interactive(),
                                  in: Capsule(style: .continuous))
                     .glassEffectID("indicator", in: ns)
             } else {
