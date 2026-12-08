@@ -65,49 +65,53 @@ struct RouteView: View {
 
 // MARK: - Root
 
-/// Four tabs kept alive (instant switching, each keeps its scroll and pages) above a solid tab bar.
+/// QBB2-33: the four tabs live in the system TabView, so iOS 26 draws its own Liquid Glass tab bar (the glass pill
+/// with the round lens that magnifies the icons and slides / stretches under the finger, as in WhatsApp). No custom
+/// bar, background, overlay or tint on it any more. Each tab keeps its own navigation stack and scroll position.
 struct RootView: View {
     @EnvironmentObject private var app: AppState
-    @State private var loaded: Set<AppTab> = []
     @ObservedObject private var cards = CardStack.shared
     @State private var launching = !RootView.didLaunch && !ProcessInfo.processInfo.arguments.contains("-QBSkipLaunch")
     /// The launch animation plays once per app run (not again after a language switch).
     static var didLaunch = false
-    /// The keyboard is up: the tab bar steps out of the way (it used to sit on top of the keyboard).
-    @State private var keyboardUp = false
+
+    /// The system bar's selection. A tap on the tab that is already selected also comes through here (same value):
+    /// that is the reselect - back to the tab's first page, or to the top when already there.
+    private var tabSelection: Binding<AppTab> {
+        Binding(
+            get: { app.tab },
+            set: { new in
+                if new == app.tab {
+                    Haptics.press()
+                    app.reselect(new)
+                } else {
+                    Haptics.tabSwitch()
+                    app.tab = new
+                }
+            }
+        )
+    }
 
     var body: some View {
         let covered = !cards.isEmpty
         ZStack(alignment: .bottom) {
             Theme.bg.ignoresSafeArea()
-            ZStack(alignment: .bottom) {
-                ForEach(AppTab.allCases) { tab in
-                    if loaded.contains(tab) || tab == app.tab {
+            // The system order follows the layout direction, so in Arabic the first tab (الرئيسية) sits on the right,
+            // as before. A Kids profile has no search tab (ProfileManager.tabs).
+            TabView(selection: tabSelection) {
+                ForEach(ProfileManager.shared.tabs) { tab in
+                    Tab(value: tab) {
                         TabRoot(tab: tab)
-                            .opacity(tab == app.tab ? 1 : 0)
-                            .allowsHitTesting(tab == app.tab)
-                            .accessibilityHidden(tab != app.tab)
+                    } label: {
+                        Label(tab.title, systemImage: tab.icon)
+                            .accessibilityIdentifier("tab.\(tab.rawValue)")
                     }
                 }
-                // QBB2-19: no shade under the status bar (it dimmed the header buttons); pages run to the top.
-                if !keyboardUp {
-                    // QBB2-20 (real Liquid Glass): no page-colour fade under the bar any more. It was an 85-100 % opaque
-                    // #0A0A0C band right behind the capsule, so the glass only had flat black to refract and read as a
-                    // solid dark-grey pill. The pages now scroll straight under the glass (TabBarSpacer keeps the last
-                    // rows reachable) and the bar bends whatever passes behind it.
-                    QTabBar(selection: $app.tab) { app.reselect($0) }
-                        .ignoresSafeArea(.keyboard, edges: .bottom)
-                        // QBB2-26 (compact): the bar floats 14 pt above the screen's bottom edge (iOS 26 style, inside
-                        // the screen's corner curve) instead of on top of the home-indicator inset.
-                        .ignoresSafeArea(.container, edges: .bottom)
-                        .transition(.opacity)
-                }
             }
-            // Behind a card the screen stays exactly as it is (full size, still); the card slides over it.
-            // It is hidden from VoiceOver and UI queries while covered (the card is modal).
+            // Behind a card the screen stays exactly as it is (full size, still); the card slides over it (and over
+            // the system tab bar). It is hidden from VoiceOver and UI queries while covered (the card is modal).
             .allowsHitTesting(!covered)
             .accessibilityHidden(covered)
-            .animation(Motion.quickFade, value: keyboardUp)
             CardLayer(stack: cards)
                 .zIndex(4)
             // QBB2-22: the film shrunk into the floating mini player (Features/Player/MiniPlayer.swift).
@@ -178,18 +182,7 @@ struct RootView: View {
                 .preferredColorScheme(.dark)
         }
         .onAppear {
-            loaded.insert(app.tab)
             Haptics.prepare()
-            // QBB2-21: all four tabs are mounted shortly after launch (not on their first tap), so the first switch to
-            // any tab shows a page that is already built - no rebuild, no spinner. Hidden tabs stay still (opacity 0,
-            // no hit testing, hidden from VoiceOver) and Home keeps its own feed cap (FeedPages), so memory stays flat.
-            // QBB2-28: a Kids profile premounts only its own tabs (no hidden Search page behind it).
-            let tabs = ProfileManager.shared.tabs
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
-                var t = Transaction()
-                t.disablesAnimations = true
-                withTransaction(t) { loaded.formUnion(tabs) }
-            }
         }
         // QBB2-21: a soft tap feel when a film starts playing (any play button, a continue card, a link).
         .onChange(of: app.playback?.id) { old, new in
@@ -197,16 +190,9 @@ struct RootView: View {
         }
         .task { await app.loadGenreNames() }
         .task { await app.addons.installBuiltInsOnce() }
-        .onChange(of: app.tab) { _, t in
-            loaded.insert(t)
+        .onChange(of: app.tab) { _, _ in
             // Switching tabs puts the keyboard away (it stayed up over the next tab).
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
-            keyboardUp = true
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
-            keyboardUp = false
         }
     }
 }
@@ -252,135 +238,6 @@ private struct TabRoot: View {
     }
 }
 
-// MARK: - Tab bar (QBB2-17, TryBox look): a floating dark glass capsule above the home indicator; the selected tab is a
-// red pill that slides to it, its icon and label in red, light haptic.
-
-struct QTabBar: View {
-    @Binding var selection: AppTab
-    let reselect: (AppTab) -> Void
-    @Namespace private var ns
-    /// QBB2-19 (Liquid Glass UI Tabs): while the pill travels it is a clear lens that magnifies the tab under it.
-    @StateObject private var lens = LensTravel()
-
-    /// QBB2-26 (compact): 54 pt high (was 60), 10 pt between icon and name, 14 pt from the screen's bottom edge.
-    static let height: CGFloat = 54
-    static let iconLabelGap: CGFloat = 10
-    static let bottomMargin: CGFloat = 14
-
-    /// QBB2-21: the glass lens glides on the unified spring (0.36 / 0.86; QBB2-19 had a 0.62 jelly bounce) and
-    /// stretches a little sideways while it travels (lensStretched). A tap on another tab mid-glide retargets the same
-    /// spring. Reduce Motion: a plain short fade.
-    private static var slide: Animation { Motion.reduceMotion ? Motion.fade : Motion.Springs.standard }
-
-    var body: some View {
-        HStack(spacing: 2) {
-            ForEach(ProfileManager.shared.tabs) { tab in
-                let active = tab == selection
-                Button {
-                    if tab == selection {
-                        Haptics.press()
-                        reselect(tab)
-                    } else {
-                        // QBB2-21: a soft impact on the switch itself (not on touch-down), and the lens's stretch
-                        // starts inside the same spring as the glide.
-                        Haptics.tabSwitch()
-                        withAnimation(Self.slide) {
-                            lens.kick()
-                            selection = tab
-                        }
-                    }
-                } label: {
-                    VStack(spacing: Self.iconLabelGap) {
-                        Image(systemName: tab.icon)
-                            .symbolVariant(active ? .fill : .none)
-                            .font(.system(size: 16, weight: .semibold))
-                            .contentTransition(.symbolEffect(.replace))
-                            .symbolEffect(.bounce.down, options: .speed(1.6), value: active)
-                            .frame(height: 16)
-                        Text(tab.title)
-                            .font(.system(size: 10, weight: .semibold))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                    }
-                    // QBB2-26: red is kept for primary actions only - the selected tab is full white on its glass lens,
-                    // the others 70 % white.
-                    .foregroundStyle(active ? Color.white : Theme.text2)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: Self.height - 10)
-                    // QBB2-20: on iOS 26 the selected tab's icon and name are the CONTENT of the indicator's glass
-                    // (drawn on top of it by the system). As a separate Color.clear glass in .background, inside the
-                    // bar's GlassEffectContainer, the glass was composited over the label and the selected tab
-                    // showed an empty blob (build 39, device and simulator).
-                    .modifier(TabIndicator(active: active, moving: lens.moving, ns: ns))
-                    .lensStretched(active && lens.moving)
-                    .contentShape(Capsule())
-                }
-                // The selected tab's lens is interactive glass that swells under the finger by itself on iOS 26.
-                // QBB2-21: the haptic comes with the switch (Haptics.tabSwitch), not on touch-down.
-                .buttonStyle(JellyPressStyle(haptic: false, glass: active))
-                .accessibilityIdentifier("tab.\(tab.rawValue)")
-                .accessibilityAddTraits(active ? .isSelected : [])
-            }
-        }
-        .padding(5)
-        .frame(height: Self.height)
-        // QBB2-20 (real Liquid Glass): the container wraps ONLY the bar's own items, so the selected tab's glass lens
-        // morphs from tab to tab (glassEffectID) and can never be drawn over the pages. The bar itself is clear,
-        // interactive system glass straight on the capsule: no fill, no material and no .shadow over it (a shadow on
-        // top of glass renders it off screen and flattens it to a plain grey pill; the system glass casts its own).
-        .liquidGlassGroup(spacing: CGFloat(6))
-        .liquidGlass(Capsule(style: .continuous), interactive: true)
-        .modifier(TabBarFallbackShadow())
-        .padding(.horizontal, 18)
-        .padding(.bottom, Self.bottomMargin)
-    }
-}
-
-/// Before iOS 26 the frosted capsule keeps its drop shadow; on iOS 26 the system glass draws its own depth.
-private struct TabBarFallbackShadow: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
-            content
-        } else {
-            content.shadow(color: .black.opacity(0.45), radius: 16, x: 0, y: 8)
-        }
-    }
-}
-
-/// The selected-tab pill: grey glass with a faint red tint (TryBox), sliding between tabs. iOS 26: the label wears the
-/// glass itself (glassEffect on the label, so the label is drawn on the glass) and the glassEffectID makes it travel
-/// to the next tab inside the bar's GlassEffectContainer; clear glass while the lens moves. Before iOS 26: the
-/// frosted pill behind the label, sliding with a matchedGeometryEffect, as before.
-private struct TabIndicator: ViewModifier {
-    let active: Bool
-    let moving: Bool
-    let ns: Namespace.ID
-
-    func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
-            if active {
-                content
-                    .glassEffect(moving ? Glass.clear.interactive()
-                                        : Glass.regular.tint(Color.white.opacity(0.10)).interactive(),
-                                 in: Capsule(style: .continuous))
-                    .glassEffectID("indicator", in: ns)
-            } else {
-                content
-            }
-        } else {
-            content.background {
-                if active {
-                    ZStack {
-                        SiteGlass(shape: Capsule(style: .continuous))
-                        Capsule(style: .continuous).fill(Color.white.opacity(0.08))
-                    }
-                    .matchedGeometryEffect(id: "indicator", in: ns)
-                }
-            }
-        }
-    }
-}
-
 // MARK: - Tap the tab again: back to the top (QBB2-14 feel)
 
 extension Notification.Name {
@@ -411,13 +268,11 @@ extension View {
     }
 }
 
-/// Space at the end of a page: clears the floating tab bar on a tab page, or just a small margin inside a card, where
-/// there is no tab bar. The scroll view already keeps clear of the home indicator. QBB2-26: the bar is 54 pt and sits
-/// 14 pt from the screen's edge (its top 68 pt up), so 76 pt clears it on every iPhone (was 84 for the 60 pt bar).
-struct TabBarSpacer: View {
-    @Environment(\.inCard) private var inCard
-    static let height: CGFloat = 76
-    var body: some View { Color.clear.frame(height: inCard ? 16 : Self.height) }
+/// Space at the end of a page. QBB2-33: the system tab bar sets the bottom safe area itself (pages scroll under its
+/// glass and their last rows stop above it), so this is only a small breathing margin, on a tab page and in a card.
+struct PageEndSpacer: View {
+    static let height: CGFloat = 16
+    var body: some View { Color.clear.frame(height: Self.height) }
 }
 
 private struct InCardKey: EnvironmentKey {

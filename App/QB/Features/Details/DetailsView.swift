@@ -120,7 +120,7 @@ private struct DetailsContent: View {
                     .padding(.top, 12)
                     .frame(width: w, alignment: .leading)
                     .animation(Motion.reveal, value: loading)
-                    TabBarSpacer()
+                    PageEndSpacer()
                 }
                 .environment(\.contentReveals, reveals)
             }

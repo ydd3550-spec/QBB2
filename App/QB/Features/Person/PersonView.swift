@@ -43,7 +43,7 @@ struct PersonView: View {
                         .oledSurface(24)
                         .padding(.horizontal, Theme.pad)
                     }
-                    TabBarSpacer()
+                    PageEndSpacer()
                 }
                 .padding(.top, 10)
                 .animation(Motion.reveal, value: person == nil)

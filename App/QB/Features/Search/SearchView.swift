@@ -79,7 +79,7 @@ struct SearchView: View {
                     }
                     .transition(.pourOut(from: .top))
                 }
-                TabBarSpacer()
+                PageEndSpacer()
             }
             .animation(GlassMotion.pour, value: SmartSearch.fold(trimmed).count < 2)
         }

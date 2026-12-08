@@ -28,7 +28,22 @@ final class QBUITests: XCTestCase {
     }
 
     private func el(_ id: String) -> XCUIElement {
-        app.descendants(matching: .any).matching(identifier: id).firstMatch
+        if let names = QBUITests.tabNames[id] { return tabButton(id, names) }
+        return app.descendants(matching: .any).matching(identifier: id).firstMatch
+    }
+
+    /// QBB2-33: the tabs are the system tab bar's buttons. The identifier on the SwiftUI Tab label may not reach the
+    /// UIKit button, so a tab is found by its identifier or by its title (Arabic or English).
+    private static let tabNames: [String: [String]] = [
+        "tab.home": ["الرئيسية", "Home"],
+        "tab.search": ["بحث", "Search"],
+        "tab.mybox": ["صندوقي", "My Box"],
+        "tab.downloads": ["التنزيلات", "Downloads"],
+    ]
+
+    private func tabButton(_ id: String, _ names: [String]) -> XCUIElement {
+        let match = NSPredicate(format: "identifier == %@ OR label IN %@", id, names)
+        return app.tabBars.buttons.matching(match).firstMatch
     }
 
     @discardableResult

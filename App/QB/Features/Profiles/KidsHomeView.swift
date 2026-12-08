@@ -33,7 +33,7 @@ struct KidsHomeView: View {
                 } else if !loaded && rows.isEmpty {
                     ProgressView().tint(.white).frame(maxWidth: .infinity).padding(.top, 40)
                 }
-                TabBarSpacer()
+                PageEndSpacer()
             }
         }
         .scrollIndicators(.hidden)

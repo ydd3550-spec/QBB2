@@ -67,7 +67,7 @@ struct DownloadsView: View {
                     .padding(.horizontal, Theme.pad)
                     .animation(Motion.open, value: shown.map(\.id))
                 }
-                TabBarSpacer()
+                PageEndSpacer()
             }
         }
         .scrollIndicators(.hidden)

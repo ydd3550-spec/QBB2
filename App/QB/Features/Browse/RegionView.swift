@@ -260,7 +260,7 @@ private struct RegionGrid: View {
                     if shelf.loading && !shelf.items.isEmpty {
                         HStack { Spacer(); SiteSpinner(size: .lg); Spacer() }
                     }
-                    TabBarSpacer()
+                    PageEndSpacer()
                 }
                 .padding(.top, 4)
             }

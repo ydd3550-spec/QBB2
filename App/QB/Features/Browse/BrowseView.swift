@@ -193,7 +193,7 @@ private struct BrowseGrid: View {
                     if model.loading && !model.items.isEmpty {
                         HStack { Spacer(); SiteSpinner(size: .lg); Spacer() }
                     }
-                    TabBarSpacer()
+                    PageEndSpacer()
                 }
             }
             .scrollIndicators(.hidden)
@@ -379,7 +379,7 @@ private struct PlatformPage: View {
                     if model.loading && !model.items.isEmpty {
                         HStack { Spacer(); SiteSpinner(size: .lg); Spacer() }
                     }
-                    TabBarSpacer()
+                    PageEndSpacer()
                 }
             }
             .scrollIndicators(.hidden)

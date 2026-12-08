@@ -235,8 +235,8 @@ struct HomeView: View {
         let root = chipGeometry.rootSize
         let measured = chip.width > 0 && chip.height > 0
         let top: CGFloat = measured ? max(chip.maxY + CGFloat(8), CGFloat(0)) : HomeView.headerHeight
-        // The floating tab bar (TabBarSpacer's height) and a small gap stay clear.
-        let bottomReserve: CGFloat = TabBarSpacer.height + CGFloat(8)
+        // QBB2-33: Home's size already stops above the system tab bar (its safe area); a small gap stays clear.
+        let bottomReserve: CGFloat = CGFloat(12)
         let room: CGFloat = root.height > 0 ? root.height - top - bottomReserve : CGFloat(520)
         let maxHeight: CGFloat = min(max(room, CGFloat(160)), CGFloat(520))
         guard measured, root.width > 0 else { return MenuLayout(top: top, maxHeight: maxHeight, anchor: .top) }
@@ -332,7 +332,7 @@ struct GenrePanel: View {
                     }
                     .padding(.horizontal, Theme.pad)
                     .padding(.top, 12)
-                    TabBarSpacer()
+                    PageEndSpacer()
                 }
                 .scrollIndicators(.hidden)
             }
@@ -454,7 +454,7 @@ private struct FeedPage: View {
                 if feed == .all {
                     AddonCatalogRows(store: app.addons)
                 }
-                TabBarSpacer()
+                PageEndSpacer()
             }
             .animation(Motion.open, value: mood)
         }

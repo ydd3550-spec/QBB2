@@ -118,7 +118,7 @@ struct MyBoxView: View {
                         recentSection
                     }
                     suggestedSection
-                    TabBarSpacer()
+                    PageEndSpacer()
                 }
                 .animation(Motion.open, value: items.map(\.id))
                 .animation(Motion.open, value: continuing.map(\.id))
