@@ -64,6 +64,7 @@ struct CardMenu: ViewModifier {
             }
         } preview: {
             PeekCard(item: item, genres: genres, saved: saved)
+                .onAppear { StreamWarmer.shared.rested(item, dwell: 0.6) }   // QBB2-25: long-press focus
         }
     }
 }

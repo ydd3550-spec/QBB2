@@ -132,6 +132,8 @@ final class DownloadManager: ObservableObject {
         center.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { DownloadManager.shared.wakeWaiting() }
         }
+        // QBB2-25: battery/Wi-Fi holds, smart download, temp sweep (after this object exists).
+        Task { @MainActor in DownloadAutomation.shared.start() }
     }
 
     // MARK: reading
@@ -188,6 +190,7 @@ final class DownloadManager: ObservableObject {
                addons: [InstalledAddon], tmdb: TMDBClient, failed: @escaping () -> Void) {
         let key = PlaybackKey(tmdbID: item.tmdbID, kind: item.kind, season: season, episode: episode)
         if let r = list.record(for: key), r.state == .done || r.state == .downloading || r.state == .finding { return }
+        DownloadAutomation.shared.askNoticeOnce()
         var copy = list
         let id = copy.add(item: item, season: season, episode: episode, episodeName: episodeName)
         copy.restart(id)
@@ -208,6 +211,8 @@ final class DownloadManager: ObservableObject {
             copy.choose(id, source: found.url, headers: [:], label: nil)
             self.list = copy
             self.begin(id, ext: found.ext, sizeHint: nil)
+            // QBB2-25: the matching Arabic subtitle comes along (his switch, on by default).
+            if DownloadPrefs.shared.autoArabic { self.addArabic(id, fileName: found.url.lastPathComponent, addons: addons, tmdb: tmdb) }
         }
         finders[id] = finder
         watchFinding(id, failed: failed)
@@ -215,9 +220,11 @@ final class DownloadManager: ObservableObject {
 
     /// Starts the download of the file he picked (item 11): no automatic choice. QBB2-16: only the subtitle files he
     /// picked in the download sheet are saved with it (none picked: the film only); they never hold the film back.
-    func start(item: MediaItem, season: Int?, episode: Int?, episodeName: String?, row: SourceRow, subtitles: [AddonSubtitle] = []) {
+    func start(item: MediaItem, season: Int?, episode: Int?, episodeName: String?, row: SourceRow, subtitles: [AddonSubtitle] = [],
+               findArabic: Bool = false) {
         let key = PlaybackKey(tmdbID: item.tmdbID, kind: item.kind, season: season, episode: episode)
         if let r = list.record(for: key), r.state == .done || r.state == .downloading { return }
+        DownloadAutomation.shared.askNoticeOnce()
         if let r = list.record(for: key) { remove(r.id) }
         var copy = list
         let id = copy.add(item: item, season: season, episode: episode, episodeName: episodeName)
@@ -230,6 +237,23 @@ final class DownloadManager: ObservableObject {
         if !subtitles.isEmpty {
             subJobs[id] = DownloadSubtitles.Jobs(subtitles)
             for s in subtitles { Task { [weak self] in await self?.savePicked(id: id, s) } }
+        } else if findArabic, let app = AppState.current {
+            // QBB2-25: he picked none and the sheet's list had not come yet: the best Arabic file is looked up here.
+            addArabic(id, fileName: row.stream.fileName ?? row.url.lastPathComponent, addons: app.addons.enabled, tmdb: app.tmdb)
+        }
+    }
+
+    /// QBB2-25: looks up this download's subtitle files and saves the Arabic one that best matches the film file's
+    /// name (none Arabic: nothing). Runs beside the film; never holds it.
+    private func addArabic(_ id: String, fileName: String?, addons: [InstalledAddon], tmdb: TMDBClient) {
+        guard let r = list.record(id) else { return }
+        Task { [weak self] in
+            let subs = await Self.subtitleChoices(item: r.item, details: tmdb.cachedDetails(r.item.kind, r.item.tmdbID),
+                                                  season: r.season, episode: r.episode, addons: addons, tmdb: tmdb)
+            guard let self, let best = DownloadSubtitles.bestArabic(subs, fileName: fileName),
+                  self.list.record(id) != nil, self.subJobs[id] == nil else { return }
+            self.subJobs[id] = DownloadSubtitles.Jobs([best])
+            await self.savePicked(id: id, best)
         }
     }
 
@@ -368,6 +392,11 @@ final class DownloadManager: ObservableObject {
     private func run(_ id: String) {
         guard let r = list.record(id), r.state != .done, r.state != .paused, tasks[id] == nil, !pausing.contains(id) else { return }
         cancelRetry(id)
+        // QBB2-25: Wi-Fi only on cellular, or low battery: held (continued by itself when that ends).
+        if DownloadAutomation.shared.hold != nil {
+            DownloadAutomation.shared.evaluate()
+            if DownloadAutomation.shared.hold != nil { return }
+        }
         // Not enough room for the rest of the file: stop now rather than fail at 99%.
         if r.total > 0, let free = freeBytes, free < r.total - r.written + 100_000_000 {
             var copy = list
@@ -429,6 +458,7 @@ final class DownloadManager: ObservableObject {
                     list = copy
                     save()
                     updateTicker()
+                    if let r = list.record(id) { DownloadAutomation.shared.finished(r) }
                 }
             }
             return
@@ -445,6 +475,7 @@ final class DownloadManager: ObservableObject {
             list = copy
             save()
             Haptics.success()
+            if let r = list.record(id) { DownloadAutomation.shared.finished(r) }
             retrySubtitles(id)
         case .failed(let failure):
             if let resumeData { keepResume(id, resumeData) }

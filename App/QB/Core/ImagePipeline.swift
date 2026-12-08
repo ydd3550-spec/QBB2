@@ -23,6 +23,9 @@ final class ImagePipeline: @unchecked Sendable {
         config.httpMaximumConnectionsPerHost = 6
         config.timeoutIntervalForRequest = 20
         session = URLSession(configuration: config)
+        // QBB2-25: decoded pictures are let go when the phone is short of memory (they come back from the disk cache).
+        NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil,
+                                               queue: nil) { [memory] _ in memory.removeAllObjects() }
     }
 
     private func key(_ url: URL, _ pixel: Int) -> String { "\(url.absoluteString)#\(pixel)" }

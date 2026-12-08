@@ -142,6 +142,7 @@ struct HeroCarousel: View {
             // The slide on screen is the likeliest tap: its Details page is warmed so it opens complete.
             guard !model.hero.isEmpty else { return }
             DetailsPrefetcher.shared.appeared(model.hero[index], tmdb: app.tmdb)
+            StreamWarmer.shared.rested(model.hero[index], dwell: 2.5)   // QBB2-25
         }
         .task(id: "\(index)-\(canPlay)-\(model.heroTrailers.count)") {
             if trailerKey == nil { await mountTrailer() }
@@ -251,7 +252,8 @@ struct HeroCarousel: View {
     /// into the page colour. Drawn from a tiny copy (it is meant to be soft), never touches.
     @ViewBuilder
     private var ambient: some View {
-        if !model.hero.isEmpty, width > 0 {
+        // QBB2-25: no glow on Low Power (a 60 pt blur redrawn on every slide).
+        if !model.hero.isEmpty, width > 0, !policy.lowPower {
             let item = model.hero[index]
             let path = model.heroArt[item.id]?.textlessPosterPath ?? item.posterPath
             // QBB2-20: the glow reaches up under the status bar and well past it (Self.ambientReach), so the top of
