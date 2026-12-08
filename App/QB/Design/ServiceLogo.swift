@@ -36,6 +36,8 @@ struct ServiceLogo: View {
                     .antialiased(true)
                     .aspectRatio(contentMode: .fit)
                     .frame(maxWidth: square ? nil : min(size * 0.76, w / scale), maxHeight: square ? nil : min(size * 0.76, h / scale))
+                    // QBB2-20: a smaller logo inside the tile gets soft corners of its own too (never a hard edge).
+                    .clipShape(RoundedRectangle(cornerRadius: square ? 0 : (size * CGFloat(0.12)).rounded(), style: .continuous))
                     .transition(.opacity)
             } else {
                 (on ? Color.white : Color.white.opacity(0.12))

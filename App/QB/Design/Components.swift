@@ -530,13 +530,21 @@ struct PlatformLogo: View {
                 let square = ih > 0 && abs(iw / ih - 1) < 0.06
                 let inset = (min(w, size) * (wideWidth == nil ? 0.14 : 0.22)).rounded()
                 let boxW = min(w - inset * 2, iw), boxH = min(size - inset * 2, ih)
+                // QBB2-20: the picture gets its exact fitted size, and the rounded corners are cut on THAT frame.
+                // Before, the corners were cut on the box it was fitted into; in the wide Home tiles the box is wider
+                // than a square app icon, so the rounding fell in empty air and the icon kept its hard square
+                // corners. A square icon gets the app-icon squircle, any other logo softly rounded corners, so no
+                // logo ever shows a hard edge.
+                let fit: CGFloat = min(boxW / max(1, iw), boxH / max(1, ih), CGFloat(1))
+                let fw: CGFloat = (iw * fit).rounded(), fh: CGFloat = (ih * fit).rounded()
+                let corner: CGFloat = square ? Squircle.radius(min(fw, fh)) : (min(fw, fh) * CGFloat(0.12)).rounded()
                 Image(uiImage: image)
                     .resizable()
                     .interpolation(.high)
                     .antialiased(true)
                     .aspectRatio(contentMode: .fit)
-                    .frame(maxWidth: boxW, maxHeight: boxH)
-                    .clipShape(Squircle.shape(square ? min(boxW, boxH) : 0))
+                    .frame(width: fw, height: fh)
+                    .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
                     .transition(.opacity)
             }
         }
