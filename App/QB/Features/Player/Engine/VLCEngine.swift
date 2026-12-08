@@ -417,8 +417,22 @@ final class VLCEngine: PlayerEngine {
         let goBack = pausedAt != nil && pausedAtMs > 0
         pausedAt = nil
         let at = pausedAtMs
-        commands.async {
+        let generation = reloads
+        commands.async { [weak self] in
             let p = box.value
+            // QBB2-29: a paused film whose player stopped or ended under it (its link died while the app was away)
+            // is never played in place: VLC would start it again from 0:00. It is marked failed instead, and the
+            // controller opens it again at its second.
+            let st = p.state
+            let stopped = st == .ended || st == .stopped || st == .error
+            if !AwayRecovery.playInPlace(resuming: resuming && goBack, playerStopped: stopped) {
+                DispatchQueue.main.async { MainActor.assumeIsolated {
+                    guard let self, !self.shut, generation == self.reloads, self.wantsPlay else { return }
+                    NSLog("[QB vlc] play: the player had stopped under the pause, not played from the start")
+                    self.fail("stopped while paused")
+                } }
+                return
+            }
             AudioSession.activateHere()
             // QBB2-16: VLC's iPhone sound output stops on pause and throws away the "late" sound on resume until
             // it catches up (1-3 s of silence). Going to the very second it was paused on first makes VLC start

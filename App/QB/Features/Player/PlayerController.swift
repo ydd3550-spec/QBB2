@@ -206,6 +206,12 @@ final class PlayerController: ObservableObject {
     /// QBB2-20: the last second the engine was seen healthy on (playing or paused, a picture, no seek pending): a
     /// reopen goes back there even when a failing engine already reports 0.
     private var lastGoodSecond: Double = 0
+    /// QBB2-29: the second taken when he left the app, before the pause (the return goes on from there).
+    private var leftSecond: Double?
+    /// QBB2-29: just back with a playing film: a reading far behind this second (no seek of his) is VLC starting the
+    /// film again, never its position. `seekAt` = his last seek when it was set; `behindSince` = first such reading.
+    private var returnGuard: (second: Double, until: Date, seekAt: Date)?
+    private var behindSince: Date?
     /// QBB2-20: the check that a reopen really landed on its second.
     private var verifyTask: Task<Void, Never>?
     // subtitles
@@ -1169,7 +1175,8 @@ final class PlayerController: ObservableObject {
         guard let e = engine, phase == .playing || phase == .switching else { return }
         if let d = e.duration, d > 0, abs(d - duration) > 1 { duration = d }
         if abs(e.time - time) >= 0.25 { time = e.time }
-        if (e.state == .playing || e.state == .paused), e.hasPicture, !e.seekPending, !reopening { lastGoodSecond = e.time }
+        let behind = behindReturn(e.time)
+        if (e.state == .playing || e.state == .paused), e.hasPicture, !e.seekPending, !reopening, !behind { lastGoodSecond = e.time }
         // Network pill.
         let now = ProcessInfo.processInfo.systemUptime
         readMeter.feed(readBytes: e.readBytes, at: now)
@@ -1193,6 +1200,19 @@ final class PlayerController: ObservableObject {
         guard phase == .playing else { return }
         // QBB2-20: no watchdog while paused or away from the app (a paused film came back at 0:00 after ~5 s away).
         let watch = AwayRecovery.watchdogsRun(playing: isPlaying, appActive: UIApplication.shared.applicationState == .active)
+        // QBB2-29: back with a playing film and the player went back to the start on its own (a dead link opened
+        // again from 0:00): opened again at the second he left on.
+        if behind, watch, let g = returnGuard, !e.seekPending {
+            if behindSince == nil { behindSince = Date() }
+            if let b = behindSince, Date().timeIntervalSince(b) >= 1.5 {
+                returnGuard = nil
+                behindSince = nil
+                reopenHere(at: g.second, play: true, reason: String(format: "back at %.0fs, wanted %.0fs", e.time, g.second))
+                return
+            }
+        } else {
+            behindSince = nil
+        }
         let buf = stall.feed(wantPlaying: isPlaying && e.state != .ended, time: e.time)
         if buf != buffering { buffering = buf }
         updateFeedback(e)
@@ -2226,6 +2246,8 @@ final class PlayerController: ObservableObject {
 
     func savePosition(flush: Bool) {
         guard phase == .playing || phase == .stopped || phase == .switching, time > 0 else { return }
+        // QBB2-29: a restart's 0:00 right after the return never replaces the saved second.
+        if behindReturn(time) { return }
         lastSave = Date()
         PlaybackServices.resume.save(key, position: time, duration: duration)
         if flush { PlaybackServices.resume.flush() }
@@ -2283,6 +2305,12 @@ final class PlayerController: ObservableObject {
             return
         }
         guard phase == .playing, let e = engine else { return }
+        // QBB2-29: the second is taken first, before the pause (playing or paused): the return goes on from it,
+        // whatever the player says after iOS dropped its link.
+        let left = AwayRecovery.leaveSecond(current: time, lastGood: lastGoodSecond, saved: PlaybackServices.resume.resume(key),
+                                            engineHealthy: !e.state.isFailed && e.state != .ended)
+        leftSecond = left
+        if left > 1 { lastGoodSecond = left }
         wasPlayingBeforeBackground = isPlaying
         backgroundAt = Date()
         if isPlaying {
@@ -2306,7 +2334,9 @@ final class PlayerController: ObservableObject {
         e.cameBack()
         let away = backgroundAt.map { Date().timeIntervalSince($0) } ?? 0
         backgroundAt = nil
-        let at = resumeSecond
+        // QBB2-29: the second taken when he left (a stopped player can say 0 now).
+        let at = AwayRecovery.returnSecond(left: leftSecond, now: resumeSecond)
+        leftSecond = nil
         let resume = wasPlayingBeforeBackground
         wasPlayingBeforeBackground = false
         // QBB2-20: a long time away (iOS drops the player's connections and can take the inside server away), a
@@ -2330,11 +2360,22 @@ final class PlayerController: ObservableObject {
             break
         }
         if resume {
+            // QBB2-29: a player that stopped under the pause is not played from 0:00 (VLCEngine.play marks it failed
+            // and the tick opens it again at its second); a jump back to the start just after is caught in the tick.
+            if at > 1 { returnGuard = (at, Date().addingTimeInterval(AwayRecovery.returnGuard), seekAskedAt) }
+            behindSince = nil
             isPlaying = true
             e.play()
             markPending()
             watchAfterResume(e, at: at)
         }
+    }
+
+    /// QBB2-29: just back with a playing film, `t` is far behind the second he left on and he did not seek since.
+    private func behindReturn(_ t: Double) -> Bool {
+        guard let g = returnGuard else { return false }
+        if Date() > g.until || closed { returnGuard = nil; behindSince = nil; return false }
+        return AwayRecovery.jumpedBack(reported: t, expected: g.second, seekedSince: seekAskedAt > g.seekAt)
     }
 
     // MARK: QBB2-20: opening the film again at its second (back from the background, a dead link)
@@ -2415,6 +2456,9 @@ final class PlayerController: ObservableObject {
     /// gets a new local link), then the other sources (as a total failure does). The loading line shows meanwhile.
     private func reopenHere(at: Double, play: Bool, reason: String) {
         guard !reopening, !recovering, !closed, phase == .playing, let e = engine else { return }
+        // QBB2-29: a reopen checks its own second (ResumeVerify); the return's guard steps aside.
+        returnGuard = nil
+        behindSince = nil
         if abs(at - reopenSecond) > 10 { reopenCount = 0 }
         reopenSecond = at
         reopenCount += 1

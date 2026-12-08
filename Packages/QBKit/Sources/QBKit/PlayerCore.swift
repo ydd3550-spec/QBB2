@@ -380,6 +380,46 @@ extension AwayRecovery {
     public static func watchdogsRun(playing: Bool, appActive: Bool) -> Bool { playing && appActive }
 }
 
+// MARK: - QBB2-29: playing, out of the app, back: the film started again from 0:00
+
+/// QBB2-29 (build 39c): playing, out of the app (home or another app) and back: the film began again at 0:00.
+/// While away iOS dropped the player's local link, VLC reached the end of it and stopped; its readings are ignored
+/// in the background, so on return the engine still looked "paused" and was simply told to play, and VLC plays a
+/// stopped film from its beginning. Now the second is taken before the pause, a stopped player is never played in
+/// place (it is opened again at that second), and a reading far behind that second right after the return (with no
+/// seek of his) is a restart, never the film's position.
+extension AwayRecovery {
+    /// The second taken when leaving the app, before the pause: the film's own while healthy, else the last good one,
+    /// else the saved one (`reopenSecond`).
+    public static func leaveSecond(current: Double, lastGood: Double, saved: Double?, engineHealthy: Bool) -> Double {
+        reopenSecond(current: current, lastGood: lastGood, saved: saved, engineHealthy: engineHealthy)
+    }
+
+    /// The second to go on from on return: the one taken when leaving (a reading taken in or right after the
+    /// background can be the 0 of a stopped player), else what the player has now.
+    public static func returnSecond(left: Double?, now: Double) -> Double {
+        if let l = left, l > 1 { return l }
+        return max(0, now)
+    }
+
+    /// A paused film told to play again: play it in place only while the player still holds it. A player that
+    /// stopped or ended under it (its link died) would start the film from its beginning: it is opened again at
+    /// its second instead. `resuming` = it had played and was paused (not a fresh open, not "watch again").
+    public static func playInPlace(resuming: Bool, playerStopped: Bool) -> Bool {
+        !(resuming && playerStopped)
+    }
+
+    /// Right after the return, the player reports a second far behind the one it went on from, and he did not
+    /// seek: the player started the film again (a dead link reopened from the start). Never the film's position.
+    public static func jumpedBack(reported: Double, expected: Double, seekedSince: Bool, tolerance: Double = 10) -> Bool {
+        guard !seekedSince, expected > tolerance else { return false }
+        return reported < expected - tolerance
+    }
+
+    /// How long after the return a reading far behind is taken as a restart.
+    public static let returnGuard: Double = 12
+}
+
 /// QBB2-20: after a reopen, the player must really be at the saved second (a seek given before the link could seek,
 /// or a start time the player ignored, opened the film at 0:00). Checked once the picture and the length are known;
 /// behind by more than `tolerance`: seek there again, at most `maxSeeks` times.
