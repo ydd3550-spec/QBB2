@@ -15,63 +15,18 @@ public struct SubtitleCue: Hashable, Sendable {
     }
 }
 
-/// Reads SRT and WebVTT text. Broken blocks are skipped; formatting tags ({\an8}, <i>, <font>) are removed.
+/// Reads SRT, WebVTT and ASS/SSA text; formatting tags ({\an8}, <i>, <font>) are removed. QBB2-22: the work is
+/// done by parseReport (SubtitleParse.swift), which keeps every good cue, mends what it can and writes down the rest.
 public enum SubtitleParser {
-    public static func parse(_ raw: String) -> [SubtitleCue] {
-        let text = raw.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
-        // QBB2-16: SubStation Alpha (.ass / .ssa), common for Arabic subtitles of Turkish series.
-        if text.contains("Dialogue:"), text.lowercased().contains("[events]") { return parseASS(text) }
-        var cues: [SubtitleCue] = []
-        for block in text.components(separatedBy: "\n\n") {
-            let lines = block.split(separator: "\n", omittingEmptySubsequences: false).map { String($0) }
-            guard let at = lines.firstIndex(where: { $0.contains("-->") }) else { continue }
-            let parts = lines[at].components(separatedBy: "-->")
-            guard parts.count == 2,
-                  let start = time(parts[0]),
-                  let end = time(parts[1].trimmingCharacters(in: .whitespaces).components(separatedBy: " ").first ?? "") else { continue }
-            let body = lines[(at + 1)...]
-                .map { clean($0) }
-                .filter { !$0.isEmpty }
-                .joined(separator: "\n")
-            guard !body.isEmpty, end > start else { continue }
-            cues.append(SubtitleCue(start: start, end: end, text: body))
-        }
-        return cues.sorted { $0.start < $1.start }
-    }
+    public static func parse(_ raw: String) -> [SubtitleCue] { parseReport(raw).cues }
 
-    /// QBB2-16: the [Events] lines of an .ass/.ssa file: the Format line says where Start, End and Text are (Text is
-    /// always last and may hold commas); override tags {\...} are removed, \N is a new line.
-    static func parseASS(_ text: String) -> [SubtitleCue] {
-        var startAt = 1, endAt = 2, fields = 10
-        var cues: [SubtitleCue] = []
-        for line in text.split(separator: "\n") {
-            let l = line.trimmingCharacters(in: .whitespaces)
-            if l.lowercased().hasPrefix("format:"), l.lowercased().contains("text") {
-                let names = l.dropFirst(7).split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
-                fields = names.count
-                startAt = names.firstIndex(of: "start") ?? 1
-                endAt = names.firstIndex(of: "end") ?? 2
-                continue
-            }
-            guard l.hasPrefix("Dialogue:") else { continue }
-            let parts = l.dropFirst(9).split(separator: ",", maxSplits: max(1, fields - 1), omittingEmptySubsequences: false)
-                .map(String.init)
-            guard parts.count == fields, let start = time(parts[startAt]), let end = time(parts[endAt]), end > start else { continue }
-            var body = parts[fields - 1]
-            body = body.replacingOccurrences(of: #"\{[^}]*\}"#, with: "", options: .regularExpression)
-            body = body.replacingOccurrences(of: "\\N", with: "\n").replacingOccurrences(of: "\\n", with: "\n")
-                .replacingOccurrences(of: "\\h", with: " ")
-            let lines = body.split(separator: "\n").map { clean(String($0)) }.filter { !$0.isEmpty }
-            guard !lines.isEmpty else { continue }
-            cues.append(SubtitleCue(start: start, end: end, text: lines.joined(separator: "\n")))
-        }
-        return cues.sorted { $0.start < $1.start }
-    }
-
-    /// "00:01:02,500", "01:02.500" or "1:02:03.5" → seconds.
+    /// "00:01:02,500", "01:02.500", "1:02:03.5" or "00:01:02:500" (a colon before the milliseconds) → seconds.
     static func time(_ s: String) -> Double? {
         let t = s.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
-        let parts = t.split(separator: ":").map(String.init)
+        var parts = t.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
+        if parts.count == 4, parts[3].count == 3, parts[3].allSatisfy(\.isNumber), !parts[2].contains(".") {
+            parts = [parts[0], parts[1], parts[2] + "." + parts[3]]
+        }
         guard parts.count == 2 || parts.count == 3 else { return nil }
         var total = 0.0
         for (i, p) in parts.enumerated() {
@@ -81,7 +36,7 @@ public enum SubtitleParser {
         return total
     }
 
-    private static func clean(_ line: String) -> String {
+    static func clean(_ line: String) -> String {
         var s = line
         s = s.replacingOccurrences(of: #"\{[^}]*\}"#, with: "", options: .regularExpression)
         s = s.replacingOccurrences(of: #"<[^>]*>"#, with: "", options: .regularExpression)
@@ -91,33 +46,11 @@ public enum SubtitleParser {
     }
 }
 
-/// Text of a subtitle file: UTF-8 (with or without BOM), UTF-16 with a BOM, otherwise Windows-1256 (older Arabic
-/// files), whose upper half is mapped by the table below.
+/// Text of a subtitle file: UTF-8 (with or without BOM), UTF-16 (BOM or not), otherwise Windows-1256 (older Arabic
+/// files), whose upper half is mapped by the table below. QBB2-22: decodeReport (SubtitleParse.swift) does the work
+/// and also reads a mostly-UTF-8 file's odd lines in Windows-1256.
 public enum SubtitleText {
-    public static func decode(_ data: Data) -> String {
-        let bytes = [UInt8](data)
-        if bytes.starts(with: [0xEF, 0xBB, 0xBF]) {
-            return String(decoding: bytes.dropFirst(3), as: UTF8.self)
-        }
-        if bytes.starts(with: [0xFF, 0xFE]) || bytes.starts(with: [0xFE, 0xFF]) {
-            let little = bytes[0] == 0xFF
-            var units: [UInt16] = []
-            var i = 2
-            while i + 1 < bytes.count {
-                let a = UInt16(bytes[i]), b = UInt16(bytes[i + 1])
-                units.append(little ? (b << 8 | a) : (a << 8 | b))
-                i += 2
-            }
-            return String(decoding: units, as: UTF16.self)
-        }
-        if let s = String(bytes: bytes, encoding: .utf8) { return s }
-        var out = String.UnicodeScalarView()
-        for b in bytes {
-            let code: UInt32 = b < 0x80 ? UInt32(b) : UInt32(cp1256[Int(b) - 0x80])
-            if let u = Unicode.Scalar(code) { out.append(u) }
-        }
-        return String(out)
-    }
+    public static func decode(_ data: Data) -> String { decodeReport(data).text }
 
     /// Windows-1256, bytes 0x80...0xFF.
     static let cp1256: [UInt16] = [
@@ -215,11 +148,27 @@ public struct SubtitleSettings: Codable, Hashable, Sendable {
 
     public static let step = 0.25
     public static let limit = 3.0
+    /// QBB2-22: the player's أبكر / أخّر buttons move half a second per press (quarter steps still read back).
+    public static let quickStep = 0.5
+
+    /// QBB2-22: his own text size on top of the size choice (0.7 ... 1.6, steps of 0.1; 1 = as the size says).
+    public var textScale: Double = 1 { didSet { textScale = Self.clampScale(textScale) } }
+    /// The text size drawn, in landscape points.
+    public var points: Double { size.points * textScale }
+    public static let scaleRange: ClosedRange<Double> = 0.7...1.6
+    static func clampScale(_ v: Double) -> Double {
+        guard v.isFinite else { return 1 }
+        return (min(scaleRange.upperBound, max(scaleRange.lowerBound, v)) * 10).rounded() / 10
+    }
+    public mutating func biggerText() { textScale = Self.clampScale(textScale + 0.1) }
+    public mutating func smallerText() { textScale = Self.clampScale(textScale - 0.1) }
 
     public init() {}
 
     public mutating func later() { offset = min(Self.limit, ((offset + Self.step) * 4).rounded() / 4) }
     public mutating func earlier() { offset = max(-Self.limit, ((offset - Self.step) * 4).rounded() / 4) }
+    /// QBB2-22: half a second later / earlier (the player's buttons).
+    public mutating func nudge(_ delta: Double) { setOffset(offset + delta) }
     public mutating func resetOffset() { offset = 0 }
     public mutating func setOffset(_ v: Double) { offset = max(-Self.limit, min(Self.limit, (v * 4).rounded() / 4)) }
 
@@ -232,7 +181,7 @@ public struct SubtitleSettings: Codable, Hashable, Sendable {
         return body
     }
 
-    private enum CodingKeys: String, CodingKey { case size, style, language, color, lift, boxOpacity }
+    private enum CodingKeys: String, CodingKey { case size, style, language, color, lift, boxOpacity, textScale }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -242,6 +191,7 @@ public struct SubtitleSettings: Codable, Hashable, Sendable {
         color = (try? c.decode(TextColor.self, forKey: .color)) ?? .white
         lift = Self.clamp((try? c.decode(Double.self, forKey: .lift)) ?? 0)
         boxOpacity = min(1, max(0.2, (try? c.decode(Double.self, forKey: .boxOpacity)) ?? 0.72))
+        textScale = Self.clampScale((try? c.decode(Double.self, forKey: .textScale)) ?? 1)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -252,6 +202,7 @@ public struct SubtitleSettings: Codable, Hashable, Sendable {
         try c.encode(color, forKey: .color)
         try c.encode(lift, forKey: .lift)
         try c.encode(boxOpacity, forKey: .boxOpacity)
+        try c.encode(textScale, forKey: .textScale)
     }
 }
 

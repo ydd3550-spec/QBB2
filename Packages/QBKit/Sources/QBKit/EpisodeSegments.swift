@@ -44,6 +44,30 @@ public struct EpisodeSegments: Equatable, Sendable {
         return nil
     }
 
+    /// QBB2-22: the named part at this second, for the scrub bubble (intro, recap, end credits).
+    public enum Part: Equatable, Sendable { case intro, recap, credits }
+
+    public func part(at t: Double, duration: Double) -> Part? {
+        func inside(_ spans: [Span]) -> Bool {
+            spans.contains { s in t >= s.start && t < (s.end ?? (duration > 0 ? duration + 1 : .infinity)) }
+        }
+        if inside(intro) { return .intro }
+        if inside(recap) { return .recap }
+        if let c = creditsStart(duration: duration), t >= c { return .credits }
+        return nil
+    }
+
+    /// QBB2-22: how far into the part he can skip (0 ... 1), for the thin line inside "تخطي المقدمة".
+    public func skipProgress(at t: Double) -> Double? {
+        for spans in [intro, recap] {
+            for s in spans {
+                guard let end = s.end, end - s.start >= 3, t >= s.start, t < end - 1 else { continue }
+                return min(1, max(0, (t - s.start) / (end - s.start)))
+            }
+        }
+        return nil
+    }
+
     /// When the credits start (the earliest credits part in the last half of the file, when the length is known).
     public func creditsStart(duration: Double) -> Double? {
         let starts = credits.map(\.start).filter { duration <= 0 || ($0 > duration * 0.5 && $0 < duration) }
@@ -51,16 +75,23 @@ public struct EpisodeSegments: Equatable, Sendable {
     }
 }
 
-/// QBB2-16: where "الحلقة الجاية" appears: at the credits, else the last 30 s (never in the first half, never on a
-/// file shorter than 2 minutes or of unknown length).
+/// QBB2-16: where "الحلقة الجاية" appears: at the credits, else the last 15 s (QBB2-22; was 30) - never in the first
+/// half, never on a file shorter than 2 minutes or of unknown length. Both places are inside AwayRecovery's real end.
 public enum NextEpisodePrompt {
-    public static let fallbackLead: Double = 30
+    public static let fallbackLead: Double = 15
     public static let countdown: Double = 10
 
     public static func start(segments: EpisodeSegments?, duration: Double) -> Double? {
         guard duration >= 120 else { return nil }
         if let c = segments?.creditsStart(duration: duration), duration - c >= 5 { return c }
         return duration - fallbackLead
+    }
+
+    /// QBB2-22: the card may count / play the next episode only at a real end of a healthy film: never while the
+    /// film is being opened again (a dead link), never on an "ended" that came with time left (AwayRecovery).
+    public static func allowed(time: Double, duration: Double, creditsStart: Double?, reopening: Bool) -> Bool {
+        guard !reopening, duration >= 120 else { return false }
+        return AwayRecovery.isRealEnd(time: time, duration: duration, creditsStart: creditsStart)
     }
 
     /// The next episode: the same season's next one, else the first of the next season; none after the last one.

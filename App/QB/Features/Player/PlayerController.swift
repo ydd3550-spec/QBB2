@@ -89,6 +89,9 @@ final class PlayerController: ObservableObject {
     @Published private(set) var seekBusy = 0
     @Published private(set) var subtitleLoading: String?
     @Published private(set) var subtitleFailed: String?
+    /// QBB2-22: what the parser found wrong in the subtitle on screen (nil when none is showing); the subtitle list
+    /// says how many broken lines were left out.
+    @Published private(set) var subtitleReport: SubtitleReport?
     @Published private(set) var audioSwitching: Int32?
     /// QBB2-16: "مصدر ثاني" was pressed and the link being tried is being let go.
     @Published private(set) var skipping = false
@@ -119,6 +122,15 @@ final class PlayerController: ObservableObject {
     /// fall back or stay hidden).
     @Published private(set) var segments: EpisodeSegments?
     @Published private(set) var cropping = false
+    /// QBB2-22: the system Picture in Picture window shows the film (AVPlayer only).
+    @Published private(set) var pipActive = false
+    /// QBB2-22: "عربي رسمي" was picked in the quick switch: the speech sync leaves that file as it is.
+    @Published private(set) var speechSyncPaused = false
+    /// QBB2-22: start() ran (a player taken back from the mini player is not started again).
+    private(set) var didStart = false
+    /// QBB2-22: the last end was a real one (AwayRecovery), not a give-up after a dead link: only then the next
+    /// episode may be offered or played.
+    private(set) var realEnd = false
     @Published private(set) var tryLog: [String] = []
     /// QBB2-14: what the preparing screen says. The link being tried now (nil between tries), a word on its step
     /// (a torrent being readied on the debrid service), how many add-ons were asked, and how many answered.
@@ -205,6 +217,8 @@ final class PlayerController: ObservableObject {
     private var autoPicked = false
     private var userPickedSubtitle = false
     private var cueCache: [URL: [SubtitleCue]] = [:]
+    /// QBB2-22: the parser's report for each file in cueCache.
+    private var reportCache: [URL: SubtitleReport] = [:]
     private var syncTask: Task<Void, Never>?
     private var lastSyncAt: Date?
     private var syncRetry = 0
@@ -259,6 +273,7 @@ final class PlayerController: ObservableObject {
     // MARK: preparing
 
     func start(addons: [InstalledAddon], tmdb: TMDBClient) {
+        didStart = true
         lastAddons = addons
         lastTMDB = tmdb
         if !watching {
@@ -1107,6 +1122,9 @@ final class PlayerController: ObservableObject {
         meter.reset()
         readMeter.reset()
         e.onChange = { [weak self] in self?.engineChanged() }
+        (e as? NativeEngine)?.onPiPChange = { [weak self] on in self?.pipActive = on }
+        (e as? NativeEngine)?.preparePiP()
+        if pipActive, !(e is NativeEngine) { pipActive = false }
         (e as? VLCEngine)?.onAudioDiagnostic = { [weak self] line in self?.showAudioDiagnostic(line) }
         if currentSubtitle.hasPrefix("e") { currentSubtitle = "off" }
         readTracks()
@@ -1128,6 +1146,7 @@ final class PlayerController: ObservableObject {
         UIApplication.shared.isIdleTimerDisabled = true
         startTicker()
         fileHash()
+        warmQuick()
         scheduleSync(after: 1.5)
     }
 
@@ -1266,6 +1285,7 @@ final class PlayerController: ObservableObject {
             if let e = engine { reopenHere(at: reopenPoint(e), play: isPlaying, reason: "end with time left") }
             return
         }
+        realEnd = isRealEnd(time) && !reopenGaveUp
         reopenGaveUp = false
         ended = true
         isPlaying = false
@@ -1470,6 +1490,7 @@ final class PlayerController: ObservableObject {
         }
         if list != subtitles { subtitles = list }
         autoPick()
+        warmQuick()
     }
 
     static func languageName(_ code: String) -> String? {
@@ -1497,6 +1518,8 @@ final class PlayerController: ObservableObject {
 
     /// He picked a subtitle: kept for this title (every episode of a series) and synced by itself.
     func selectSubtitle(_ t: SubtitleTrack) {
+        // QBB2-22: a file picked from the list is synced as before (only the quick "عربي رسمي" pauses it).
+        if speechSyncPaused { speechSyncPaused = false }
         autoPicked = true
         userPickedSubtitle = true
         subtitleFailed = nil
@@ -1530,6 +1553,7 @@ final class PlayerController: ObservableObject {
         subtitleClock?.invalidate()
         subtitleClock = nil
         if subtitleLine != nil { subtitleLine = nil }
+        if subtitleReport != nil { subtitleReport = nil }
     }
 
     private func cues(_ url: URL) async -> [SubtitleCue]? {
@@ -1545,9 +1569,16 @@ final class PlayerController: ObservableObject {
             data = (try? await URLSession.shared.data(for: req))?.0
         }
         guard let data else { return nil }
-        let parsed = await Task.detached(priority: .userInitiated) { SubtitleParser.parse(SubtitleText.decode(data)) }.value
+        // QBB2-22: broken lines are mended or skipped, never dropped quietly; the report is kept for the list's note.
+        let report = await Task.detached(priority: .userInitiated) { SubtitleParser.read(data) }.value
+        if report.skipped > 0 || report.repaired > 0 {
+            NSLog("[QB subs] %@: %ld skipped, %ld repaired, %ld noted (%@)", url.lastPathComponent,
+                  report.skipped, report.repaired, report.kept, report.encoding.rawValue)
+        }
+        let parsed = report.cues
         guard !parsed.isEmpty else { return nil }
         cueCache[url] = parsed
+        reportCache[url] = report
         return parsed
     }
 
@@ -1564,6 +1595,7 @@ final class PlayerController: ObservableObject {
                 return
             }
             self.timeline = SubtitleTimeline(c)
+            self.subtitleReport = self.reportCache[url]
             self.startSubtitleClock()
         }
     }
@@ -1598,14 +1630,85 @@ final class PlayerController: ObservableObject {
         if line != subtitleLine { subtitleLine = line }
     }
 
+    /// QBB2-22: half a second per press (was a quarter); the number in the row answers at once.
     func subtitlesEarlier() {
-        subtitleTiming.earlier()
+        subtitleTiming.nudge(-SubtitleSettings.quickStep)
         timingChanged()
     }
 
     func subtitlesLater() {
-        subtitleTiming.later()
+        subtitleTiming.nudge(SubtitleSettings.quickStep)
         timingChanged()
+    }
+
+    // MARK: QBB2-22: the quick subtitle switch (عربي رسمي / عربي مُزامن تلقائيًا / English)
+
+    private func quickInfo(_ t: SubtitleTrack) -> SubtitleQuick.Track {
+        var embedded = false
+        var canSync = false
+        switch t.source {
+        case .embedded: embedded = true
+        case .addon(let u): canSync = syncable(u)
+        case .off: break
+        }
+        return SubtitleQuick.Track(lang: t.lang, embedded: embedded, syncable: canSync, matched: matchedSubtitles.contains(t.id))
+    }
+
+    /// The file a quick choice plays now (nil: none in that language yet).
+    func quickTrack(_ c: SubtitleQuick.Choice) -> SubtitleTrack? {
+        let list = Array(subtitles.dropFirst())
+        guard let i = SubtitleQuick.pick(c, in: list.map { quickInfo($0) }) else { return nil }
+        return list[i]
+    }
+
+    /// The quick choice the subtitle on screen stands for.
+    var currentQuick: SubtitleQuick.Choice? {
+        let t = subtitles.first { $0.id == currentSubtitle && $0.source != .off }
+        return SubtitleQuick.current(track: t.map { quickInfo($0) }, syncOn: PlaybackPrefs.shared.autoSync && !speechSyncPaused)
+    }
+
+    /// One tap: the file changes at once (its lines were fetched ahead, warmQuick) and the sync follows the choice.
+    func selectQuick(_ c: SubtitleQuick.Choice) {
+        guard let t = quickTrack(c) else { return }
+        let pause = c == .arabicOfficial
+        if c == .arabicSynced, !PlaybackPrefs.shared.autoSync {
+            PlaybackPrefs.shared.autoSync = true
+            syncState = .idle
+        }
+        if t.id != currentSubtitle {
+            speechSyncPaused = false
+            selectSubtitle(t)
+        }
+        if speechSyncPaused != pause { speechSyncPaused = pause }
+        if pause {
+            syncTask?.cancel()
+            subtitleTiming.autoOffset = 0
+            if syncState != .off { syncState = .idle }
+        } else {
+            scheduleSync(after: 0.5)
+        }
+        engine?.setEmbeddedSubtitleDelay(subtitleTiming.total)
+        subtitleTick()
+    }
+
+    private var warmedQuick: Set<URL> = []
+
+    /// The three quick choices' files are fetched once the film plays, so a switch shows its line at once.
+    private func warmQuick() {
+        guard phase == .playing, !closed else { return }
+        for c in SubtitleQuick.Choice.allCases {
+            guard let t = quickTrack(c), case .addon(let u) = t.source, cueCache[u] == nil, !warmedQuick.contains(u) else { continue }
+            warmedQuick.insert(u)
+            Task { [weak self] in _ = await self?.cues(u) }
+        }
+    }
+
+    // MARK: QBB2-22: Picture in Picture (AVPlayer only)
+
+    var pipAvailable: Bool { engine is NativeEngine && NativeEngine.pipSupported }
+
+    func togglePiP() {
+        _ = (engine as? NativeEngine)?.togglePiP()
     }
 
     private func timingChanged() {
@@ -1618,6 +1721,7 @@ final class PlayerController: ObservableObject {
     /// The switch shared with Settings (item 42).
     func setAutoSync(_ on: Bool) {
         PlaybackPrefs.shared.autoSync = on
+        if on, speechSyncPaused { speechSyncPaused = false }
         if on { syncState = .idle; scheduleSync(after: 0.3) } else {
             syncTask?.cancel()
             syncState = .off
@@ -1630,6 +1734,7 @@ final class PlayerController: ObservableObject {
     /// QBB2-16: answers at once in the sync line: listening (the button turns into its ring), or why it can't now.
     func resync() {
         syncRetry = 0
+        if speechSyncPaused { speechSyncPaused = false }
         guard case .addon = subtitles.first(where: { $0.id == currentSubtitle })?.source else {
             syncState = .notAddonSubtitle
             return
@@ -1648,7 +1753,7 @@ final class PlayerController: ObservableObject {
     /// Runs by itself: when a subtitle loads, after a seek, after a stall or a source change, and every 10 minutes
     /// (a file can drift). Nothing to press.
     private func scheduleSync(after delay: Double) {
-        guard PlaybackPrefs.shared.autoSync, !Services.uiTest else { return }
+        guard PlaybackPrefs.shared.autoSync, !speechSyncPaused, !Services.uiTest else { return }
         guard case .addon = subtitles.first(where: { $0.id == currentSubtitle })?.source else { return }
         syncTask?.cancel()
         syncTask = Task { [weak self] in
@@ -1659,7 +1764,7 @@ final class PlayerController: ObservableObject {
     }
 
     private func runSync() async {
-        guard phase == .playing, isPlaying, let e = engine, let origin = engineOrigin,
+        guard !speechSyncPaused, phase == .playing, isPlaying, let e = engine, let origin = engineOrigin,
               case .addon(let chosenURL) = subtitles.first(where: { $0.id == currentSubtitle })?.source else { return }
         guard await SpeechListener.authorized() else { syncState = .unsure; return }
         syncState = .listening
@@ -2164,6 +2269,8 @@ final class PlayerController: ObservableObject {
     /// Going to the background (lock screen, home): a clean pause at this second.
     func background() {
         savePosition(flush: true)
+        // QBB2-22: in Picture in Picture the film goes on in the system's window: no pause, no away bookkeeping.
+        if pipActive { return }
         // QBB2-16: in the background while sources are being tried: the try stops now (its VLC copy and cache
         // stream are let go before iOS suspends them half-way) and a clean round starts on return. Before, the
         // candidate kept its picture parked for good, its wall-clock deadline ran out while away, and the
@@ -2279,6 +2386,8 @@ final class PlayerController: ObservableObject {
     }
 
     private var reopening = false
+    /// QBB2-22: the film is being opened again at its second (the next-episode card waits).
+    var isReopening: Bool { reopening || recovering }
     private var reopenCount = 0
     private var reopenSecond: Double = -100
     /// The same second was opened again several times and it still stops there: near the end it is the end.

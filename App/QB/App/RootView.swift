@@ -100,6 +100,9 @@ struct RootView: View {
             .animation(Motion.quickFade, value: keyboardUp)
             CardLayer(stack: cards)
                 .zIndex(4)
+            // QBB2-22: the film shrunk into the floating mini player (Features/Player/MiniPlayer.swift).
+            MiniPlayerHost()
+                .zIndex(4.5)
             // QBB2-20: Settings (and the outside players page it opens) is a full-screen page presented from QBApp.
             if let t = app.trailer {
                 // The trailer window, as on the website: dark glass over whatever is on screen.

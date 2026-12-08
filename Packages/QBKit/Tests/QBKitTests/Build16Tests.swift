@@ -188,7 +188,9 @@ final class Build16ZipTests: XCTestCase {
         let entries = try ZipReader.entries(data)
         XCTAssertEqual(entries.map(\.name), ["Show.S01E01[ara].srt", "Show.S01E02[ara].ass"])
         let srt = SubtitleText.decode(try ZipReader.read(entries[0], in: data))
-        XCTAssertEqual(SubtitleParser.parse(srt).count, 100)
+        // QBB2-22: the fixture is the same two cues 50 times: exact copies are shown once and written down.
+        XCTAssertEqual(SubtitleParser.parse(srt).count, 2)
+        XCTAssertEqual(SubtitleParser.parseReport(srt).issues.filter { $0.reason == .duplicate }.count, 98)
         XCTAssertEqual(SubtitleParser.parse(srt).first?.text, "مرحبا يا صديقي")
         let ass = SubtitleParser.parse(SubtitleText.decode(try ZipReader.read(entries[1], in: data)))
         XCTAssertEqual(ass.count, 2)
@@ -201,7 +203,9 @@ final class Build16ZipTests: XCTestCase {
         let data = try fixture("subs_stored")
         let entries = try ZipReader.entries(data)
         XCTAssertEqual(entries.count, 1)
-        XCTAssertEqual(SubtitleParser.parse(SubtitleText.decode(try ZipReader.read(entries[0], in: data))).count, 100)
+        let report = SubtitleParser.read(try ZipReader.read(entries[0], in: data))
+        XCTAssertEqual(report.cues.count, 2, "50 copies of the same two cues (QBB2-22: copies shown once)")
+        XCTAssertEqual(report.skipped, 98)
     }
 
     func testNotAZip() {
@@ -599,9 +603,9 @@ final class Build16SegmentTests: XCTestCase {
     func testNextPromptAtCreditsOrLast30s() {
         let s = EpisodeSegments(credits: [.init(start: 2400, end: nil)])
         XCTAssertEqual(NextEpisodePrompt.start(segments: s, duration: 2500), 2400)
-        XCTAssertEqual(NextEpisodePrompt.start(segments: nil, duration: 2500), 2470)
+        XCTAssertEqual(NextEpisodePrompt.start(segments: nil, duration: 2500), 2485)
         // Credits marked in the first half (a cold-open title card) are not the end credits.
-        XCTAssertEqual(NextEpisodePrompt.start(segments: EpisodeSegments(credits: [.init(start: 100, end: 160)]), duration: 2500), 2470)
+        XCTAssertEqual(NextEpisodePrompt.start(segments: EpisodeSegments(credits: [.init(start: 100, end: 160)]), duration: 2500), 2485)
         XCTAssertNil(NextEpisodePrompt.start(segments: s, duration: 0))
     }
 

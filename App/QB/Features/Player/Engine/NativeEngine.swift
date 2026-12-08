@@ -1,4 +1,5 @@
 import AVFoundation
+import AVKit
 import UIKit
 import QBKit
 
@@ -55,6 +56,10 @@ final class NativeEngine: NSObject, PlayerEngine {
     private var hasPlayed = false
     private var seekHold = SeekHold()
     private var loadStarted = Date()
+    /// QBB2-22: Picture in Picture (made on demand) and who hears when it starts / stops.
+    fileprivate var pip: AVPictureInPictureController?
+    fileprivate var pipObservation: NSKeyValueObservation?
+    var onPiPChange: ((Bool) -> Void)?
     private static var uptime: TimeInterval { ProcessInfo.processInfo.systemUptime }
 
     func load(url: URL, headers: [String: String], start: Double, muted: Bool, maxHeight: Int?) {
@@ -251,6 +256,8 @@ final class NativeEngine: NSObject, PlayerEngine {
 
     func cameBack() {
         guard started, !shut else { return }
+        // QBB2-22: the picture lives in the system's Picture in Picture window: its layer is not touched.
+        if pipActive { AudioSession.shared.activate(); return }
         AudioSession.shared.activate()
         // A layer that went to the background can keep a stale frame: re-attached.
         layerView.playerLayer.player = nil
@@ -260,6 +267,9 @@ final class NativeEngine: NSObject, PlayerEngine {
     func shutdown() {
         guard !shut else { return }
         shut = true
+        pipObservation = nil
+        if pip?.isPictureInPictureActive == true { pip?.stopPictureInPicture() }
+        pip = nil
         ticker?.invalidate()
         ticker = nil
         player.pause()
@@ -302,5 +312,42 @@ final class NativeEngine: NSObject, PlayerEngine {
         gen.requestedTimeToleranceAfter = CMTime(seconds: 1, preferredTimescale: 600)
         guard let cg = try? await gen.image(at: CMTime(seconds: time, preferredTimescale: 600)).image else { return nil }
         return UIImage(cgImage: cg)
+    }
+}
+
+// MARK: - QBB2-22: system Picture in Picture (AVPlayer only; VLC draws with OpenGL into its own view and has no
+// AVPlayerLayer, so it cannot hand its picture to the system window cleanly).
+
+extension NativeEngine {
+    /// The phone can show Picture in Picture.
+    static var pipSupported: Bool { AVPictureInPictureController.isPictureInPictureSupported() }
+
+    /// Made once the layer shows the film (the system needs the layer on screen to judge it possible).
+    func preparePiP() {
+        guard Self.pipSupported, pip == nil, !shut else { return }
+        guard let c = AVPictureInPictureController(playerLayer: layerView.playerLayer) else { return }
+        c.canStartPictureInPictureAutomaticallyFromInline = false
+        pip = c
+        pipObservation = c.observe(\.isPictureInPictureActive, options: [.new]) { [weak self] ctrl, _ in
+            let on = ctrl.isPictureInPictureActive
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.pipChanged(on) } }
+        }
+    }
+
+    var pipActive: Bool { pip?.isPictureInPictureActive == true }
+
+    /// Starts or stops it; false when the system says it is not possible now.
+    @discardableResult
+    func togglePiP() -> Bool {
+        if pip == nil { preparePiP() }
+        guard let c = pip else { return false }
+        if c.isPictureInPictureActive { c.stopPictureInPicture(); return true }
+        guard c.isPictureInPicturePossible else { return false }
+        c.startPictureInPicture()
+        return true
+    }
+
+    private func pipChanged(_ on: Bool) {
+        onPiPChange?(on)
     }
 }
