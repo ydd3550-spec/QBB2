@@ -51,6 +51,7 @@ struct SourcesScreen: View {
                         DebridServicesSection()
                         // QBB2-16: subtitle services (SubSource with his own key).
                         SubtitleServicesSection()
+                        TraktSection()   // QBB2-27 (item 68): his own Trakt app, two-way watched sync
                         suggestedSection
                     } else {
                         exploreSection
