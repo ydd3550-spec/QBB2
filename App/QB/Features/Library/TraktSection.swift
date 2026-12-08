@@ -128,7 +128,7 @@ struct TraktSection: View {
                     if let u = URL(string: url) { openURL(u) }
                 } label: {
                     HStack(spacing: 6) {
-                        RingSpinner().frame(width: 14, height: 14)
+                        RingSpinner(size: 14)
                         Text(L("افتح Trakt")).font(.system(size: 14, weight: .bold))
                     }
                     .foregroundStyle(.white)
@@ -167,7 +167,7 @@ struct TraktSection: View {
                     Task { await trakt.sync() }
                 } label: {
                     HStack(spacing: 6) {
-                        if trakt.syncing { RingSpinner().frame(width: 14, height: 14) }
+                        if trakt.syncing { RingSpinner(size: 14) }
                         Text(L("زامن الحين")).font(.system(size: 14, weight: .bold))
                     }
                     .foregroundStyle(.white)

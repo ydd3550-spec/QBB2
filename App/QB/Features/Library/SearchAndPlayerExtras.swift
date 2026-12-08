@@ -196,7 +196,7 @@ struct MomentBookmarkButton: View {
         guard second > 0 else { return }
         let key = request.key
         let duration = player.duration
-        ExtrasStore.shared.update(now: true) { $0.bookmarks.add(key, second: second, duration: duration) }
+        ExtrasStore.shared.update(now: true) { _ = $0.bookmarks.add(key, second: second, duration: duration) }
         Haptics.success()
         saved = true
         reset?.cancel()
