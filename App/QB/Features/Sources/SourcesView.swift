@@ -429,10 +429,10 @@ private struct AddonRow: View {
                     remove()
                 } else {
                     Haptics.tick()
-                    withAnimation(Motion.snappy) { confirming = true }
+                    withAnimation(Motion.control) { confirming = true }
                     Task {
                         try? await Task.sleep(nanoseconds: 3_000_000_000)
-                        withAnimation(Motion.snappy) { confirming = false }
+                        withAnimation(Motion.control) { confirming = false }
                     }
                 }
             } label: {

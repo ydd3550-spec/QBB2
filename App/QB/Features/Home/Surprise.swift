@@ -90,7 +90,7 @@ struct SurpriseOverlay: View {
                 .ignoresSafeArea()
                 .accessibilityHidden(true)
             }
-        .animation(Motion.snappy, value: landed)
+        .animation(Motion.control, value: landed)
         .onAppear { spin() }
         .onDisappear { spinTask?.cancel() }
         .screenID("surprise.overlay")
@@ -154,7 +154,7 @@ struct SurpriseOverlay: View {
             }
             Haptics.success()
             withAnimation(.easeOut(duration: 0.3)) { ring = 1 }
-            withAnimation(Motion.snappy) { landed = true }
+            withAnimation(Motion.control) { landed = true }
         }
     }
 

@@ -141,7 +141,7 @@ private struct ZoomablePhoto: View {
                 .onTapGesture(count: 2) {
                     Haptics.press()
                     if scale > 1 { reset() } else {
-                        withAnimation(Motion.snappy) { scale = 2.5; base = 2.5 }
+                        withAnimation(Motion.control) { scale = 2.5; base = 2.5 }
                         zoomed = true
                     }
                 }
@@ -151,7 +151,7 @@ private struct ZoomablePhoto: View {
     }
 
     private func reset() {
-        withAnimation(Motion.snappy) {
+        withAnimation(Motion.control) {
             scale = 1; base = 1; offset = .zero; lastOffset = .zero
         }
         zoomed = false
@@ -201,7 +201,7 @@ private struct SavePhotoButton: View {
             .background(state == 2 ? Theme.accent : Color.black.opacity(0.55), in: Circle())
             .overlay(Circle().strokeBorder(Color.white.opacity(0.35), lineWidth: state == 2 ? 0 : 1))
             .frame(width: 44, height: 44)
-            .animation(Motion.snappy, value: state)
+            .animation(Motion.control, value: state)
         }
         .buttonStyle(FlatPressStyle())
         .shake(shakes)

@@ -557,7 +557,7 @@ private struct DetailsContent: View {
                     guard !on else { return }
                     Haptics.tick()
                     tabLens.kick()
-                    withAnimation(tabLens.moving ? GlassMotion.lens : Motion.snappy) { tab = t }
+                    withAnimation(tabLens.moving ? GlassMotion.lens : Motion.control) { tab = t }
                 } label: {
                     VStack(spacing: 8) {
                         ZStack {
@@ -620,7 +620,7 @@ private struct DetailsContent: View {
                         Button {
                             guard model.season != s.number else { return }
                             Haptics.tick()
-                            withAnimation(Motion.snappy) { model.season = s.number }
+                            withAnimation(Motion.control) { model.season = s.number }
                             Task { await model.loadSeason(s.number) }
                         } label: {
                             if s.number == n {

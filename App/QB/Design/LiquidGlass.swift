@@ -47,8 +47,9 @@ extension View {
     }
 }
 
-/// QBB2-19 ("jelly", Liquid Glass UI's Button): a button swells under the finger - a little wider than tall, about
-/// 6 % - and springs back with the same bounce as before (response 0.35, damping 0.6). Haptic on touch as before.
+/// QBB2-19 ("jelly", Liquid Glass UI's Button). QBB2-21: the button squishes under the finger - a little more across
+/// than down (0.95 x 0.97, so it reads as jelly, not a plain shrink) - and springs back to 1 with a soft bounce
+/// (response 0.3, damping 0.6). Haptic on touch as before.
 /// `glass`: the label already wears interactive system glass, which swells by itself on iOS 26, so the style adds
 /// no scale of its own there (never two effects at once). Reduce Motion: no swell, a light dim instead.
 struct JellyPressStyle: ButtonStyle {
@@ -61,9 +62,9 @@ struct JellyPressStyle: ButtonStyle {
         let swell: Bool = pressed && !reduce && !JellyPressStyle.glassSwells(glass)
         return configuration.label
             .contentShape(Rectangle())
-            .scaleEffect(x: swell ? CGFloat(1.06) : CGFloat(1), y: swell ? CGFloat(1.04) : CGFloat(1))
+            .scaleEffect(x: swell ? CGFloat(0.95) : CGFloat(1), y: swell ? CGFloat(0.97) : CGFloat(1))
             .opacity(pressed && reduce ? 0.8 : 1)
-            .animation(reduce ? Motion.fade : .spring(response: 0.35, dampingFraction: 0.6), value: pressed)
+            .animation(reduce ? Motion.fade : (pressed ? Motion.smoothOut(Motion.Duration.micro) : Motion.Springs.press), value: pressed)
             .onChange(of: configuration.isPressed) { _, down in
                 if down && haptic { Haptics.press() }
             }

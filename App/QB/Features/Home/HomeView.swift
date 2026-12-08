@@ -131,7 +131,9 @@ struct HomeView: View {
     /// 0.6 s and, with its 0.36 s spring carried into the page swap, the new page faded in like slow motion.
     private func pick(_ f: HomeFeed) {
         let next: HomeFeed = feed == f ? .all : f
-        withAnimation(.easeOut(duration: 0.18)) { feedRaw = next.rawValue }
+        // QBB2-21: the white chip glides on the control spring (retargets if he taps another chip mid-slide); the
+        // page itself still swaps at once (FeedPages drops the animation).
+        withAnimation(Motion.control) { feedRaw = next.rawValue }
     }
 
     private func closeCategories() {
@@ -441,7 +443,7 @@ private struct FeedPage: View {
                 }
                 TabBarSpacer()
             }
-            .animation(Motion.snappy, value: mood)
+            .animation(Motion.open, value: mood)
         }
         .onChange(of: mood) { _, m in
             model.moodSpec = m.map { HomeFeed.moodRow($0, kind: feed.moodKind) }
@@ -560,7 +562,7 @@ private struct MoodChip: View {
                         in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .strokeBorder(Color.white.opacity(selected ? 0 : 0.2), lineWidth: 1))
-            .animation(Motion.snappy, value: selected)
+            .animation(Motion.control, value: selected)
         }
         .buttonStyle(PressStyle(haptic: false))
         .accessibilityIdentifier("mood.\(mood.rawValue)")

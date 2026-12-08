@@ -32,21 +32,42 @@ enum Motion {
 
     static let fade = Animation.easeInOut(duration: Duration.quick)
     static let quickFade = Animation.easeOut(duration: Duration.quick)
-    /// Opening surfaces, tab pill, segment pill, position changes.
-    static var open: Animation { reduceMotion ? .easeOut(duration: Duration.quick) : smoothOut(Duration.fast) }
-    static var close: Animation { smoothOut(Duration.quick) }
+
+    /// QBB2-21 (ProMotion / Apple TV feel): the calibrated springs every moving thing uses. Springs keep their speed
+    /// when a new target comes mid-flight (a second tap, a drag that catches a card), so nothing stops and restarts.
+    /// Reduce Motion: each token becomes a plain short fade.
+    enum Springs {
+        /// Surfaces, cards, expanding sections, position changes: weightless, a hint of settle.
+        static let standard = Animation.spring(response: 0.42, dampingFraction: 0.82, blendDuration: 0.25)
+        /// Small controls (pills, segments, toggles, chips): quicker, same character.
+        static let control = Animation.spring(response: 0.3, dampingFraction: 0.78, blendDuration: 0.2)
+        /// Full pages and cards rising or morphing: a touch more damping (a big surface barely overshoots).
+        static let modal = Animation.spring(response: 0.44, dampingFraction: 0.86, blendDuration: 0.25)
+        /// Press squish coming back to rest.
+        static let press = Animation.spring(response: 0.3, dampingFraction: 0.6, blendDuration: 0.1)
+        /// The same as `modal` as a Spring value (for interpolatingSpring with a finger's velocity).
+        static let modalSpring = Spring(response: 0.44, dampingRatio: 0.86)
+    }
+
+    /// Opening surfaces, tab pill, segment pill, position changes (QBB2-21: a spring, was a 0.25 s curve).
+    static var open: Animation { reduceMotion ? .easeOut(duration: Duration.quick) : Springs.standard }
+    static var close: Animation { reduceMotion ? .easeOut(duration: Duration.quick) : Springs.control }
     /// QBB2-19: a button swelling under the finger and settling back (a light bounce). Reduce Motion: a fade.
-    static var swell: Animation { reduceMotion ? quickFade : .spring(response: 0.3, dampingFraction: 0.62) }
-    /// Short, firm spring (response 0.22, no bounce at all: QBB2-11 item 5) for anything that moves.
+    static var swell: Animation { reduceMotion ? quickFade : Springs.press }
+    /// Short, firm spring (response 0.22, no bounce at all: QBB2-11 item 5). QBB2-21: kept as it was for the player
+    /// (its scrubber and lists use it; the player is tuned on its own); everything else moved to `control`.
     static var snappy: Animation { reduceMotion ? .easeOut(duration: Duration.quick) : .spring(response: 0.22, dampingFraction: 1) }
     static var spring: Animation { snappy }
-    static let reveal = Animation.easeInOut(duration: Duration.slow)
+    /// QBB2-21: small controls (pills, chips, toggles, check marks) settle on the control spring.
+    static var control: Animation { reduceMotion ? .easeOut(duration: Duration.quick) : Springs.control }
+    /// Content appearing in place (sections, skeleton → content). Reduce Motion: a fade.
+    static var reveal: Animation { reduceMotion ? Animation.easeInOut(duration: Duration.slow) : Springs.standard }
     static let hero = Animation.easeInOut(duration: Duration.verySlow)
 
     enum Scale {
         static let modal: CGFloat = 0.96
-        /// QBB2-19 (Liquid Glass UI Button): buttons swell under the finger (was 0.97, a press-in).
-        static let press: CGFloat = 1.04
+        /// QBB2-21: buttons squish under the finger (0.96) and spring back to 1 (QBB2-19 swelled them to 1.04).
+        static let press: CGFloat = 0.96
         static let card: CGFloat = 0.96
     }
 }
@@ -77,7 +98,9 @@ enum Haptics {
 
 // MARK: - Press styles (respond on touch-down, act on release, never delay the action)
 
-/// Big buttons: swell to 1.04 on a light spring (QBB2-19; was a 0.97 press-in) + light haptic on touch-down.
+/// Big buttons: QBB2-21 squish to 0.96 at once under the finger and spring back to 1 on release (QBB2-19 swelled
+/// them to 1.04) + light haptic on touch-down. Inside a ScrollView the system cancels the press as soon as the finger
+/// drags, so a squished button never holds up scrolling.
 struct PressStyle: ButtonStyle {
     var scale: CGFloat = Motion.Scale.press
     var haptic = true
@@ -88,7 +111,7 @@ struct PressStyle: ButtonStyle {
             .contentShape(Rectangle())
             .scaleEffect(configuration.isPressed && !reduce ? scale : 1)
             .opacity(configuration.isPressed && reduce ? 0.8 : 1)
-            .animation(Motion.swell, value: configuration.isPressed)
+            .animation(configuration.isPressed ? Motion.smoothOut(Motion.Duration.micro) : Motion.swell, value: configuration.isPressed)
             .onChange(of: configuration.isPressed) { _, pressed in
                 if pressed && haptic { Haptics.press() }
             }
@@ -123,7 +146,8 @@ struct CardPressStyle: ButtonStyle {
             .contentShape(Rectangle())
             .scaleEffect(configuration.isPressed && !reduce ? Motion.Scale.card : 1)
             .brightness(configuration.isPressed ? -0.08 : 0)
-            .animation(configuration.isPressed ? Motion.smoothOut(Motion.Duration.micro) : Motion.snappy, value: configuration.isPressed)
+            // QBB2-21: squish in quickly, spring back to 1 with a soft settle (was a no-bounce spring).
+            .animation(configuration.isPressed ? Motion.smoothOut(Motion.Duration.micro) : Motion.swell, value: configuration.isPressed)
             .onChange(of: configuration.isPressed) { _, pressed in
                 if pressed && haptic { Haptics.press() }
             }
@@ -135,9 +159,10 @@ struct CardPressStyle: ButtonStyle {
 extension AnyTransition {
     static var modal: AnyTransition {
         if Motion.reduceMotion { return .opacity.animation(Motion.fade) }
+        // QBB2-21: in on the modal spring (weightless, retargets if closed mid-flight), out on the control spring.
         return .asymmetric(
-            insertion: .scale(scale: Motion.Scale.modal).combined(with: .opacity).animation(Motion.smoothOut(Motion.Duration.fast)),
-            removal: .scale(scale: Motion.Scale.modal).combined(with: .opacity).animation(Motion.smoothOut(Motion.Duration.quick)))
+            insertion: .scale(scale: Motion.Scale.modal).combined(with: .opacity).animation(Motion.Springs.modal),
+            removal: .scale(scale: Motion.Scale.modal).combined(with: .opacity).animation(Motion.Springs.control))
     }
 
     static var swap: AnyTransition { .opacity.animation(Motion.fade) }
@@ -303,7 +328,7 @@ struct ColorOnPressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .scaleEffect(configuration.isPressed && !Motion.reduceMotion ? Motion.Scale.card : 1)
-            .animation(configuration.isPressed ? Motion.smoothOut(Motion.Duration.quick) : Motion.snappy, value: configuration.isPressed)
+            .animation(configuration.isPressed ? Motion.smoothOut(Motion.Duration.quick) : Motion.swell, value: configuration.isPressed)
             .onChange(of: configuration.isPressed) { _, pressed in
                 if pressed && haptic { Haptics.press() }
             }

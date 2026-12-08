@@ -30,7 +30,7 @@ struct SettingsScreen: View {
                     .zIndex(1)
             }
         }
-        .animation(Motion.reduceMotion ? Motion.fade : Motion.smoothOut(0.3), value: app.showPlayers)
+        .animation(Motion.reduceMotion ? Motion.fade : Motion.Springs.modal, value: app.showPlayers)
         .fullScreenCover(isPresented: sources) {
             SourcesScreen(store: app.addons)
                 .environmentObject(app)

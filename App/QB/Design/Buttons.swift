@@ -58,8 +58,9 @@ private struct SweepBody: View {
                     .opacity(ring)
                     .allowsHitTesting(false)
             }
+            // QBB2-21: squish to 0.96 at once, spring back to 1 on release.
             .scaleEffect(configuration.isPressed && !reduce ? Motion.Scale.press : 1)
-            .animation(Motion.swell, value: configuration.isPressed)
+            .animation(configuration.isPressed ? Motion.smoothOut(Motion.Duration.micro) : Motion.swell, value: configuration.isPressed)
             .onChange(of: configuration.isPressed) { _, pressed in
                 if pressed { Haptics.press(); return }
                 sweep = 0
@@ -186,7 +187,7 @@ struct BoxButton: View {
                 }
             }
             .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .animation(Motion.reduceMotion ? Motion.fade : Motion.snappy, value: saved)
+            .animation(Motion.reduceMotion ? Motion.fade : Motion.control, value: saved)
         }
         .buttonStyle(PressStyle(haptic: false))
         .accessibilityLabel(saved ? L("في صندوقي") : L("أضف لصندوقي"))
@@ -201,7 +202,7 @@ struct LiftPressStyle: ButtonStyle {
         configuration.label
             .offset(y: configuration.isPressed && !Motion.reduceMotion ? -3 : 0)
             .opacity(configuration.isPressed ? 0.85 : 1)
-            .animation(configuration.isPressed ? Motion.smoothOut(Motion.Duration.micro) : Motion.snappy, value: configuration.isPressed)
+            .animation(configuration.isPressed ? Motion.smoothOut(Motion.Duration.micro) : Motion.swell, value: configuration.isPressed)
             .onChange(of: configuration.isPressed) { _, pressed in
                 if pressed { Haptics.press() }
             }

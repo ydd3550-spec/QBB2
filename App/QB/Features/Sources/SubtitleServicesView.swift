@@ -212,10 +212,10 @@ private struct SubSourceRow: View {
                 key = ""
             } else {
                 Haptics.tick()
-                withAnimation(Motion.snappy) { confirmingDisconnect = true }
+                withAnimation(Motion.control) { confirmingDisconnect = true }
                 Task {
                     try? await Task.sleep(nanoseconds: 3_000_000_000)
-                    withAnimation(Motion.snappy) { confirmingDisconnect = false }
+                    withAnimation(Motion.control) { confirmingDisconnect = false }
                 }
             }
         } label: {

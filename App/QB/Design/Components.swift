@@ -30,7 +30,7 @@ struct CategoryPill: View {
         }
         .padding(.vertical, 4)
         .contentShape(Rectangle())
-        .animation(Motion.snappy, value: selected)
+        .animation(Motion.control, value: selected)
     }
 }
 
@@ -54,7 +54,7 @@ struct Segmented<T: Hashable>: View {
                     guard selection != value else { return }
                     Haptics.tick()
                     lens.kick()
-                    withAnimation(lens.moving ? GlassMotion.lens : Motion.snappy) { selection = value }
+                    withAnimation(lens.moving ? GlassMotion.lens : Motion.control) { selection = value }
                 } label: {
                     Text(title(value))
                         .font(.system(size: 14, weight: .semibold))

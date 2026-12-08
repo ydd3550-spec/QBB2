@@ -28,7 +28,7 @@ struct WatchedButton: View {
                     }
                 }
                 .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .animation(Motion.reduceMotion ? Motion.fade : Motion.snappy, value: watched)
+                .animation(Motion.reduceMotion ? Motion.fade : Motion.control, value: watched)
         }
         .buttonStyle(PressStyle(haptic: false))
         .accessibilityLabel(watched ? L("شاهدته") : L("علّمه كمُشاهد"))

@@ -153,7 +153,7 @@ struct CardSheet: View {
                 }
                 // A covered card steps back a little (Apple TV style stack).
                 .scaleEffect(depth > 0 && !reduce ? 1 - 0.04 * CGFloat(min(depth, 3)) : 1, anchor: .top)
-                .animation(Motion.smoothOut(0.3), value: depth)
+                .animation(Motion.reduceMotion ? Motion.fade : Motion.Springs.modal, value: depth)
                 .padding(.top, topGap)
                 .offset(y: travel)
                 .opacity(reduce && !shown ? 0 : 1)
