@@ -412,5 +412,9 @@
   "عربي مُزامن تلقائيًا": "AI-Synced Arabic",
   "مستوى الصوت": "Volume",
   "من ملف الفيلم": "From the video file",
-  "يطابق الكلام": "Matches the speech"
+  "يطابق الكلام": "Matches the speech",
+  "تم تخطي سطر تالف": "Skipped 1 damaged line",
+  "تم تخطي سطرين تالفين": "Skipped 2 damaged lines",
+  "تم تخطي %@ أسطر تالفة": "Skipped %@ damaged lines",
+  "تم تخطي %@ سطر تالف": "Skipped %@ damaged lines"
 }

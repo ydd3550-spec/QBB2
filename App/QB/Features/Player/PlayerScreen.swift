@@ -675,6 +675,7 @@ struct PlayerScreen: View {
             rows = (folders.first { $0.code == f }?.items.count ?? 0) + 1
         } else {
             rows = menu.pinned.count + (menu.others.isEmpty ? 0 : 1) + 1 + (noArabic ? 1 : 0) + quickChoices.count
+                + (damagedNote == nil ? 0 : 1)
         }
         let onLeft = anchor.midX < screen.width / 2
         let x0 = onLeft ? anchor.minX : anchor.maxX - Self.listWidth
@@ -730,6 +731,35 @@ struct PlayerScreen: View {
         case .english:
             return nil
         }
+    }
+
+    /// QBB2-22: "تم تخطي ٣ أسطر تالفة" when the subtitle on screen had broken lines that were left out (mended
+    /// ones are not counted: he sees them). Digits in the app language.
+    private var damagedNote: String? {
+        let n = player.subtitleReport?.damagedLines ?? 0
+        guard n > 0 else { return nil }
+        let count = Self.appDigits(n)
+        switch n {
+        case 1: return L("تم تخطي سطر تالف")
+        case 2: return L("تم تخطي سطرين تالفين")
+        case 3...10: return L("تم تخطي %@ أسطر تالفة", count)
+        default: return L("تم تخطي %@ سطر تالف", count)
+        }
+    }
+
+    /// A whole number in the app language's digits (٠-٩ in Arabic, 0-9 in English).
+    private static func appDigits(_ n: Int) -> String {
+        let western = String(n)
+        guard L10n.language == .arabic else { return western }
+        var out = String.UnicodeScalarView()
+        for u in western.unicodeScalars {
+            if (48...57).contains(u.value), let v = Unicode.Scalar(u.value - 48 + 0x0660) {
+                out.append(v)
+            } else {
+                out.append(u)
+            }
+        }
+        return String(out)
     }
 
     /// QBB2-16: every subtitle source answered and there is no Arabic file.
@@ -826,6 +856,23 @@ struct PlayerScreen: View {
                             if let off = player.subtitles.first {
                                 trackRow(name: off.name, caption: nil, on: player.currentSubtitle == "off") { player.selectSubtitle(off) }
                                     .accessibilityIdentifier("subs.track.0")
+                            }
+                            if let note = damagedNote {
+                                // QBB2-22: a quiet line, not a toast.
+                                HStack(spacing: 6) {
+                                    Image(systemName: "exclamationmark.triangle")
+                                        .font(.system(size: 10, weight: .semibold))
+                                    Text(note)
+                                        .font(.system(size: 11, weight: .medium))
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.8)
+                                }
+                                .foregroundStyle(Theme.text3)
+                                .padding(.horizontal, 12)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .frame(height: Self.rowHeight)
+                                .accessibilityElement(children: .combine)
+                                .accessibilityIdentifier("subs.damagedNote")
                             }
                             if noArabic {
                                 // QBB2-16: every source answered and none has an Arabic file: said plainly.

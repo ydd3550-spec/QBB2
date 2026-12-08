@@ -89,6 +89,9 @@ final class PlayerController: ObservableObject {
     @Published private(set) var seekBusy = 0
     @Published private(set) var subtitleLoading: String?
     @Published private(set) var subtitleFailed: String?
+    /// QBB2-22: what the parser found wrong in the subtitle on screen (nil when none is showing); the subtitle list
+    /// says how many broken lines were left out.
+    @Published private(set) var subtitleReport: SubtitleReport?
     @Published private(set) var audioSwitching: Int32?
     /// QBB2-16: "مصدر ثاني" was pressed and the link being tried is being let go.
     @Published private(set) var skipping = false
@@ -214,6 +217,8 @@ final class PlayerController: ObservableObject {
     private var autoPicked = false
     private var userPickedSubtitle = false
     private var cueCache: [URL: [SubtitleCue]] = [:]
+    /// QBB2-22: the parser's report for each file in cueCache.
+    private var reportCache: [URL: SubtitleReport] = [:]
     private var syncTask: Task<Void, Never>?
     private var lastSyncAt: Date?
     private var syncRetry = 0
@@ -1548,6 +1553,7 @@ final class PlayerController: ObservableObject {
         subtitleClock?.invalidate()
         subtitleClock = nil
         if subtitleLine != nil { subtitleLine = nil }
+        if subtitleReport != nil { subtitleReport = nil }
     }
 
     private func cues(_ url: URL) async -> [SubtitleCue]? {
@@ -1563,9 +1569,16 @@ final class PlayerController: ObservableObject {
             data = (try? await URLSession.shared.data(for: req))?.0
         }
         guard let data else { return nil }
-        let parsed = await Task.detached(priority: .userInitiated) { SubtitleParser.parse(SubtitleText.decode(data)) }.value
+        // QBB2-22: broken lines are mended or skipped, never dropped quietly; the report is kept for the list's note.
+        let report = await Task.detached(priority: .userInitiated) { SubtitleParser.read(data) }.value
+        if report.skipped > 0 || report.repaired > 0 {
+            NSLog("[QB subs] %@: %ld skipped, %ld repaired, %ld noted (%@)", url.lastPathComponent,
+                  report.skipped, report.repaired, report.kept, report.encoding.rawValue)
+        }
+        let parsed = report.cues
         guard !parsed.isEmpty else { return nil }
         cueCache[url] = parsed
+        reportCache[url] = report
         return parsed
     }
 
@@ -1582,6 +1595,7 @@ final class PlayerController: ObservableObject {
                 return
             }
             self.timeline = SubtitleTimeline(c)
+            self.subtitleReport = self.reportCache[url]
             self.startSubtitleClock()
         }
     }
