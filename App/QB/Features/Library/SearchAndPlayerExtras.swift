@@ -139,16 +139,42 @@ struct CinemaCalibrationLayer: View {
     }
 }
 
+// MARK: - QBB2-30: what really plays (HDR10 / HLG / Dolby Vision / Atmos)
+
+/// A small badge in the player's top bar with the picture's real range and Atmos, read from the playing tracks.
+/// Nothing when the engine is VLC (it shows HDR as SDR), when the phone cannot show HDR now, or for plain SDR.
+struct NowPlayingFormatBadge: View {
+    let badges: NowPlayingBadges
+
+    var body: some View {
+        let parts = [badges.video, badges.audio].compactMap { $0 }
+        if !parts.isEmpty {
+            Text(parts.joined(separator: " · "))
+                .font(.system(size: 11, weight: .heavy))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .padding(.horizontal, 9)
+                .frame(height: 28)
+                .background(Color.white.opacity(0.12), in: Capsule())
+                .fixedSize()
+                .environment(\.layoutDirection, .leftToRight)
+                .accessibilityIdentifier("player.formatBadge")
+        }
+    }
+}
+
 // MARK: - Spatial audio badge (item 95)
 
 /// A small "صوت مكاني" badge in the player's top bar while the sound goes to headphones with spatial audio on
 /// (AirPods Pro / Max and the like). Read from the audio route; it updates when the route changes.
 struct SpatialAudioBadge: View {
+    /// QBB2-30: the sound playing really is multichannel through AVPlayer (VLC folds it to stereo: no badge).
+    var allowed = true
     @State private var on = false
 
     var body: some View {
         Group {
-            if on {
+            if on && allowed {
                 HStack(spacing: 4) {
                     Image(systemName: "airpodspro")
                         .font(.system(size: 11, weight: .semibold))

@@ -563,5 +563,22 @@
   "من %@ فيلم وحلقة": "of %@ films and episodes",
   "نازل %@": "Down %@",
   "نسخ": "Copy",
-  "هالأسبوع": "This Week"
+  "هالأسبوع": "This Week",
+  "%@ حسب اسم المصدر": "%@ (from the source's name)",
+  "HDR / Dolby أولاً": "HDR / Dolby first",
+  "HDR والصوت هنا حسب اسم المصدر. وقت التشغيل يطلع لك فوق وش الملف فعلاً.": "HDR and sound here are from each source's name. While it plays, the top bar shows what the file really is.",
+  "اختر مصدرين أو ثلاثة": "Pick two or three sources",
+  "الجودة": "Quality",
+  "الصورة": "Picture",
+  "المشغل": "Player",
+  "جوالك أو شاشته ما تعرض HDR الحين (مثلاً وضع توفير الطاقة)، فالترتيب ما يتغير.": "Your phone or its screen can't show HDR right now (for example in Low Power Mode), so the order stays the same.",
+  "شاشتك ما تعرض HDR الحين": "Your screen can't show HDR now",
+  "عادي (SDR)": "Standard (SDR)",
+  "غير معروفة": "Unknown",
+  "قارن": "Compare",
+  "قارن %@ مصادر": "Compare %@ sources",
+  "مقارنة المصادر": "Compare sources",
+  "يتحول SDR": "Plays as SDR",
+  "يشتغل HDR فعلي": "Real HDR",
+  "يقدّم مصادر MP4 و HLS اللي فيها HDR أو Dolby Vision عشان تشتغل HDR فعلي. ملفات MKV تبقى SDR.": "Tries MP4 and HLS sources with HDR or Dolby Vision first, so they play in real HDR. MKV files stay SDR."
 }

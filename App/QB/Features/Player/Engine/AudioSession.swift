@@ -64,6 +64,9 @@ final class AudioSession {
         guard !configured else { return }
         do {
             try AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback, policy: .longFormVideo)
+            // QBB2-30: the app gives multichannel sound (5.1 / Atmos through AVPlayer), so the system offers Atmos and
+            // spatial audio for it. Category, mode and policy stay as they were.
+            try? AVAudioSession.sharedInstance().setSupportsMultichannelContent(true)
             configured = true
         } catch {
             NSLog("[QB audio] category failed: %@", "\(error)")
@@ -154,6 +157,9 @@ final class PlaybackPrefs: ObservableObject {
     @Published var hideTorrent: Bool { didSet { UserDefaults.standard.set(hideTorrent, forKey: "playback.hideTorrent") } }
     /// QBB2-16: "تخطي المقدمة تلقائياً": the intro is skipped by itself when its place is known (off by default).
     @Published var autoSkipIntro: Bool { didSet { UserDefaults.standard.set(autoSkipIntro, forKey: "playback.autoSkipIntro") } }
+    /// QBB2-30: "HDR / Dolby أولاً": sources whose name says HDR / Dolby Vision and that AVPlayer opens (MP4 / HLS)
+    /// are tried first, only on a phone that shows HDR now (off by default; the usual order is unchanged when off).
+    @Published var hdrFirst: Bool { didSet { UserDefaults.standard.set(hdrFirst, forKey: "playback.hdrFirst") } }
     /// Per film / series: subtitle language, his timing change, sound language (item 25).
     @Published private(set) var titles: TitleChoices
 
@@ -167,6 +173,7 @@ final class PlaybackPrefs: ObservableObject {
         arabicDubFirst = UserDefaults.standard.bool(forKey: "playback.arabicDubFirst")
         hideTorrent = UserDefaults.standard.bool(forKey: "playback.hideTorrent")
         autoSkipIntro = UserDefaults.standard.bool(forKey: "playback.autoSkipIntro")
+        hdrFirst = UserDefaults.standard.bool(forKey: "playback.hdrFirst")
         if let d = UserDefaults.standard.data(forKey: "playback.titles"), let t = try? JSONDecoder().decode(TitleChoices.self, from: d) {
             titles = t
         } else {
@@ -190,6 +197,7 @@ final class PlaybackPrefs: ObservableObject {
         externalPlayer = ""
         arabicDubFirst = false
         hideTorrent = false
+        hdrFirst = false
         titles = TitleChoices()
         UserDefaults.standard.removeObject(forKey: "playback.titles")
     }
@@ -207,4 +215,10 @@ final class PlaybackPrefs: ObservableObject {
         }
         titles = t
     }
+}
+
+/// QBB2-30: the phone (and its screen right now) can show HDR through AVPlayer. False in Low Power Mode or on a
+/// screen without HDR; read on the main thread (a plain class value, no waiting).
+enum HDRSupport {
+    @MainActor static var eligible: Bool { AVPlayer.eligibleForHDRPlayback }
 }

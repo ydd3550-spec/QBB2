@@ -124,6 +124,8 @@ final class PlayerController: ObservableObject {
     @Published private(set) var cropping = false
     /// QBB2-22: the system Picture in Picture window shows the film (AVPlayer only).
     @Published private(set) var pipActive = false
+    /// QBB2-30: HDR / Dolby Vision / Atmos of what plays now, as the engine really renders it (empty on VLC).
+    @Published private(set) var nowPlaying: NowPlayingBadges = .none
     /// QBB2-22: "عربي رسمي" was picked in the quick switch: the speech sync leaves that file as it is.
     @Published private(set) var speechSyncPaused = false
     /// QBB2-22: start() ran (a player taken back from the mini player is not started again).
@@ -549,9 +551,10 @@ final class PlayerController: ObservableObject {
         collected += streams
         if let id = streams.first?.addonID, !addonOrder.contains(id) { addonOrder.append(id) }
         // Arabic dub first only changes the try order before the film starts (never switches a playing film).
-        let ranked = ArabicDubFirst.order(SourceList.demote(SourceList.tryOrder(SourceList.rows(collected, original: audioTarget, removed: removed),
-                                                                                profile: PlaybackPrefs.shared.data),
-                                                            tiers: demotedTiers),
+        // QBB2-30: "HDR / Dolby أولاً" (off by default) lifts real-HDR sources (MP4 / HLS) before the 4K demote.
+        let order = SourceList.tryOrder(SourceList.rows(collected, original: audioTarget, removed: removed), profile: PlaybackPrefs.shared.data)
+        let hdrOrder = HDRFirst.order(order, on: hdrFirstActive, hdrEligible: true, original: audioTarget, contentTypes: probedTypes)
+        let ranked = ArabicDubFirst.order(SourceList.demote(hdrOrder, tiers: demotedTiers),
                                           on: arabicDubFirst && !installed).map(\.stream)
         if installed {
             // After the start the order never changes (the one playing keeps its place); new links go last.
@@ -580,6 +583,15 @@ final class PlayerController: ObservableObject {
         rows = SourceList.rows(candidates, original: audioTarget, removed: removed)
     }
 
+    /// QBB2-30: the switch is on, the phone shows HDR now, and the film has not started (never re-orders a playing one).
+    private var hdrFirstActive: Bool { PlaybackPrefs.shared.hdrFirst && !installed && HDRSupport.eligible }
+
+    /// QBB2-30: the host's type of each checked link (for the engine choice and the compare card).
+    var probedTypes: [URL: String] { probeInfo.compactMapValues { $0.type } }
+
+    /// QBB2-30: the type the quick check read for one link, nil when not checked yet.
+    func probedType(_ url: URL) -> String? { probeInfo[url]?.type }
+
     // MARK: quick checks (in parallel; they never hold the first link: item "fast start")
 
     /// The best link to open now. The first link opens at once, without waiting for its check (old QB's speed); a
@@ -592,6 +604,11 @@ final class PlayerController: ObservableObject {
             break
         }
         guard let rankFirst else { return nil }
+        // QBB2-30: with "HDR / Dolby أولاً" a real-HDR source at the front is tried as it is (the measured pick by
+        // picture group would put a 1080p first on the balanced setting).
+        if hdrFirstActive, HDRFirst.isRealHDR(candidates[rankFirst], contentType: probedType(candidates[rankFirst].url)) {
+            return rankFirst
+        }
         // QBB2-16: the highest picture whose link was measured fast enough for its bitrate; the first pick waits
         // up to 2.5 s for the measurements, then (or when nothing is fast enough) the rank order as before.
         guard SourcePick.enabled, let found = firstFoundAt else { return rankFirst }
@@ -871,9 +888,20 @@ final class PlayerController: ObservableObject {
             if !closed, !Task.isCancelled, NetPath.shared.online, failures[stream.url] == nil { failures[stream.url] = .broken }
             return nil
         }
+        // QBB2-30: a link whose name says nothing (no extension) waits a moment (1.2 s at most) for its quick check,
+        // whose type (MP4 / QuickTime / HLS) can send it to AVPlayer.
+        if EngineChoice.pick(url: stream.url) == .vlc, stream.url.pathExtension.isEmpty, probeInfo[stream.url] == nil,
+           case .some(.pending) = probes[stream.url], !nativeFailed.contains(stream.url) {
+            var w = 0
+            while probeInfo[stream.url] == nil, w < 12, !closed, !Task.isCancelled { try? await Task.sleep(nanoseconds: 100_000_000); w += 1 }
+        }
         let openTimeout = max(3, tryEnd.timeIntervalSinceNow)
-        // The engine is picked by the add-on's own link (its file name), as before.
-        let choice = EngineChoice.pick(url: stream.url, nativeFailed: nativeFailed.contains(stream.url))
+        // The engine is picked by the add-on's own link (its file name), as before; QBB2-30: a link whose name says
+        // nothing goes to AVPlayer when the quick check's type is MP4 / QuickTime / HLS.
+        let probed = probedType(stream.url)
+        let choice = EngineChoice.pick(url: stream.url, contentType: probed, nativeFailed: nativeFailed.contains(stream.url))
+        let typeOnly = choice == .native && EngineChoice.byTypeOnly(url: stream.url, contentType: probed)
+        if typeOnly { note(stream.url, "AVPlayer by type \(EngineChoice.kind(probed))") }
         let e: PlayerEngine
         if choice == .native { e = NativeEngine() } else {
             let vlc = VLCEngine()
@@ -928,6 +956,15 @@ final class PlayerController: ObservableObject {
                 if attemptLive != text { attemptLive = text }
             }
             if case .some(.dead) = probes[stream.url] { end = "dead-check"; break }
+            // QBB2-30: AVPlayer was chosen by the host's type only and shows nothing after 10 s: VLC takes over now
+            // (AVPlayer waits instead of failing on a host it cannot read well).
+            if typeOnly, !e.hasPicture, Date().timeIntervalSince(began) > 10, !nativeFailed.contains(stream.url) {
+                nativeFailed.insert(stream.url)
+                discard(e)
+                note(stream.url, "native by type: no picture in 10 s, VLC")
+                return await open(stream, at: start, timeout: max(8, deadline.timeIntervalSinceNow), byUser: byUser,
+                                  skippable: skippable)
+            }
             if case .failed(let why) = e.state {
                 end = why
                 // The cache could not read this host in pieces: the same link, straight from the host.
@@ -1134,6 +1171,7 @@ final class PlayerController: ObservableObject {
         (e as? VLCEngine)?.onAudioDiagnostic = { [weak self] line in self?.showAudioDiagnostic(line) }
         if currentSubtitle.hasPrefix("e") { currentSubtitle = "off" }
         readTracks()
+        syncFormat()
         if let old { discard(old) }
         if let oc = oldCache, oc !== cache { StreamCache.shared.close(oc) }
         e.setEmbeddedSubtitleDelay(subtitleTiming.total)
@@ -1169,6 +1207,13 @@ final class PlayerController: ObservableObject {
 
     private func engineChanged() {
         readTracks()
+        syncFormat()
+    }
+
+    /// QBB2-30: the badges follow the engine's reading (published only when they change).
+    private func syncFormat() {
+        let b = engine?.nowPlaying ?? .none
+        if b != nowPlaying { nowPlaying = b }
     }
 
     private func tick() {

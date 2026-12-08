@@ -405,7 +405,9 @@ struct PlayerScreen: View {
             }
             .layoutPriority(-1)
             Spacer(minLength: 12)
-            SpatialAudioBadge()   // QBB2-27 (item 95)
+            NowPlayingFormatBadge(badges: player.nowPlaying)   // QBB2-30: only what really plays
+            // QBB2-30: spatial audio is real only for multichannel sound through AVPlayer.
+            SpatialAudioBadge(allowed: player.nowPlaying.multichannel)   // QBB2-27 (item 95)
             if !ProfileManager.shared.isKids {
                 MomentBookmarkButton(request: request, player: player)   // QBB2-27 (item 99)
             }
@@ -1448,6 +1450,10 @@ struct SourcesPanel: View {
     @Environment(\.layoutDirection) private var direction
     @State private var drag: CGFloat = 0
     @State private var only4K = false
+    /// QBB2-30: "قارن": rows are picked (2-3) instead of played, then shown side by side.
+    @State private var comparing = false
+    @State private var comparePicks: [String] = []
+    @State private var showCompare = false
 
     private var onLeft: Bool { direction == .rightToLeft }
 
@@ -1518,6 +1524,7 @@ struct SourcesPanel: View {
                     .foregroundStyle(Theme.text)
                     .lineLimit(1)
                 Spacer()
+                if mode == .play { compareChip }
                 filterChip
                 PlayerRoundButton(icon: "xmark", size: 30, label: L("إغلاق")) { onClose() }
                     .frame(width: 32, height: 32)
@@ -1559,6 +1566,73 @@ struct SourcesPanel: View {
             }
             .scrollIndicators(.never)
             .scrollBounceBehavior(.basedOnSize)
+            if comparing { compareBar }
+        }
+        .sheet(isPresented: $showCompare) {
+            SourceCompareSheet(rows: compareRows, types: player.probedTypes, hdrEligible: HDRSupport.eligible) {
+                showCompare = false
+            }
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+            .glassSheetBackground(Theme.layer1)
+            .environment(\.layoutDirection, direction)
+        }
+    }
+
+    // MARK: QBB2-30: compare
+
+    private var compareRows: [SourceRow] {
+        let all = (playing.map { [$0] } ?? []) + player.rows
+        return comparePicks.compactMap { id in all.first { $0.id == id } }
+    }
+
+    private var compareChip: some View {
+        Button {
+            Haptics.tick()
+            withAnimation(Motion.fade) {
+                comparing.toggle()
+                comparePicks = []
+            }
+        } label: {
+            Text(comparing ? L("إلغاء") : L("قارن"))
+                .font(.system(size: 12, weight: .bold))
+                .foregroundStyle(comparing ? Color.black : Color.white)
+                .padding(.horizontal, 10)
+                .frame(height: 28)
+                .background(comparing ? Color.white : Color.white.opacity(0.1), in: Capsule())
+        }
+        .buttonStyle(FlatPressStyle(haptic: false))
+        .accessibilityIdentifier("sources.compare")
+        .accessibilityAddTraits(comparing ? .isSelected : [])
+    }
+
+    private var compareBar: some View {
+        let n = comparePicks.count
+        return Button {
+            Haptics.tick()
+            showCompare = true
+        } label: {
+            Text(n >= 2 ? L("قارن %@ مصادر", "\(n)") : L("اختر مصدرين أو ثلاثة"))
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(n >= 2 ? Color.black : Color.white)
+                .frame(maxWidth: .infinity)
+                .frame(height: 44)
+                .background(n >= 2 ? Color.white : Color.white.opacity(0.1), in: Capsule())
+        }
+        .buttonStyle(FlatPressStyle(haptic: false))
+        .disabled(n < 2)
+        .padding(.horizontal, 12)
+        .padding(.bottom, 12)
+        .accessibilityIdentifier("sources.compareShow")
+    }
+
+    private func togglePick(_ r: SourceRow) {
+        Haptics.tick()
+        if let i = comparePicks.firstIndex(of: r.id) {
+            comparePicks.remove(at: i)
+        } else {
+            comparePicks.append(r.id)
+            if comparePicks.count > 3 { comparePicks.removeFirst() }
         }
     }
 
@@ -1610,7 +1684,12 @@ struct SourcesPanel: View {
         let busy = r.url == player.switchingURL
         let failure = isCurrent ? nil : player.failures[r.url]
         let parts = [r.size.map { ByteSize.text($0) }, audioText(r), r.addonName].compactMap { $0 }
+        let picked = comparing && comparePicks.contains(r.id)
+        let hdrTag = HDRTag.of(r.stream)
+        // QBB2-30: the tag is only what the source's name says; a source VLC plays shows it dimmed (it plays as SDR).
+        let nameOnly = EngineChoice.pick(url: r.url, contentType: player.probedType(r.url)) == .vlc
         return Button {
+            if comparing { togglePick(r); return }
             guard !isCurrent || mode == .download else { return }
             Haptics.tick()
             onPick(r)
@@ -1630,14 +1709,16 @@ struct SourcesPanel: View {
                                 .frame(height: 18)
                                 .background(isCurrent ? Color.black : Color.white, in: Capsule())
                         }
-                        if HDRTag.of(r.stream) != nil {
-                            Text(HDRTag.of(r.stream)!)
+                        if let hdrTag {
+                            Text(hdrTag)
                                 .font(.system(size: 10, weight: .bold))
                                 .padding(.horizontal, 6)
                                 .frame(height: 18)
                                 // QBB2-19 (Liquid Glass UI Badge): HDR / DV as a small glass badge on iOS 26.
                                 .glassBadge(Capsule()) { Color.clear }
                                 .overlay(Capsule().strokeBorder(isCurrent ? Color.black.opacity(0.4) : Color.white.opacity(0.4), lineWidth: 1))
+                                .opacity(nameOnly ? 0.55 : 1)
+                                .accessibilityLabel(L("%@ حسب اسم المصدر", hdrTag))
                         }
                     }
                     Text(failure.map { reason($0) } ?? parts.joined(separator: " · "))
@@ -1646,7 +1727,10 @@ struct SourcesPanel: View {
                         .lineLimit(1)
                 }
                 Spacer(minLength: 6)
-                if busy {
+                if comparing {
+                    Image(systemName: picked ? "checkmark.circle.fill" : "circle")
+                        .font(.system(size: 18, weight: .semibold))
+                } else if busy {
                     RingSpinner(dark: isCurrent, size: 18)
                 } else if isCurrent {
                     Text(L("يعمل الآن")).font(.system(size: 11, weight: .bold))
@@ -1667,6 +1751,7 @@ struct SourcesPanel: View {
         .disabled(busy && mode == .play)
         .accessibilityIdentifier(id)
         .accessibilityValue(busy ? "loading" : (failure != nil ? "failed" : (isCurrent ? "playing" : "ready")))
+        .accessibilityAddTraits(picked ? .isSelected : [])
         .contextMenu { linkMenu(r.url) }
     }
 
@@ -1709,14 +1794,10 @@ struct SourcesPanel: View {
     }
 }
 
-/// HDR / Dolby Vision words in a source's name (item 38b): shown as a small outlined badge.
+/// HDR / Dolby Vision words in a source's name (item 38b): shown as a small outlined badge. QBB2-30: it is only
+/// what the name claims (read in QBKit's NameFormat); what really plays is shown in the player's top bar.
 enum HDRTag {
-    static func of(_ s: AddonStream) -> String? {
-        let t = " " + LanguageTagsWords.tokens(s.label).joined(separator: " ") + " "
-        if t.contains(" dv ") || t.contains(" dovi ") || t.contains(" dolby vision ") || t.contains(" dolbyvision ") { return "DV" }
-        if t.contains(" hdr10plus ") || t.contains(" hdr10 ") || t.contains(" hdr ") { return "HDR" }
-        return nil
-    }
+    static func of(_ s: AddonStream) -> String? { NameFormat.range(s.label).shortTag }
 }
 
 /// Lowercased words of a label (letters and digits).

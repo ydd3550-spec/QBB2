@@ -46,6 +46,11 @@ final class NativeEngine: NSObject, PlayerEngine {
     private(set) var currentEmbeddedSubtitle: Int32 = -1
     private(set) var videoHeight: Int?
     private(set) var loadedAhead: Double?
+    /// QBB2-30: HDR / Dolby Vision / Atmos as the playing tracks really are (empty until they are read).
+    private(set) var nowPlaying: NowPlayingBadges = .none
+    fileprivate var formatFacts: (video: VideoFormatFacts?, audio: AudioFormatFacts?)?
+    fileprivate var formatTask: Task<Void, Never>?
+    fileprivate var hdrNote: NSObjectProtocol?
 
     private var url: URL?
     private var headers: [String: String] = [:]
@@ -73,6 +78,11 @@ final class NativeEngine: NSObject, PlayerEngine {
         AudioSession.shared.activate()
         open(start: start)
         startTicker()
+        // QBB2-30: the screen's HDR can come and go (Low Power Mode, an AirPlay screen): the badge follows it.
+        hdrNote = NotificationCenter.default.addObserver(forName: AVPlayer.eligibleForHDRPlaybackDidChangeNotification,
+                                                         object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.applyFormat() }
+        }
     }
 
     private func open(start: Double) {
@@ -135,6 +145,7 @@ final class NativeEngine: NSObject, PlayerEngine {
         if !hasPlayed, t.isFinite, player.timeControlStatus == .playing, layerView.playerLayer.isReadyForDisplay {
             hasPlayed = true
             readTracks()
+            readFormat()
         }
         let d = item.duration.seconds
         if d.isFinite, d > 0 { duration = d }
@@ -220,6 +231,8 @@ final class NativeEngine: NSObject, PlayerEngine {
         item?.select(g.options[Int(id)], in: g)
         currentAudio = id
         onChange?()
+        // QBB2-30: another sound track: its format (Atmos or not) is read again.
+        if hasPlayed { readFormat() }
     }
 
     func selectEmbeddedSubtitle(_ id: Int32?) {
@@ -272,6 +285,10 @@ final class NativeEngine: NSObject, PlayerEngine {
         pip = nil
         ticker?.invalidate()
         ticker = nil
+        formatTask?.cancel()
+        formatTask = nil
+        if let n = hdrNote { NotificationCenter.default.removeObserver(n) }
+        hdrNote = nil
         player.pause()
         clearItem()
         layerView.playerLayer.player = nil
@@ -312,6 +329,111 @@ final class NativeEngine: NSObject, PlayerEngine {
         gen.requestedTimeToleranceAfter = CMTime(seconds: 1, preferredTimescale: 600)
         guard let cg = try? await gen.image(at: CMTime(seconds: time, preferredTimescale: 600)).image else { return nil }
         return UIImage(cgImage: cg)
+    }
+}
+
+// MARK: - QBB2-30: the real format of what plays (HDR10 / HLG / Dolby Vision / Atmos)
+
+extension NativeEngine {
+    /// Reads the playing video and sound tracks' formats with async loads only (never the blocking `.tracks`), on
+    /// the main actor between awaits, so nothing waits on the main thread. The badges follow when it is done.
+    fileprivate func readFormat() {
+        guard let item, !shut else { return }
+        formatTask?.cancel()
+        formatTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            let facts = await self.loadFormatFacts(item)
+            guard !Task.isCancelled, !self.shut, self.item === item else { return }
+            self.formatFacts = facts
+            self.applyFormat()
+        }
+    }
+
+    fileprivate func applyFormat() {
+        guard !shut else { return }
+        let b = NowPlayingBadges.make(video: formatFacts?.video, audio: formatFacts?.audio, engine: .native,
+                                      hdrEligible: HDRSupport.eligible)
+        if b != nowPlaying {
+            nowPlaying = b
+            onChange?()
+        }
+    }
+
+    private func loadFormatFacts(_ item: AVPlayerItem) async -> (video: VideoFormatFacts?, audio: AudioFormatFacts?) {
+        // The tracks that play now (the item's enabled tracks: the chosen sound, and HLS's current variant), else
+        // the file's first ones.
+        var videoTrack: AVAssetTrack?
+        var audioTrack: AVAssetTrack?
+        for t in item.tracks where t.isEnabled {
+            guard let at = t.assetTrack else { continue }
+            if at.mediaType == .video, videoTrack == nil { videoTrack = at }
+            if at.mediaType == .audio, audioTrack == nil { audioTrack = at }
+        }
+        let asset = item.asset
+        if videoTrack == nil { videoTrack = try? await asset.loadTracks(withMediaType: .video).first }
+        if audioTrack == nil { audioTrack = try? await asset.loadTracks(withMediaType: .audio).first }
+        if Task.isCancelled { return (nil, nil) }
+
+        var video: VideoFormatFacts?
+        if let v = videoTrack, let loaded = try? await v.load(.formatDescriptions, .mediaCharacteristics) {
+            var f = VideoFormatFacts()
+            f.hdrCharacteristic = loaded.1.contains(.containsHDRVideo)
+            if let d = loaded.0.first {
+                f.codec = Self.fourCC(CMFormatDescriptionGetMediaSubType(d))
+                f.transfer = CMFormatDescriptionGetExtension(d, extensionKey: kCMFormatDescriptionExtension_TransferFunction) as? String
+                if let atoms = CMFormatDescriptionGetExtension(d, extensionKey: kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms) as? [String: Any] {
+                    for key in ["dvcC", "dvvC", "dvwC"] {
+                        guard let data = atoms[key] as? Data else { continue }
+                        f.hasDolbyVisionBox = true
+                        if let c = DolbyVisionConfig.parse(data) { f.dolbyVision = c }
+                    }
+                }
+            }
+            video = f
+        }
+        // HLS with no readable track format: the playlist's VIDEO-RANGE of the variant showing now (same height),
+        // or the one range every variant shares.
+        if video?.transfer == nil, video?.dolbyVision == nil, let urlAsset = asset as? AVURLAsset,
+           video == nil || urlAsset.url.path.lowercased().contains(".m3u8"),
+           let variants = try? await urlAsset.load(.variants), !variants.isEmpty {
+            let height = item.presentationSize.height
+            let withVideo = variants.compactMap(\.videoAttributes)
+            let ranges = Set(withVideo.map { $0.videoRange.rawValue })
+            var range: String?
+            if ranges.count == 1 { range = ranges.first }
+            else if height > 0, let m = withVideo.first(where: { abs($0.presentationSize.height - height) < 2 }) { range = m.videoRange.rawValue }
+            if let range {
+                var f = video ?? VideoFormatFacts()
+                f.hlsRange = range
+                video = f
+            }
+        }
+        if Task.isCancelled { return (nil, nil) }
+
+        var audio: AudioFormatFacts?
+        if let a = audioTrack, let descs = try? await a.load(.formatDescriptions), let d = descs.first {
+            var f = AudioFormatFacts()
+            let codec = Self.fourCC(CMFormatDescriptionGetMediaSubType(d))
+            f.codec = codec
+            if let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(d) {
+                f.channels = Int(asbd.pointee.mChannelsPerFrame)
+            }
+            if codec == "ec-3" {
+                var size = 0
+                if let cookie = CMAudioFormatDescriptionGetMagicCookie(d, sizeOut: &size), size > 0 {
+                    f.joc = EC3Config.hasJOC(Data(bytes: cookie, count: size))
+                }
+            }
+            f.name = audioTracks.first { $0.id == currentAudio }?.name
+            audio = f
+        }
+        return (video, audio)
+    }
+
+    fileprivate static func fourCC(_ code: FourCharCode) -> String {
+        let shifts: [UInt32] = [24, 16, 8, 0]
+        let bytes = shifts.map { UInt8(truncatingIfNeeded: code >> $0) }
+        return String(bytes: bytes, encoding: .ascii) ?? ""
     }
 }
 

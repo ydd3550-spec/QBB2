@@ -172,6 +172,23 @@ struct SettingsView: View {
                                 .accessibilityIdentifier("settings.autoSkipIntro")
                         }
                         divider
+                        // QBB2-30: real HDR / Dolby Vision first (off by default). Only MP4 / HLS sources can show it
+                        // (MKV plays through VLC, which shows HDR as SDR), and only on a phone that shows HDR now.
+                        VStack(alignment: .leading, spacing: 0) {
+                            row(icon: "sun.max", title: L("HDR / Dolby أولاً")) {
+                                QSwitch(on: prefs.hdrFirst) { prefs.hdrFirst.toggle() }
+                                    .accessibilityIdentifier("settings.hdrFirst")
+                            }
+                            Text(HDRSupport.eligible
+                                 ? L("يقدّم مصادر MP4 و HLS اللي فيها HDR أو Dolby Vision عشان تشتغل HDR فعلي. ملفات MKV تبقى SDR.")
+                                 : L("جوالك أو شاشته ما تعرض HDR الحين (مثلاً وضع توفير الطاقة)، فالترتيب ما يتغير."))
+                                .readingFont(12, weight: .semibold, relativeTo: .caption)
+                                .foregroundStyle(Theme.text3)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(.horizontal, 14)
+                                .padding(.bottom, 12)
+                        }
+                        divider
                         Button { app.showPlayers = true } label: {
                             row(icon: "play.rectangle", title: L("المشغّل")) {
                                 HStack(spacing: 8) {

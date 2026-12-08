@@ -68,12 +68,16 @@ protocol PlayerEngine: AnyObject {
     var seekPending: Bool { get }
     /// QBB2-20: the player's own second (not the target shown while a seek is pending): a reopen checks it.
     var reportedTime: Double { get }
+    /// QBB2-30: what the picture and sound really are, read from the playing tracks (HDR / Dolby Vision / Atmos).
+    /// Only AVPlayer fills it; VLC shows HDR as SDR and Atmos as plain sound, so it never claims them.
+    var nowPlaying: NowPlayingBadges { get }
 }
 
 extension PlayerEngine {
     /// QBB2-16: a seek was asked for and the player has not reached it yet (the ±10 buttons show their ring).
     var seekPending: Bool { false }
     var reportedTime: Double { time }
+    var nowPlaying: NowPlayingBadges { .none }
 }
 
 /// Holds the engine's view; the playing engine's view is on top, a replacement waits under it during a switch.
