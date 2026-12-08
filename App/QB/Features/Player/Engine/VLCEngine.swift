@@ -247,7 +247,18 @@ final class VLCEngine: PlayerEngine {
             fail("error")
             return
         case .ended:
-            if hasPlayed { state = .ended; return }
+            // QBB2-20: VLC also says "ended" when its link dies under it (back after a long time in the background
+            // it read the end of the dropped local link at 8:43 with 33:57 left). Only a real end is "ended"; a stop
+            // with time left is a failure, which the controller opens again at this second.
+            if hasPlayed {
+                if let d = duration, d > 0, !AwayRecovery.isRealEnd(time: time, duration: d) {
+                    NSLog("[QB vlc] ended at %.1f of %.1f: the link died, not the end", time, d)
+                    fail("ended early")
+                    return
+                }
+                state = .ended
+                return
+            }
             fail("ended")
             return
         case .stopped:

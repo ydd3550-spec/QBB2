@@ -86,6 +86,17 @@ final class StreamCache: @unchecked Sendable {
         }
     }
 
+    /// QBB2-20: true when the inside server listens (made again if iOS took it away) on the port of this local link.
+    /// After a long time in the background the server can come back on another port: the old link then leads
+    /// nowhere and the film must be opened again with a new one.
+    func serves(_ local: URL) async -> Bool {
+        guard await start() else { return false }
+        let want = local.port ?? -1
+        return await withCheckedContinuation { (c: CheckedContinuation<Bool, Never>) in
+            q.async { c.resume(returning: self.ready && Int(self.port) == want) }
+        }
+    }
+
     /// A local link for this film (nil when the inside server is not running). `size` from the quick check.
     /// The size is learned from the host's first answer (no check before the start, so the film starts as fast as
     /// a direct open).

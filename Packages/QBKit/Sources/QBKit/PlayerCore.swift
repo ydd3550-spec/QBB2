@@ -309,3 +309,35 @@ public enum BlackBars {
         return 1 - t - b
     }
 }
+
+// MARK: - QBB2-20: back after a long time away, a stop with time left
+
+/// QBB2-20: after the app sat in the background (10 min paused on build 39), iOS had dropped the player's
+/// connections: VLC read the end of its local link and said "ended" at 8:43 with 33:57 left, the end card came up
+/// and the film never went on. The end card is now only for a real end, and everything else reopens the film at
+/// the second it was on.
+public enum AwayRecovery {
+    /// Away at least this long: the film is opened again on return (paused or not), before he presses anything.
+    public static let reopenAfterAway: Double = 60
+    /// After play (a resume, back in front): no movement for this long means the link is dead.
+    public static let resumeWatch: Double = 5
+    /// Stalled this long while film is stored but the player reads nothing: the local link is dead.
+    public static let deadReaderAfter: Double = 8
+    /// Opens of the same second before the other sources are tried.
+    public static let maxReopens = 3
+
+    /// A real end: in the last 90 s, the last 2 %, or inside the end credits. Unknown length: VLC's word is taken.
+    public static func isRealEnd(time: Double, duration: Double, creditsStart: Double? = nil) -> Bool {
+        guard duration > 0 else { return true }
+        if time >= duration - 90 { return true }
+        if time >= duration * 0.98 { return true }
+        if let c = creditsStart, c > 0, time >= c - 1 { return true }
+        return false
+    }
+
+    /// Stalled with film stored ahead and the player reading nothing: what is stored never reaches it.
+    public static func readerDead(stalledFor: Double, aheadStored: Double?, readRate: Double?) -> Bool {
+        guard stalledFor >= deadReaderAfter, let a = aheadStored, a > 5 else { return false }
+        return (readRate ?? 0) < 1_000
+    }
+}

@@ -1183,6 +1183,12 @@ final class PlayerController: ObservableObject {
                 e.reload(at: time)
                 note(currentURL ?? URL(fileURLWithPath: "/"), "stalled, reloaded")
                 scheduleSync(after: 6)
+            } else if let s = stalledSince,
+                      AwayRecovery.readerDead(stalledFor: Date().timeIntervalSince(s), aheadStored: cache?.aheadStored,
+                                              readRate: readMeter.bytesPerSecond) {
+                // QBB2-20: film stored ahead ("301 ث") but the player reads none of it: its local link is dead.
+                stalledSince = Date()
+                reopenHere(at: time, play: true, reason: "stored film not read")
             }
         } else {
             stalledSince = nil
@@ -1190,12 +1196,16 @@ final class PlayerController: ObservableObject {
         if isPlaying, Date().timeIntervalSince(lastSave) >= 5 { savePosition(flush: false) }
         switch e.state {
         case .ended:
-            if !ended, Date().timeIntervalSince(replayAt) > 3.5 { finishFilm() }
+            // QBB2-20: the end card only at a real end; "ended" with time left is a dropped link: opened again here.
+            if !ended, Date().timeIntervalSince(replayAt) > 3.5 {
+                if isRealEnd(time) { finishFilm() } else { reopenHere(at: time, play: isPlaying, reason: "ended early") }
+            }
         case .failed:
             if let d = Optional(duration), FilmEnd.reached(time: time, duration: d) {
                 if !ended { finishFilm() }
-            } else if isPlaying {
-                recover()
+            } else if isPlaying || backFromAway {
+                // QBB2-20: the same second opened again first (a fresh link if the old one expired), then the others.
+                reopenHere(at: time, play: isPlaying, reason: "failed")
             }
         default:
             break
@@ -1241,6 +1251,12 @@ final class PlayerController: ObservableObject {
     }
 
     private func finishFilm() {
+        // QBB2-20: never the end card with time left (a stop, an error, a dropped stream): the film opens again.
+        guard isRealEnd(time) || reopenGaveUp else {
+            reopenHere(at: time, play: isPlaying, reason: "end with time left")
+            return
+        }
+        reopenGaveUp = false
         ended = true
         isPlaying = false
         if duration > 0 { time = duration }
@@ -1965,6 +1981,7 @@ final class PlayerController: ObservableObject {
             isPlaying = true
             e.play()
             markPending()
+            watchAfterResume(e, at: time)
             // He pressed "أعد المزامنة" while paused: it runs now that the film plays.
             if syncState == .needsPlaying { syncState = .idle; scheduleSync(after: 1) }
         }
@@ -2165,21 +2182,174 @@ final class PlayerController: ObservableObject {
         e.cameBack()
         let away = backgroundAt.map { Date().timeIntervalSince($0) } ?? 0
         backgroundAt = nil
-        let at = time
-        if e.state.isFailed || away > 60 && engine is VLCEngine && e.state != .paused {
-            e.reload(at: at)
+        let at = resumeSecond
+        let resume = wasPlayingBeforeBackground
+        wasPlayingBeforeBackground = false
+        // QBB2-20: a long time away (iOS drops the player's connections and can take the inside server away), a
+        // dead engine, or "ended" with time left: the film opens again at its second, paused or not, with the
+        // loading line on screen. Before, a film paused before leaving (state .paused) was never reopened, and VLC's
+        // "ended" from the dropped link brought up the end card at 8:43 with 33:57 left.
+        let endedEarly = (e.state == .ended || ended) && !isRealEnd(at)
+        if e.state.isFailed || endedEarly || away > AwayRecovery.reopenAfterAway {
+            if ended && endedEarly { ended = false }
+            backFromAway = true
+            reopenHere(at: at, play: resume, reason: String(format: "back after %.0fs", away))
+            return
         }
-        if wasPlayingBeforeBackground {
-            wasPlayingBeforeBackground = false
+        if resume {
             isPlaying = true
             e.play()
-            let before = e.time
-            Task { [weak self] in
-                try? await Task.sleep(nanoseconds: 3_000_000_000)
-                guard let self, let e2 = self.engine, e2 === e, self.isPlaying, self.phase == .playing else { return }
-                if abs(e2.time - before) < 0.3 { e2.reload(at: at); self.note(self.currentURL ?? URL(fileURLWithPath: "/"), "stuck after return, reloaded") }
+            markPending()
+            watchAfterResume(e, at: at)
+        }
+    }
+
+    // MARK: QBB2-20: opening the film again at its second (back from the background, a dead link)
+
+    /// The second to go on from: the film's, else the saved one when the engine lost it.
+    private var resumeSecond: Double {
+        if time > 1 { return time }
+        return PlaybackServices.resume.resume(key) ?? time
+    }
+
+    /// A real end (the end card, the next episode): the last 90 s, the last 2 % or the credits.
+    private func isRealEnd(_ t: Double) -> Bool {
+        AwayRecovery.isRealEnd(time: t, duration: duration, creditsStart: segments?.creditsStart(duration: duration))
+    }
+
+    private var reopening = false
+    private var reopenCount = 0
+    private var reopenSecond: Double = -100
+    /// The same second was opened again several times and it still stops there: near the end it is the end.
+    private var reopenGaveUp = false
+    /// Back in front after a long time: a failed engine is opened again even while paused.
+    private var backFromAway = false
+
+    /// After play: the film must move within a few seconds; if it does not and nothing is read, the link is dead.
+    private func watchAfterResume(_ e: PlayerEngine, at: Double) {
+        let before = e.time
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(AwayRecovery.resumeWatch * 1_000_000_000))
+            guard let self, let e2 = self.engine, e2 === e, self.isPlaying, self.phase == .playing,
+                  !self.reopening, !self.closed else { return }
+            let moved = abs(e2.time - before) >= 0.3
+            let reading = (self.readMeter.bytesPerSecond ?? 0) >= 20_000
+            if !moved && !reading { self.reopenHere(at: at, play: true, reason: "stuck after resume") }
+        }
+    }
+
+    /// The film opened again at `at`, his sound/subtitle choices kept: first the same link (when the inside server
+    /// still serves it), then the same source resolved afresh (a signed or debrid link may have expired, the cache
+    /// gets a new local link), then the other sources (as a total failure does). The loading line shows meanwhile.
+    private func reopenHere(at: Double, play: Bool, reason: String) {
+        guard !reopening, !recovering, !closed, phase == .playing, let e = engine else { return }
+        if abs(at - reopenSecond) > 10 { reopenCount = 0 }
+        reopenSecond = at
+        reopenCount += 1
+        let url = currentURL ?? URL(fileURLWithPath: "/")
+        if reopenCount > AwayRecovery.maxReopens {
+            note(url, "reopen: still stops at \(Int(at))s")
+            if duration > 0, at >= duration * 0.9 {
+                reopenGaveUp = true
+                finishFilm()
+            } else {
+                isPlaying = play
+                recover()
+            }
+            return
+        }
+        reopening = true
+        ended = false
+        isPlaying = play
+        buffering = false
+        stall.reset()
+        stalledSince = nil
+        note(url, String(format: "reopen (%@) at %.1fs", reason, at))
+        let row = current
+        let generation = pickGeneration
+        let localLink = cacheURL
+        let source = engineOrigin.flatMap { u in candidates.first { $0.url == u } }
+        // The loading line (the switching screen) over the film while it opens again, never a black still screen.
+        switchTarget = row
+        resumeAfterSwitch = play
+        withAnimation(Motion.reduceMotion ? Motion.fade : Motion.smoothOut(0.25)) { phase = .switching }
+        Task { [weak self] in
+            guard let self else { return }
+            defer { self.reopening = false; self.backFromAway = false }
+            // No connection: wait for it first (up to 2 min).
+            var waited = 0
+            while !NetPath.shared.online, waited < 120, !self.closed {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                waited += 1
+            }
+            guard !self.closed, generation == self.pickGeneration else { return }
+            // 1. The same link, when it still leads somewhere (the inside server still on its port).
+            var sameWorks = true
+            if let link = localLink { sameWorks = await StreamCache.shared.serves(link) }
+            if sameWorks, self.engine === e {
+                e.reload(at: at)
+                // The reload shows a frame and keeps a paused film paused; one that should play is told so (before
+                // the reload's restore reads it).
+                if play { e.play() }
+                if await self.opened(e, play: play, within: 8) {
+                    self.reopenDone(e, play: play)
+                    self.note(url, "reopen: same link ok")
+                    return
+                }
+            }
+            guard !self.closed, generation == self.pickGeneration else { return }
+            // 2. The same source resolved again (fresh link, fresh cache stream), at the same second.
+            if let s = source, self.lock.beginSwitch(self.token, .totalFailure) {
+                self.resolvedURLs[s.url] = nil
+                self.failures[s.url] = nil
+                let o = await self.openBounded(s, at: at, timeout: 20)
+                self.lock.endSwitch(self.token)
+                if let o, !self.closed, generation == self.pickGeneration {
+                    o.engine.setMuted(false)
+                    if play { o.engine.play() } else { o.engine.pause() }
+                    self.install(o.engine, url: s.url)
+                    self.reopenDone(o.engine, play: play)
+                    self.note(url, "reopen: source resolved again ok")
+                    return
+                }
+                if let o { self.discard(o.engine) }
+            }
+            guard !self.closed, generation == self.pickGeneration else { return }
+            // 3. The other sources at this second (the stopped card only if none plays).
+            self.note(url, "reopen: same source failed, trying others")
+            self.switchTarget = nil
+            self.phase = .playing
+            self.isPlaying = play
+            self.time = at
+            self.recover()
+        }
+    }
+
+    /// The engine shows the film again (moving when it should play, a frame when paused) within `seconds`.
+    private func opened(_ e: PlayerEngine, play: Bool, within seconds: Double) async -> Bool {
+        let end = Date().addingTimeInterval(seconds)
+        let base = e.time
+        while Date() < end {
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            if closed || engine !== e { return false }
+            if e.state.isFailed || e.state == .ended { return false }
+            if e.hasPicture {
+                if !play && (e.state == .paused || e.state == .playing) { return true }
+                if play && e.state == .playing && abs(e.time - base) >= 0.3 { return true }
             }
         }
+        return false
+    }
+
+    private func reopenDone(_ e: PlayerEngine, play: Bool) {
+        switchTarget = nil
+        filmFrame = nil
+        isPlaying = play
+        if play { markPending() }
+        stall.reset()
+        stalledSince = nil
+        withAnimation(Motion.reduceMotion ? Motion.fade : Motion.smoothOut(0.25)) { phase = .playing }
+        scheduleSync(after: 4)
     }
 
     func interrupted(began: Bool, shouldResume: Bool) {

@@ -56,19 +56,17 @@ struct PlayerScreen: View {
                 gestureLayer
                 SubtitleOverlay(text: player.subtitleLine, settings: subtitlePrefs.settings, raised: controls)
                     .allowsHitTesting(false)
-                // QBB2-16: temporary sound diagnostic after a resume (PauseSound.showDiagnostic turns it off).
+                // QBB2-20: the sound-after-resume line is no longer drawn (it sat over the bottom chips); it stays in
+                // the log and is only readable by the UI tests (a 1 pt clear element, never seen or touched).
                 if let diag = player.audioDiagnostic {
                     Text(verbatim: diag)
-                        .font(.system(size: 10, weight: .medium, design: .monospaced))
-                        .foregroundStyle(.white.opacity(0.75))
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 3)
-                        .background(Color.black.opacity(0.45), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-                        .padding(.leading, 12)
-                        .padding(.bottom, 4)
-                        .environment(\.layoutDirection, .leftToRight)
+                        .font(.system(size: 1))
+                        .foregroundStyle(Color.clear)
+                        .frame(width: 1, height: 1)
+                        .clipped()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                         .allowsHitTesting(false)
+                        .accessibilityLabel(Text(verbatim: diag))
                         .accessibilityIdentifier("player.audioDiagnostic")
                 }
                 if player.buffering && !controls {
@@ -568,10 +566,25 @@ struct PlayerScreen: View {
     /// The end of the film: watch again from the start, or the next episode (item 24).
     private var endCard: some View {
         HStack(spacing: 12) {
-            SecondaryButton(title: L("إعادة المشاهدة"), icon: "arrow.counterclockwise", height: 46) {
+            // QBB2-20: the label wears the glass itself (drawn on top on iOS 26). As a SecondaryButton its glass was a
+            // background composited over the words: an empty grey box beside "الحلقة التالية".
+            Button {
                 player.replay()
                 scheduleHide()
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "arrow.counterclockwise").font(.system(size: 15, weight: .bold))
+                    Text(L("إعادة المشاهدة")).font(Typo.button()).lineLimit(1)
+                }
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity)
+                .frame(height: 46)
+                .glassSurface(RoundedRectangle(cornerRadius: 12, style: .continuous), style: .player, interactive: true) {
+                    PlayerChrome.glass(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+                .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
+            .buttonStyle(FlatPressStyle(haptic: false))
             .frame(width: 190)
             .accessibilityIdentifier("player.replay")
             if player.nextEpisode != nil {
