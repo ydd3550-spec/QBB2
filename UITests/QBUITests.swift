@@ -499,6 +499,27 @@ final class QBUITests: XCTestCase {
         tap("search.clear")
         if el("search.recent.0").waitForExistence(timeout: 3) { shot("search-recent") }
 
+        // QBB2-23: discovery controls - mic, surprise, filters sheet, moods, a sentence search.
+        for id in ["search.mic", "search.surprise", "search.filters", "search.mood.adrenaline", "search.mood.mindBending",
+                   "search.mood.space", "search.mood.family"] {
+            XCTAssertTrue(el(id).waitForExistence(timeout: 5), id)
+        }
+        tap("search.filters")
+        wait("search.filters.done", 5)
+        shot("search-filters")
+        tap("search.filters.done")
+        // The mood row scrolls sideways; the first mood is on screen on every iPhone.
+        let mood = el("search.mood.adrenaline")
+        if mood.isHittable {
+            mood.tap()
+            if el("search.moodpick.0").waitForExistence(timeout: 15) { shot("search-mood") }
+            mood.tap()
+        }
+        field.tap()
+        field.typeText("short mystery series")
+        if el("search.understood").waitForExistence(timeout: 15) { shot("search-sentence") }
+        tap("search.clear")
+
         // My Box with an item (the keyboard goes down when the tab changes).
         tap("tab.mybox")
         wait("mybox")
