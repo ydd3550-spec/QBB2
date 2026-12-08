@@ -587,7 +587,8 @@ struct PlayerScreen: View {
 
     private enum ListKind { case audio, subtitles, settings }
 
-    private static let listWidth: CGFloat = 260
+    /// QBB2-20: compact (was 260): narrower lists, smaller rows and text.
+    private static let listWidth: CGFloat = 228
 
     /// The glassEffectID a list shares with the chip that opens it.
     private static func chipID(_ kind: ListKind) -> String {
@@ -599,7 +600,7 @@ struct PlayerScreen: View {
     }
 
     private func trackList(kind: ListKind, anchor: CGRect, screen: CGSize) -> some View {
-        let rowH: CGFloat = 38
+        let rowH: CGFloat = Self.rowHeight
         let rows: Int
         if kind == .settings {
             rows = 0
@@ -617,12 +618,16 @@ struct PlayerScreen: View {
         let left = min(max(8, x0), max(8, screen.width - Self.listWidth - 8))
         let extra = kind == .subtitles && subFolder == nil ? Self.subtitleControlsHeight : (kind == .settings ? Self.settingsHeight : 0)
         let content = CGFloat(rows) * (rowH + 4) + extra
-        let maxH = max(140, screen.height - 16 - (14 + 30 + 10 + 14))
-        let listH = min(content, maxH)
-        let panelH: CGFloat = kind == .audio && player.audioTracks.count <= 1 ? 112 : 14 + 30 + 10 + listH + 14
-        // Below the middle: the list opens upward, its bottom on the button's top.
+        // QBB2-20: the list always fits ABOVE the bottom bar (its bottom 8 pt over the chip that opened it, never
+        // over the chips, the time bar's labels or off the screen) and scrolls inside when it is longer.
+        let chrome: CGFloat = Self.listPad * 2 + Self.listHeader + 8
         let fromBottom = anchor.midY > screen.height / 2
-        let top = fromBottom ? max(8, anchor.maxY - panelH) : max(8, anchor.minY)
+        let room: CGFloat = fromBottom ? anchor.minY - 8 - 8 : screen.height - anchor.maxY - 8 - 8
+        let maxH = max(96, room - chrome)
+        let listH = min(content, maxH)
+        let panelH: CGFloat = kind == .audio && player.audioTracks.count <= 1 ? 96 : chrome + listH
+        // Below the middle: the list opens upward, its bottom just above the button.
+        let top = fromBottom ? max(8, anchor.minY - 8 - panelH) : min(screen.height - 8 - panelH, anchor.maxY + 8)
         let unit = UnitPoint(x: (anchor.midX - left) / Self.listWidth, y: (anchor.midY - top) / max(1, panelH))
         return list(kind: kind, listHeight: listH)
             .environment(\.layoutDirection, direction)
@@ -651,9 +656,14 @@ struct PlayerScreen: View {
     private var menu: (pinned: [SubtitleFolder], others: [SubtitleFolder]) { SubtitleMenu.top(folders) }
     private static let othersID = "__others"
 
+    /// QBB2-20: compact list metrics (rows 32 pt, 12 pt text, 10 pt padding, 26 pt header).
+    private static let rowHeight: CGFloat = 32
+    private static let listPad: CGFloat = 10
+    private static let listHeader: CGFloat = 26
+
     @ViewBuilder
     private func list(kind: ListKind, listHeight: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 if kind == .subtitles, subFolder != nil {
                     PlayerRoundButton(icon: direction == .rightToLeft ? "chevron.right" : "chevron.left", size: 28, label: L("رجوع")) {
@@ -665,15 +675,15 @@ struct PlayerScreen: View {
                     .accessibilityIdentifier("subs.folderBack")
                 }
                 Text(kind == .settings ? L("الإعدادات") : kind == .audio ? L("الصوت") : (subFolder.map { $0 == Self.othersID ? L("لغات أخرى") : folderTitle($0) } ?? L("الترجمة")))
-                    .font(.system(size: 15, weight: .bold))
+                    .font(.system(size: 14, weight: .bold))
                     .foregroundStyle(Theme.text)
                     .lineLimit(1)
                 Spacer()
-                PlayerRoundButton(icon: "xmark", size: 28, label: L("إغلاق")) { closePanel() }
-                    .frame(width: 30, height: 30)
+                PlayerRoundButton(icon: "xmark", size: 24, label: L("إغلاق")) { closePanel() }
+                    .frame(width: 26, height: 26)
                     .accessibilityIdentifier(kind == .settings ? "player.settingsClose" : kind == .audio ? "player.audioClose" : "player.subtitlesClose")
             }
-            .frame(height: 30)
+            .frame(height: Self.listHeader)
             if kind == .settings {
                 ScrollView(.vertical) {
                     settingsControls
@@ -731,14 +741,14 @@ struct PlayerScreen: View {
                                         .minimumScaleFactor(0.8)
                                     if !SubtitleProviderStore.shared.subsourceConnected {
                                         Text(L("أضف مفتاح SubSource من إضافاتي"))
-                                            .font(.system(size: 11, weight: .medium))
+                                            .font(.system(size: 10, weight: .medium))
                                             .foregroundStyle(Theme.text3)
                                             .lineLimit(1)
                                     }
                                 }
                                 .padding(.horizontal, 12)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                                .frame(height: 38)
+                                .frame(height: Self.rowHeight)
                                 .accessibilityElement(children: .combine)
                                 .accessibilityIdentifier("subs.noArabic")
                             }
@@ -759,7 +769,7 @@ struct PlayerScreen: View {
                 .frame(height: listHeight)
             }
         }
-        .padding(14)
+        .padding(Self.listPad)
         .screenID(kind == .settings ? "player.settingsSheet" : kind == .audio ? "player.audioSheet" : "player.subtitleSheet")
     }
 
@@ -787,9 +797,9 @@ struct PlayerScreen: View {
         } label: {
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("🌐 " + L("لغات أخرى")).font(.system(size: 13, weight: playing ? .bold : .semibold)).lineLimit(1)
+                    Text("🌐 " + L("لغات أخرى")).font(.system(size: 12, weight: playing ? .bold : .semibold)).lineLimit(1)
                     Text(L("%@ لغة · %@ ملف", "\(menu.others.count)", "\(SubtitleMenu.othersCount(menu.others))"))
-                        .font(.system(size: 11, weight: .medium))
+                        .font(.system(size: 10, weight: .medium))
                         .foregroundStyle(Theme.text3)
                 }
                 Spacer(minLength: 4)
@@ -801,7 +811,7 @@ struct PlayerScreen: View {
             .foregroundStyle(Color.white)
             .padding(.horizontal, 12)
             .frame(maxWidth: .infinity)
-            .frame(height: 38)
+            .frame(height: Self.rowHeight)
             .background(Color.white.opacity(playing ? 0.16 : 0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
@@ -831,9 +841,9 @@ struct PlayerScreen: View {
         } label: {
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(folderTitle(f.code)).font(.system(size: 13, weight: playing ? .bold : .semibold)).lineLimit(1)
+                    Text(folderTitle(f.code)).font(.system(size: 12, weight: playing ? .bold : .semibold)).lineLimit(1)
                     Text(L("%@ ملف", "\(f.items.count)"))
-                        .font(.system(size: 11, weight: .medium))
+                        .font(.system(size: 10, weight: .medium))
                         .foregroundStyle(Theme.text3)
                 }
                 Spacer(minLength: 4)
@@ -845,7 +855,7 @@ struct PlayerScreen: View {
             .foregroundStyle(Color.white)
             .padding(.horizontal, 12)
             .frame(maxWidth: .infinity)
-            .frame(height: 38)
+            .frame(height: Self.rowHeight)
             .background(Color.white.opacity(playing ? 0.16 : 0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
@@ -876,7 +886,7 @@ struct PlayerScreen: View {
                 }
                 .tint(Theme.red)
                 .padding(.horizontal, 12)
-                .frame(height: 38)
+                .frame(height: Self.rowHeight)
                 .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .accessibilityIdentifier("settings.autoSkipIntro")
             }
@@ -1000,7 +1010,7 @@ struct PlayerScreen: View {
                 }
             }
             Text(syncLine)
-                .font(.system(size: 11, weight: .medium))
+                .font(.system(size: 10, weight: .medium))
                 .foregroundStyle(Theme.text3)
                 .lineLimit(2)
                 .frame(height: 30, alignment: .topLeading)
@@ -1150,11 +1160,11 @@ struct PlayerScreen: View {
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(name)
-                        .font(.system(size: 13, weight: on ? .semibold : .medium))
+                        .font(.system(size: 12, weight: on ? .semibold : .medium))
                         .lineLimit(1)
                     if let caption {
                         Text(caption)
-                            .font(.system(size: 11, weight: .medium))
+                            .font(.system(size: 10, weight: .medium))
                             .foregroundStyle(on ? Color.black.opacity(0.6) : Theme.text3)
                             .lineLimit(1)
                     }
@@ -1166,7 +1176,7 @@ struct PlayerScreen: View {
             .foregroundStyle(on ? Color.black : Color.white)
             .padding(.horizontal, 12)
             .frame(maxWidth: .infinity)
-            .frame(height: 38)
+            .frame(height: Self.rowHeight)
             .background(on ? Color.white : Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
@@ -1286,7 +1296,8 @@ struct SourcesPanel: View {
 
     var body: some View {
         GeometryReader { geo in
-            let w = min(max(geo.size.width * 0.42, 300), 400)
+            // QBB2-20: compact side panel (was 42 %, 300-400 pt).
+            let w = min(max(geo.size.width * 0.34, 260), 330)
             HStack(spacing: 0) {
                 if !onLeft { Spacer(minLength: 0) }
                 content
@@ -1346,7 +1357,7 @@ struct SourcesPanel: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .center, spacing: 8) {
                 Text(mode == .download ? L("اختر ملف التنزيل") : L("المصادر"))
-                    .font(.system(size: 18, weight: .bold))
+                    .font(.system(size: 16, weight: .bold))
                     .foregroundStyle(Theme.text)
                     .lineLimit(1)
                 Spacer()
@@ -1453,7 +1464,7 @@ struct SourcesPanel: View {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 6) {
                         Text(r.qualityLabel ?? L("جودة غير معروفة"))
-                            .font(.system(size: 15, weight: .bold))
+                            .font(.system(size: 13, weight: .bold))
                         if r.best && !isCurrent {
                             Text(L("الأفضل"))
                                 .font(.system(size: 10, weight: .bold))
@@ -1487,9 +1498,9 @@ struct SourcesPanel: View {
                 }
             }
             .foregroundStyle(isCurrent ? Color.black : Color.white)
-            .padding(.horizontal, 14)
+            .padding(.horizontal, 12)
             .frame(maxWidth: .infinity)
-            .frame(height: 56)
+            .frame(height: 46)
             .background(isCurrent ? Color.white : Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .opacity(failure != nil ? 0.45 : 1)
             .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
