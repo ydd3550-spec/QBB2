@@ -174,7 +174,9 @@ struct RemoteImage: View {
         guard !Task.isCancelled else { return }
         loadFailed = false
         attempts = 0
-        withAnimation(.easeInOut(duration: 0.3)) { image = img; shownURL = url; shownPixel = pixel }
+        // QBB2-21: a 150 ms cross-fade (was 0.3 s) - the picture never pops in, and never lags behind the scroll.
+        // A picture already in the cache is shown in the first frame (init), with no fade at all.
+        withAnimation(.easeOut(duration: Motion.Duration.quick)) { image = img; shownURL = url; shownPixel = pixel }
     }
 }
 

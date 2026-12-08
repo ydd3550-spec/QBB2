@@ -37,16 +37,18 @@ enum Motion {
     /// when a new target comes mid-flight (a second tap, a drag that catches a card), so nothing stops and restarts.
     /// Reduce Motion: each token becomes a plain short fade.
     enum Springs {
-        /// Surfaces, cards, expanding sections, position changes: weightless, a hint of settle.
-        static let standard = Animation.spring(response: 0.42, dampingFraction: 0.82, blendDuration: 0.25)
-        /// Small controls (pills, segments, toggles, chips): quicker, same character.
-        static let control = Animation.spring(response: 0.3, dampingFraction: 0.78, blendDuration: 0.2)
-        /// Full pages and cards rising or morphing: a touch more damping (a big surface barely overshoots).
-        static let modal = Animation.spring(response: 0.44, dampingFraction: 0.86, blendDuration: 0.25)
-        /// Press squish coming back to rest.
-        static let press = Animation.spring(response: 0.3, dampingFraction: 0.6, blendDuration: 0.1)
-        /// The same as `modal` as a Spring value (for interpolatingSpring with a finger's velocity).
-        static let modalSpring = Spring(response: 0.44, dampingRatio: 0.86)
+        /// QBB2-21 (his number, 12:23): ONE spring for drawers, pills, tabs, cards and page transitions - response
+        /// 0.36, damping 0.86 (a hint of settle, no wobble). Hero paging, the player scrubber and the download picker
+        /// keep their own older springs.
+        static let standard = Animation.spring(response: 0.36, dampingFraction: 0.86, blendDuration: 0.25)
+        /// Small controls (pills, segments, toggles, chips): the same unified spring.
+        static let control = standard
+        /// Full pages and cards rising or morphing: the same unified spring.
+        static let modal = standard
+        /// Press squish coming back to rest (a little softer, so the release reads as elastic).
+        static let press = Animation.spring(response: 0.3, dampingFraction: 0.66, blendDuration: 0.1)
+        /// The unified spring as a Spring value (for interpolatingSpring with a finger's velocity).
+        static let modalSpring = Spring(response: 0.36, dampingRatio: 0.86)
     }
 
     /// Opening surfaces, tab pill, segment pill, position changes (QBB2-21: a spring, was a 0.25 s curve).
@@ -66,9 +68,10 @@ enum Motion {
 
     enum Scale {
         static let modal: CGFloat = 0.96
-        /// QBB2-21: buttons squish under the finger (0.96) and spring back to 1 (QBB2-19 swelled them to 1.04).
-        static let press: CGFloat = 0.96
-        static let card: CGFloat = 0.96
+        /// QBB2-21: buttons squish under the finger (0.97) and spring back to 1 (QBB2-19 swelled them to 1.04).
+        static let press: CGFloat = 0.97
+        /// QBB2-21: cards squish like buttons (0.97 -> 1.0, his 12:23 number; was 0.96).
+        static let card: CGFloat = 0.97
     }
 }
 
@@ -98,7 +101,7 @@ enum Haptics {
 
 // MARK: - Press styles (respond on touch-down, act on release, never delay the action)
 
-/// Big buttons: QBB2-21 squish to 0.96 at once under the finger and spring back to 1 on release (QBB2-19 swelled
+/// Big buttons: QBB2-21 squish to 0.97 at once under the finger and spring back to 1 on release (QBB2-19 swelled
 /// them to 1.04) + light haptic on touch-down. Inside a ScrollView the system cancels the press as soon as the finger
 /// drags, so a squished button never holds up scrolling.
 struct PressStyle: ButtonStyle {
