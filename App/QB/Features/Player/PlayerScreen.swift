@@ -141,8 +141,12 @@ struct PlayerScreen: View {
                     .zIndex(4)
             }
         }
-        // iOS 26: one glass body for the whole screen, so the chips' glass and their lists' glass can morph.
-        .glassMorphGroup(spacing: CGFloat(0))
+        // QBB2-20: no GlassEffectContainer around the whole player any more. Inside it, glass drawn as a BACKGROUND
+        // (SiteGlass behind the preparing screen's status pill and buttons, the sources panel's glass behind its
+        // rows) was composited by the container above the views in front of it, so those pills and the sources list
+        // showed as empty glass; and every rotation / dismissal re-composed all of the screen's glass in one body
+        // (the back button rotated to portrait, then the app hung). The lists and the side panel still are dark
+        // Liquid Glass and still pour out of their chips; only the chip-to-list glass morph is gone.
         .animation(Motion.reduceMotion ? Motion.fade : Motion.smoothOut(0.3), value: preparing)
         .animation(Motion.fade, value: controls)
         .statusBarHidden(true)
