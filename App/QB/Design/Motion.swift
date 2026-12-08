@@ -92,7 +92,9 @@ enum Haptics {
     static func press() { light.impactOccurred(intensity: 0.6); light.prepare() }
     /// A state landed (saved, copied, picked).
     static func confirm() { soft.impactOccurred(intensity: 0.9); soft.prepare() }
-    /// One slot-machine tick, a tab change.
+    /// QBB2-21: a tab switch - a soft, short impact.
+    static func tabSwitch() { soft.impactOccurred(intensity: 0.7); soft.prepare() }
+    /// One slot-machine tick.
     static func tick() { selection.selectionChanged(); selection.prepare() }
     static func success() { notice.notificationOccurred(.success); notice.prepare() }
     static func error() { notice.notificationOccurred(.error); notice.prepare() }

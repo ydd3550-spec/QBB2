@@ -157,6 +157,18 @@ struct RootView: View {
         .onAppear {
             loaded.insert(app.tab)
             Haptics.prepare()
+            // QBB2-21: all four tabs are mounted shortly after launch (not on their first tap), so the first switch to
+            // any tab shows a page that is already built - no rebuild, no spinner. Hidden tabs stay still (opacity 0,
+            // no hit testing, hidden from VoiceOver) and Home keeps its own feed cap (FeedPages), so memory stays flat.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+                var t = Transaction()
+                t.disablesAnimations = true
+                withTransaction(t) { loaded.formUnion(AppTab.allCases) }
+            }
+        }
+        // QBB2-21: a soft tap feel when a film starts playing (any play button, a continue card, a link).
+        .onChange(of: app.playback?.id) { old, new in
+            if new != nil && old == nil { Haptics.confirm() }
         }
         .task { await app.loadGenreNames() }
         .task { await app.addons.installBuiltInsOnce() }
@@ -226,9 +238,10 @@ struct QTabBar: View {
 
     static let height: CGFloat = 60
 
-    /// QBB2-19: the indicator slides with a bouncy spring (it overshoots a touch and settles, like jelly). Reduce
-    /// Motion: a plain short fade.
-    private static var slide: Animation { Motion.reduceMotion ? Motion.fade : Animation.spring(response: 0.38, dampingFraction: 0.62) }
+    /// QBB2-21: the glass lens glides on the unified spring (0.36 / 0.86; QBB2-19 had a 0.62 jelly bounce) and
+    /// stretches a little sideways while it travels (lensStretched). A tap on another tab mid-glide retargets the same
+    /// spring. Reduce Motion: a plain short fade.
+    private static var slide: Animation { Motion.reduceMotion ? Motion.fade : Motion.Springs.standard }
 
     var body: some View {
         HStack(spacing: 2) {
@@ -236,10 +249,16 @@ struct QTabBar: View {
                 let active = tab == selection
                 Button {
                     if tab == selection {
+                        Haptics.press()
                         reselect(tab)
                     } else {
-                        lens.kick()
-                        withAnimation(Self.slide) { selection = tab }
+                        // QBB2-21: a soft impact on the switch itself (not on touch-down), and the lens's stretch
+                        // starts inside the same spring as the glide.
+                        Haptics.tabSwitch()
+                        withAnimation(Self.slide) {
+                            lens.kick()
+                            selection = tab
+                        }
                     }
                 } label: {
                     VStack(spacing: 2) {
@@ -262,11 +281,12 @@ struct QTabBar: View {
                     // bar's GlassEffectContainer, the glass was composited over the label and the selected tab
                     // showed an empty blob (build 39, device and simulator).
                     .modifier(TabIndicator(active: active, moving: lens.moving, ns: ns))
-                    .lensMagnified(active && lens.moving)
+                    .lensStretched(active && lens.moving)
                     .contentShape(Capsule())
                 }
                 // The selected tab's lens is interactive glass that swells under the finger by itself on iOS 26.
-                .buttonStyle(JellyPressStyle(glass: active))
+                // QBB2-21: the haptic comes with the switch (Haptics.tabSwitch), not on touch-down.
+                .buttonStyle(JellyPressStyle(haptic: false, glass: active))
                 .accessibilityIdentifier("tab.\(tab.rawValue)")
                 .accessibilityAddTraits(active ? .isSelected : [])
             }

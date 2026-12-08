@@ -83,6 +83,13 @@ extension View {
     func lensMagnified(_ on: Bool) -> some View {
         scaleEffect(on ? CGFloat(1.06) : CGFloat(1))
     }
+
+    /// QBB2-21: the tab bar's lens while it glides - a little wider and a touch flatter (8 % / -3 %), like a drop of
+    /// glass pulled along, settling back to round when it lands. Never before iOS 26 or with Reduce Motion (the lens
+    /// never moves then).
+    func lensStretched(_ on: Bool) -> some View {
+        scaleEffect(x: on ? CGFloat(1.08) : CGFloat(1), y: on ? CGFloat(0.97) : CGFloat(1))
+    }
 }
 
 // MARK: - Menus, selects, popovers: the surface grows out of its own button
