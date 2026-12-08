@@ -25,6 +25,8 @@ extension EnvironmentValues {
 struct IdentifiedRoute: Identifiable {
     let id = UUID()
     let route: Route
+    /// QBB2-21: the tapped poster's frame on screen (global points); the card grows out of it. Nil: rises from below.
+    var source: CGRect? = nil
 }
 
 /// The page for any route.

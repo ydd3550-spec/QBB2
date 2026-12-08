@@ -19,19 +19,31 @@ final class CardStack: ObservableObject {
     @Published private(set) var cards: [IdentifiedRoute] = []
     private var lastPresent: CFAbsoluteTime = 0
     private static let maxDepth = 10
+    /// QBB2-21: the frame of the poster that was just tapped, handed over right before present() (CardLink).
+    private var pendingSource: CGRect?
+    private var pendingAt: CFAbsoluteTime = 0
+
+    /// QBB2-21: the next present() within half a second grows its card out of this frame (a poster's global frame).
+    func offerSource(_ rect: CGRect) {
+        guard rect.width > 8, rect.height > 8, !Motion.reduceMotion else { return }
+        pendingSource = rect
+        pendingAt = CFAbsoluteTimeGetCurrent()
+    }
 
     var isEmpty: Bool { cards.isEmpty }
 
     func present(_ route: Route) {
         let now = CFAbsoluteTimeGetCurrent()
         // A second tap while a card is still rising is ignored (no double pages).
+        let source = now - pendingAt < 0.5 ? pendingSource : nil
+        pendingSource = nil
         guard now - lastPresent > 0.35 else { return }
         lastPresent = now
         OpenClock.tapAt = now
         // A keyboard left up by search goes down under the new card.
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         var next = cards
-        next.append(IdentifiedRoute(route: route))
+        next.append(IdentifiedRoute(route: route, source: source))
         if next.count > Self.maxDepth { next.removeFirst(next.count - Self.maxDepth) }
         cards = next
     }
@@ -90,7 +102,8 @@ struct CardLayer: View {
             let fullH = geo.size.height + inset.top + inset.bottom
             ZStack(alignment: .top) {
                 ForEach(Array(stack.cards.enumerated()), id: \.element.id) { i, card in
-                    CardSheet(card: card, depth: stack.cards.count - 1 - i, topGap: inset.top + 10, fullHeight: fullH) {
+                    CardSheet(card: card, depth: stack.cards.count - 1 - i, topGap: inset.top + 10, fullHeight: fullH,
+                              fullWidth: geo.size.width + inset.leading + inset.trailing) {
                         stack.remove(card.id)
                     }
                     .zIndex(Double(i + 1))
@@ -110,23 +123,31 @@ struct CardSheet: View {
     let depth: Int
     let topGap: CGFloat
     let fullHeight: CGFloat
+    let fullWidth: CGFloat
     let onClosed: () -> Void
 
     @State private var drag: CGFloat = 0
     @State private var shown = false
     @State private var closing = false
+    /// QBB2-21: 1 = still the size and place of the tapped poster, 0 = the full card (springs 1 -> 0 on open).
+    @State private var morph: CGFloat = 1
+
+    /// QBB2-21: opened from a poster: the card grows out of it (shared-element zoom) instead of rising from below.
+    private var morphs: Bool { card.source != nil && !Motion.reduceMotion }
 
     private var height: CGFloat { max(240, fullHeight - topGap) }
 
     var body: some View {
         let reduce = Motion.reduceMotion
-        let travel = reduce ? drag : (shown ? drag : height + topGap)
+        let grows = morphs
+        let travel = reduce || grows ? drag : (shown ? drag : height + topGap)
         let progress = min(1, max(0, travel / height))
+        let m: CGFloat = grows ? morph : 0
         ZStack(alignment: .top) {
             // Dim over everything behind this card; tapping the strip above the card closes it.
             // The page behind stays as it is (still), only dimmed a little: it shows above the card too, never a band.
             Color.black
-                .opacity((shown ? 0.5 : 0) * (1 - progress))
+                .opacity((shown ? 0.5 : 0) * (1 - progress) * Double(1 - m))
                 .contentShape(Rectangle())
                 .onTapGesture { if depth == 0 { close() } }
                 .accessibilityHidden(true)
@@ -155,6 +176,9 @@ struct CardSheet: View {
                 .scaleEffect(depth > 0 && !reduce ? 1 - 0.04 * CGFloat(min(depth, 3)) : 1, anchor: .top)
                 .animation(Motion.reduceMotion ? Motion.fade : Motion.Springs.modal, value: depth)
                 .padding(.top, topGap)
+                // QBB2-21: grows out of the tapped poster (scale + move from its frame, fading in early). A drag that
+                // catches it mid-growth takes over at once; the spring retargets.
+                .modifier(GrowFromSource(source: card.source, m: m, fullWidth: fullWidth, topGap: topGap))
                 .offset(y: travel)
                 .opacity(reduce && !shown ? 0 : 1)
                 .gesture(CardDismissPan(drag: $drag, onEnd: end))
@@ -167,7 +191,11 @@ struct CardSheet: View {
         .onAppear {
             // QBB2-14 (feel): a spring with no bounce (same pace as before): a drag that catches the card while it
             // is still rising takes over smoothly, keeping the card's speed.
-            withAnimation(reduce ? Motion.fade : Self.rise) { shown = true }
+            if morphs {
+                withAnimation(Self.rise) { morph = 0; shown = true }
+            } else {
+                withAnimation(reduce ? Motion.fade : Self.rise) { shown = true }
+            }
         }
     }
 
@@ -179,9 +207,10 @@ struct CardSheet: View {
                                       topTrailingRadius: top, style: .continuous)
     }
 
-    /// QBB2-14 (feel): no-bounce springs (the card never overshoots), close to the old timing curves in pace.
-    private static let rise = Animation.spring(duration: 0.3, bounce: 0)
-    private static let settle = Spring(duration: 0.3, bounce: 0)
+    /// QBB2-21: the unified spring (response 0.36, damping 0.86) for rising, growing, settling back and closing; a
+    /// drag or a second target mid-flight retargets it with the card's current speed.
+    private static let rise = Motion.Springs.modal
+    private static let settle = Motion.Springs.modalSpring
 
     /// Let go: close when pulled far or flicked down, otherwise spring back to the top. Either way the motion starts
     /// at the finger's speed (QBB2-14 feel: no stop at release).
@@ -216,6 +245,31 @@ struct CardSheet: View {
         } completion: {
             onClosed()
         }
+    }
+}
+
+/// QBB2-21: the card at `m` (1 = the poster's frame, 0 = its own place). Scales around its top centre (the same
+/// point in either reading direction) and moves so its top centre sits on the poster's top centre.
+private struct GrowFromSource: ViewModifier {
+    let source: CGRect?
+    let m: CGFloat
+    let fullWidth: CGFloat
+    let topGap: CGFloat
+
+    func body(content: Content) -> some View {
+        // One structure at every m (no if/else): switching branches at the end of the growth would give the page a
+        // new identity and rebuild it.
+        let on: Bool = source != nil && m > 0 && fullWidth > 1
+        let src: CGRect = source ?? .zero
+        let s0: CGFloat = max(CGFloat(0.12), min(CGFloat(1), src.width / max(fullWidth, CGFloat(1))))
+        let scale: CGFloat = on ? CGFloat(1) + (s0 - CGFloat(1)) * m : CGFloat(1)
+        let dx: CGFloat = on ? (src.midX - fullWidth / CGFloat(2)) * m : CGFloat(0)
+        let dy: CGFloat = on ? (src.minY - topGap * s0) * m : CGFloat(0)
+        let fade: Double = on ? Double(min(CGFloat(1), (CGFloat(1) - m) * CGFloat(1.8))) : 1
+        return content
+            .scaleEffect(scale, anchor: .top)
+            .offset(x: dx, y: dy)
+            .opacity(fade)
     }
 }
 
