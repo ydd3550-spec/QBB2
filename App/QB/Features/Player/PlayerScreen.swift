@@ -200,6 +200,10 @@ struct PlayerScreen: View {
                 if panel == .sources { closePanel() }
             }
         }
+        // QBB2-32: «أختار بنفسي»: the sources list opens by itself and waits for his tap.
+        .onChange(of: player.waitingForPick) { _, waiting in
+            if waiting, panel == nil { openPanel(.sources) }
+        }
         .onChange(of: player.handedOff) { _, gone in
             if gone { close() }
         }

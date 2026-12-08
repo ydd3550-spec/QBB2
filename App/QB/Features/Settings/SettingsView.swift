@@ -189,6 +189,27 @@ struct SettingsView: View {
                                 .padding(.bottom, 12)
                         }
                         divider
+                        // QBB2-32: how the first source is chosen. Automatic stays the default (the pick as before).
+                        stackedRow(icon: "hand.tap", title: L("اختيار المصدر"), detail: sourceChoiceDetail) {
+                            VStack(alignment: .leading, spacing: 10) {
+                                Segmented(options: SourceChoiceMode.allCases, title: { Self.sourceChoiceTitle($0) },
+                                          selection: $prefs.sourceChoice, idPrefix: "settings.sourceChoice")
+                                if prefs.sourceChoice == .keyword {
+                                    TextField("", text: $prefs.sourceWord,
+                                              prompt: Text(L("مثلاً: 4K أو اسم إضافة، و «-CAM» للاستبعاد")).foregroundColor(Theme.text3))
+                                        .font(.system(size: 14, weight: .medium))
+                                        .foregroundStyle(Theme.text)
+                                        .textInputAutocapitalization(.never)
+                                        .autocorrectionDisabled()
+                                        .submitLabel(.done)
+                                        .padding(.horizontal, 12)
+                                        .frame(height: 44)
+                                        .background(Theme.Site.field, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                        .accessibilityIdentifier("settings.sourceWord")
+                                }
+                            }
+                        }
+                        divider
                         Button { app.showPlayers = true } label: {
                             row(icon: "play.rectangle", title: L("المشغّل")) {
                                 HStack(spacing: 8) {
@@ -319,6 +340,23 @@ struct SettingsView: View {
         case .best: return L("أعلى جودة")
         case .balanced: return L("متوازن")
         case .saver: return L("توفير")
+        }
+    }
+
+    /// QBB2-32: the names of «اختيار المصدر»'s three ways.
+    static func sourceChoiceTitle(_ m: SourceChoiceMode) -> String {
+        switch m {
+        case .automatic: return L("تلقائي")
+        case .manual: return L("أختار بنفسي")
+        case .keyword: return L("فضّل كلمة")
+        }
+    }
+
+    private var sourceChoiceDetail: String {
+        switch prefs.sourceChoice {
+        case .automatic: return L("التطبيق يختار أسرع مصدر يشتغل، ولو تعطل يجرب اللي بعده.")
+        case .manual: return L("تطلع لك قائمة المصادر وما يشتغل شي إلا لما تختار.")
+        case .keyword: return L("أول مصدر جاهز فيه كلمتك يشتغل، و«بدون CAM» أو «-CAM» تستبعد. لو ما لقينا خلال ثواني، يختار التطبيق بنفسه.")
         }
     }
 

@@ -160,6 +160,10 @@ final class PlaybackPrefs: ObservableObject {
     /// QBB2-30: "HDR / Dolby أولاً": sources whose name says HDR / Dolby Vision and that AVPlayer opens (MP4 / HLS)
     /// are tried first, only on a phone that shows HDR now (off by default; the usual order is unchanged when off).
     @Published var hdrFirst: Bool { didSet { UserDefaults.standard.set(hdrFirst, forKey: "playback.hdrFirst") } }
+    /// QBB2-32: «اختيار المصدر»: automatic (the default, the pick as before), he picks himself, or his word first.
+    @Published var sourceChoice: SourceChoiceMode { didSet { UserDefaults.standard.set(sourceChoice.rawValue, forKey: "playback.sourceChoice") } }
+    /// QBB2-32: his words for «فضّل كلمة» ("4K", an add-on's name, "-CAM", "بدون CAM").
+    @Published var sourceWord: String { didSet { UserDefaults.standard.set(sourceWord, forKey: "playback.sourceWord") } }
     /// Per film / series: subtitle language, his timing change, sound language (item 25).
     @Published private(set) var titles: TitleChoices
 
@@ -174,6 +178,8 @@ final class PlaybackPrefs: ObservableObject {
         hideTorrent = UserDefaults.standard.bool(forKey: "playback.hideTorrent")
         autoSkipIntro = UserDefaults.standard.bool(forKey: "playback.autoSkipIntro")
         hdrFirst = UserDefaults.standard.bool(forKey: "playback.hdrFirst")
+        sourceChoice = SourceChoiceMode.saved(UserDefaults.standard.string(forKey: "playback.sourceChoice"))
+        sourceWord = UserDefaults.standard.string(forKey: "playback.sourceWord") ?? ""
         if let d = UserDefaults.standard.data(forKey: "playback.titles"), let t = try? JSONDecoder().decode(TitleChoices.self, from: d) {
             titles = t
         } else {
@@ -198,6 +204,8 @@ final class PlaybackPrefs: ObservableObject {
         arabicDubFirst = false
         hideTorrent = false
         hdrFirst = false
+        sourceChoice = .standard
+        sourceWord = ""
         titles = TitleChoices()
         UserDefaults.standard.removeObject(forKey: "playback.titles")
     }

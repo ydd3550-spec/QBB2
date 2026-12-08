@@ -580,5 +580,14 @@
   "مقارنة المصادر": "Compare sources",
   "يتحول SDR": "Plays as SDR",
   "يشتغل HDR فعلي": "Real HDR",
-  "يقدّم مصادر MP4 و HLS اللي فيها HDR أو Dolby Vision عشان تشتغل HDR فعلي. ملفات MKV تبقى SDR.": "Tries MP4 and HLS sources with HDR or Dolby Vision first, so they play in real HDR. MKV files stay SDR."
+  "يقدّم مصادر MP4 و HLS اللي فيها HDR أو Dolby Vision عشان تشتغل HDR فعلي. ملفات MKV تبقى SDR.": "Tries MP4 and HLS sources with HDR or Dolby Vision first, so they play in real HDR. MKV files stay SDR.",
+  "اختيار المصدر": "Source choice",
+  "تلقائي": "Automatic",
+  "أختار بنفسي": "I'll pick",
+  "فضّل كلمة": "Prefer a word",
+  "مثلاً: 4K أو اسم إضافة، و «-CAM» للاستبعاد": "e.g. 4K or an add-on name, and “-CAM” to leave out",
+  "التطبيق يختار أسرع مصدر يشتغل، ولو تعطل يجرب اللي بعده.": "The app picks the fastest source that works, and tries the next one if it fails.",
+  "تطلع لك قائمة المصادر وما يشتغل شي إلا لما تختار.": "The sources list opens and nothing plays until you pick one.",
+  "أول مصدر جاهز فيه كلمتك يشتغل، و«بدون CAM» أو «-CAM» تستبعد. لو ما لقينا خلال ثواني، يختار التطبيق بنفسه.": "The first ready source with your word plays; “بدون CAM” or “-CAM” leaves one out. If none turns up within a few seconds, the app picks by itself.",
+  "اختر مصدر من القائمة": "Pick a source from the list"
 }

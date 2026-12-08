@@ -328,13 +328,18 @@ public struct AddonStream: Hashable, Sendable, Identifiable {
     /// QBB2-14: a torrent result (url is then the app's own magnet link): its hash and the file's place in it.
     public var infoHash: String?
     public var fileIndex: Int?
+    /// QBB2-32: behaviorHints.bingeGroup: the add-on's tag for "the same release" across episodes.
+    public var bingeGroup: String?
+    /// QBB2-32: the add-on's description line as sent (also when it gave a title too), for the word rule.
+    public var addonDescription: String?
 
     public init(url: URL, name: String, title: String, addonID: String, addonName: String,
                 headers: [String: String] = [:], videoSize: Int64? = nil, fileName: String? = nil,
-                infoHash: String? = nil, fileIndex: Int? = nil) {
+                infoHash: String? = nil, fileIndex: Int? = nil, bingeGroup: String? = nil, addonDescription: String? = nil) {
         self.url = url; self.name = name; self.title = title; self.addonID = addonID; self.addonName = addonName
         self.headers = headers; self.videoSize = videoSize; self.fileName = fileName
         self.infoHash = infoHash; self.fileIndex = fileIndex
+        self.bingeGroup = bingeGroup; self.addonDescription = addonDescription
     }
 
     /// Everything the add-on said about it, for tag reading.
@@ -388,6 +393,18 @@ public final class AddonClient: @unchecked Sendable {
             let proxyHeaders: Proxy?
             let videoSize: Double?
             let filename: String?
+            let bingeGroup: String?
+
+            private enum K: String, CodingKey { case proxyHeaders, videoSize, filename, bingeGroup }
+
+            init(from decoder: Decoder) throws {
+                let c = try decoder.container(keyedBy: K.self)
+                proxyHeaders = (try? c.decodeIfPresent(Proxy.self, forKey: .proxyHeaders)) ?? nil
+                videoSize = (try? c.decodeIfPresent(Double.self, forKey: .videoSize)) ?? nil
+                filename = (try? c.decodeIfPresent(String.self, forKey: .filename)) ?? nil
+                // QBB2-32: read on its own, so an odd bingeGroup never costs the other hints.
+                bingeGroup = (try? c.decodeIfPresent(String.self, forKey: .bingeGroup)) ?? nil
+            }
         }
         struct S: Decodable {
             let url: String?
@@ -488,7 +505,8 @@ public final class AddonClient: @unchecked Sendable {
                 return AddonStream(url: magnet, name: s.name ?? "", title: s.title ?? s.description ?? "",
                                    addonID: addon.manifest.id, addonName: addon.manifest.name,
                                    videoSize: size, fileName: s.behaviorHints?.filename,
-                                   infoHash: hash.lowercased(), fileIndex: s.fileIdx)
+                                   infoHash: hash.lowercased(), fileIndex: s.fileIdx,
+                                   bingeGroup: s.behaviorHints?.bingeGroup, addonDescription: s.description)
             }
             guard let text = s.url?.trimmingCharacters(in: .whitespacesAndNewlines), let u = URL(string: text), let scheme = u.scheme?.lowercased(),
                   scheme == "http" || scheme == "https" else { return nil }
@@ -500,7 +518,8 @@ public final class AddonClient: @unchecked Sendable {
             let size = s.behaviorHints?.videoSize.flatMap { $0 > 0 ? Int64($0) : nil }
             return AddonStream(url: u, name: s.name ?? "", title: s.title ?? s.description ?? "",
                                addonID: addon.manifest.id, addonName: addon.manifest.name,
-                               headers: headers, videoSize: size, fileName: s.behaviorHints?.filename)
+                               headers: headers, videoSize: size, fileName: s.behaviorHints?.filename,
+                               bingeGroup: s.behaviorHints?.bingeGroup, addonDescription: s.description)
         }
     }
 
