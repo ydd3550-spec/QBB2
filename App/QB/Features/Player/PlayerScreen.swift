@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import QBKit
+import Network
 
 /// The player: the preparing screen first, then the film in landscape with clean controls. Top: close and the title,
 /// and the network pill (speed and seconds loaded; a tap reloads the same link at the same second). Bottom: the
@@ -36,6 +37,8 @@ struct PlayerScreen: View {
     @Namespace private var glassNS
     /// QBB2-19: the option pairs in the lists (fit/fill, size, style, auto sync) travel as a lens.
     @StateObject private var choiceLens = LensTravel()
+    /// QBB2-55: Wi-Fi or mobile data for the network pill (watched only while the player is on screen).
+    @StateObject private var link = PlayerLinkWatch()
     @Namespace private var choiceNS
     /// QBB2-22: how far the shrink-down pull has gone (0 ... 1); the picture follows the finger.
     @State private var pull: Double = 0
@@ -82,7 +85,8 @@ struct PlayerScreen: View {
                         .accessibilityLabel(Text(verbatim: diag))
                         .accessibilityIdentifier("player.audioDiagnostic")
                 }
-                if player.buffering && !controls {
+                // QBB2-55: not while a reload runs - its one ring is in the play button (the controls stay up).
+                if player.buffering && !controls && !player.refreshing {
                     RingSpinner(size: 34)
                         .allowsHitTesting(false)
                         .transition(.opacity)
@@ -177,6 +181,7 @@ struct PlayerScreen: View {
         .statusBarHidden(true)
         .persistentSystemOverlays(.hidden)
         .onAppear {
+            link.start()
             if !app.addons.enabled.isEmpty || request.direct != nil { Orientation.set(.landscape) }
             AudioSession.shared.onInterruption = { [weak p = player] began, resume in p?.interrupted(began: began, shouldResume: resume) }
             AudioSession.shared.onOutputLost = { [weak p = player] in p?.outputLost() }
@@ -191,6 +196,7 @@ struct PlayerScreen: View {
             }
         }
         .onDisappear {
+            link.stop()
             advisoryTask?.cancel()
             SystemLevels.restoreBrightness()
             // QBB2-22: shrunk into the mini player: the film plays on there.
@@ -208,6 +214,9 @@ struct PlayerScreen: View {
             case .active: player.foreground()
             default: player.savePosition(flush: true)
             }
+        }
+        .onChange(of: player.refreshing) { _, r in
+            if !r && controls { scheduleHide() }
         }
         .onChange(of: player.phase) { _, p in
             if p == .playing {
@@ -326,7 +335,8 @@ struct PlayerScreen: View {
         hideTask?.cancel()
         hideTask = Task {
             try? await Task.sleep(nanoseconds: 4_000_000_000)
-            guard !Task.isCancelled, player.isPlaying, panel == nil, scrub == nil else { return }
+            // QBB2-55: never while a reload runs (its ring is in the play button); hidden once it is done.
+            guard !Task.isCancelled, player.isPlaying, panel == nil, scrub == nil, !player.refreshing else { return }
             controls = false
         }
     }
@@ -452,8 +462,12 @@ struct PlayerScreen: View {
             if !ProfileManager.shared.isKids {
                 MomentBookmarkButton(request: request, player: player)   // QBB2-27 (item 99)
             }
-            NetworkPill(speed: player.netSpeed, ahead: player.netAhead, warn: player.stallSoon, busy: player.refreshing) { player.refresh() }
+            NetworkPill(speed: player.netSpeed, ahead: player.netAhead, warn: player.stallSoon, link: link.kind)
                 .fixedSize()
+            ReloadSourceButton(busy: player.refreshing) {
+                player.refresh()
+                scheduleHide()
+            }
             toolGroup
                 .fixedSize()
         }
@@ -631,7 +645,7 @@ struct PlayerScreen: View {
             // QBB2-16: the button itself bounces on a tap (before, only the double tap did), and rings when its seek
             // has not landed after a moment.
             PlayerRoundButton(icon: "gobackward.10", size: 46, label: L("رجوع 10 ثواني"), bounce: backBounce,
-                              busy: player.seekBusy == -1) {
+                              busy: player.seekBusy == -1 && !player.refreshing) {
                 backBounce += 1
                 player.skip(-10)
                 scheduleHide()
@@ -646,7 +660,7 @@ struct PlayerScreen: View {
             .accessibilityIdentifier("player.playPause")
             .accessibilityValue(playBusy ? "busy" : "idle")
             PlayerRoundButton(icon: "goforward.10", size: 46, label: L("تقديم 10 ثواني"), bounce: fwdBounce,
-                              busy: player.seekBusy == 1) {
+                              busy: player.seekBusy == 1 && !player.refreshing) {
                 fwdBounce += 1
                 player.skip(10)
                 scheduleHide()
@@ -658,7 +672,8 @@ struct PlayerScreen: View {
 
     /// QBB2-16: the play button rings while the film is stalled, and right after play / watch again until the film
     /// really moves (the first second after a resume used to show nothing).
-    private var playBusy: Bool { (player.buffering || player.startPending) && player.isPlaying }
+    /// QBB2-55: a reload (the button beside the network pill) shows its only ring here too, in place of the icon.
+    private var playBusy: Bool { player.refreshing || ((player.buffering || player.startPending) && player.isPlaying) }
 
     /// The end of the film: watch again from the start, or the next episode (item 24).
     private var endCard: some View {
@@ -1405,50 +1420,129 @@ struct PlayerScreen: View {
 
 enum PlayerPanel: Equatable { case audio, subtitles, sources, download, settings }
 
-/// The network pill: download speed and seconds already loaded ahead (a small warning mark when a stall is coming).
-/// A tap opens the same link again cleanly at the same second (frozen picture, no sound, subtitles off, black
-/// screen); it never changes the source.
+/// QBB2-55: the network pill, read at a glance with almost no words: the connection's own symbol (Wi-Fi arcs, or
+/// cell bars on mobile data) filled by how well the film arrives and coloured green / yellow / red, then the
+/// download speed ("2.4 MB/s") and how much film is already loaded ahead as a clock ("1:23", "59:49"). Display only;
+/// reloading is its own small button beside it (`ReloadSourceButton`).
 struct NetworkPill: View {
     let speed: Double?
     let ahead: Double?
     let warn: Bool
-    /// QBB2-16: the reload it started is running (its arrow turns into the ring until the film moves again).
-    var busy = false
+    let link: PlayerLinkWatch.Kind
+
+    enum Quality: Equatable { case unknown, good, slow, stalled }
+
+    /// 0 ... 1 (bars filled) and the colour, from the speed and what is loaded ahead. A full buffer lets the speed
+    /// drop to 0 on purpose, so enough film ahead alone counts as good.
+    static func signal(speed: Double?, ahead: Double?, warn: Bool) -> (level: Double, quality: Quality) {
+        if speed == nil && ahead == nil { return (0, .unknown) }
+        if warn { return (0.25, .stalled) }
+        let mb = (speed ?? 0) / 1_048_576
+        let a = ahead ?? 0
+        let bySpeed: Double = mb >= 2 ? 1 : mb >= 0.8 ? 0.75 : mb >= 0.25 ? 0.5 : mb > 0.02 ? 0.25 : 0
+        let byAhead: Double = a >= 60 ? 1 : a >= 20 ? 0.75 : a >= 8 ? 0.5 : a >= 2 ? 0.25 : 0
+        let level = max(bySpeed, byAhead)
+        return (level, level >= 0.75 ? .good : level >= 0.5 ? .slow : .stalled)
+    }
+
+    /// Loaded-ahead seconds as a clock: "0:45", "12:05", "1:02:10" (Western digits).
+    static func aheadText(_ seconds: Double?) -> String? {
+        guard let v = seconds, v.isFinite, v >= 0 else { return nil }
+        let t = Int(v.rounded())
+        let h = t / 3600, m = (t % 3600) / 60, s = t % 60
+        return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%d:%02d", m, s)
+    }
+
+    private static func color(_ q: Quality) -> Color {
+        switch q {
+        case .unknown: Theme.text2
+        case .good: Color(red: 52 / 255, green: 199 / 255, blue: 89 / 255)
+        case .slow: Color(red: 255 / 255, green: 204 / 255, blue: 0)
+        case .stalled: Color(red: 255 / 255, green: 69 / 255, blue: 58 / 255)
+        }
+    }
+
+    var body: some View {
+        let sig = Self.signal(speed: speed, ahead: ahead, warn: warn)
+        let speedText = NetworkMeter.speedText(speed)
+        let aheadText = Self.aheadText(ahead)
+        HStack(spacing: 8) {
+            Image(systemName: link == .cellular ? "cellularbars" : "wifi", variableValue: sig.level)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Self.color(sig.quality))
+                .animation(.easeInOut(duration: 0.45), value: sig.quality)
+                .animation(.easeInOut(duration: 0.3), value: sig.level)
+            HStack(spacing: 3) {
+                Image(systemName: "arrow.down")
+                    .font(.system(size: 9, weight: .heavy))
+                    .foregroundStyle(Theme.text2)
+                Text(verbatim: speedText)
+                    .font(Typo.mono(12))
+            }
+            if let aheadText {
+                HStack(spacing: 3) {
+                    Image(systemName: "hourglass.bottomhalf.filled")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(Theme.text2)
+                    Text(verbatim: aheadText)
+                        .font(Typo.mono(12))
+                }
+            }
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 12)
+        .frame(height: 32)
+        .glassSurface(Capsule(), style: .player) { PlayerChrome.glass(Capsule()) }
+        .environment(\.layoutDirection, .leftToRight)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(L("الشبكة"))
+        .accessibilityValue(L("السرعة %@، جاهز %@", speedText, aheadText ?? "-"))
+        .accessibilityIdentifier("player.network")
+    }
+}
+
+/// QBB2-55: opens the same link again cleanly at the same second (frozen picture, no sound, subtitles off, black
+/// screen); it never changes the source. Its own small glass circle beside the network pill (never inside it). While
+/// it works the only ring is the one in the big play button.
+struct ReloadSourceButton: View {
+    let busy: Bool
     let action: () -> Void
 
     var body: some View {
-        Button {
-            action()
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: warn ? "exclamationmark.triangle.fill" : "arrow.down")
-                    .font(.system(size: 11, weight: .bold))
-                Text(NetworkMeter.speedText(speed))
-                    .font(Typo.mono(12))
-                if let a = ahead {
-                    Text("·").foregroundStyle(Theme.text3)
-                    Text(L("%@ ث", "\(Int(a.rounded()))"))
-                        .font(Typo.mono(12))
-                }
-                ZStack {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(Theme.text2)
-                        .opacity(busy ? 0 : 1)
-                    if busy { RingSpinner(size: 11) }
-                }
-                .frame(width: 12, height: 12)
+        PlayerRoundButton(icon: "arrow.clockwise", size: 32, label: L("أعد تحميل المصدر")) { action() }
+            .disabled(busy)
+            .opacity(busy ? 0.5 : 1)
+            .accessibilityIdentifier("player.reload")
+    }
+}
+
+/// QBB2-55: Wi-Fi or mobile data, for the network pill's symbol. Its own path monitor on a background queue,
+/// running only while the player is on screen; published on the main thread and only when the kind changes.
+@MainActor
+final class PlayerLinkWatch: ObservableObject {
+    enum Kind: Equatable, Sendable { case wifi, cellular, other }
+
+    @Published private(set) var kind: Kind = .wifi
+    private var monitor: NWPathMonitor?
+    private let queue = DispatchQueue(label: "qb.player.link", qos: .utility)
+
+    func start() {
+        guard monitor == nil else { return }
+        let m = NWPathMonitor()
+        m.pathUpdateHandler = { [weak self] path in
+            let k: Kind = path.usesInterfaceType(.wifi) ? .wifi : path.usesInterfaceType(.cellular) ? .cellular : .other
+            Task { @MainActor [weak self] in
+                guard let self, self.kind != k else { return }
+                self.kind = k
             }
-            .foregroundStyle(.white)
-            .padding(.horizontal, 12)
-            .frame(height: 32)
-            .glassSurface(Capsule(), style: .player, interactive: true) { PlayerChrome.glass(Capsule()) }
-            .environment(\.layoutDirection, .leftToRight)
         }
-        .buttonStyle(FlatPressStyle())
-        .accessibilityLabel(L("الشبكة"))
-        .accessibilityValue("\(NetworkMeter.speedText(speed)) \(Int(ahead ?? 0))\(busy ? " reloading" : "")")
-        .accessibilityIdentifier("player.network")
+        m.start(queue: queue)
+        monitor = m
+    }
+
+    func stop() {
+        monitor?.cancel()
+        monitor = nil
     }
 }
 
