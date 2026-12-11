@@ -1265,7 +1265,7 @@ struct PlayerScreen: View {
     // MARK: subtitle sync, size, style and timing
 
     /// QBB2-57: five groups (gap 8 + header 20 + row 30) + the hairline + the sync line (an estimate, never measured).
-    private static let subtitleControlsHeight: CGFloat = 5 * (8 + 20 + 30) + 8 + 38
+    private static let subtitleControlsHeight: CGFloat = 336  // 5 × (8 + 20 + 30) + 8 + 38
 
     private var subtitleControls: some View {
         VStack(alignment: .leading, spacing: 8) {
