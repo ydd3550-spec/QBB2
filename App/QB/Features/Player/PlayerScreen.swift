@@ -327,19 +327,19 @@ struct PlayerScreen: View {
         // menu "neck"); the side panel keeps its firm slide.
         let isList: Bool = p == .audio || p == .subtitles || p == .settings
         // QBB2-57: a list springs out of its own chip (scale + fade from the chip's point).
-        let anim: Animation = Motion.reduceMotion ? Motion.fade : (isList ? Self.listOpen : .spring(response: 0.24, dampingFraction: 1))
+        let anim: Animation = Motion.reduceMotion ? Motion.fade : (isList ? Self.listSpringOpen : .spring(response: 0.24, dampingFraction: 1))
         withAnimation(anim) { panel = p }
     }
 
     private func closePanel() {
-        let anim: Animation = Motion.reduceMotion ? Motion.fade : (listOpen ? Self.listClose : .timingCurve(0.55, 0, 0.3, 1, duration: 0.38))
+        let anim: Animation = Motion.reduceMotion ? Motion.fade : (listOpen ? Self.listSpringClose : .timingCurve(0.55, 0, 0.3, 1, duration: 0.38))
         withAnimation(anim) { panel = nil }
         scheduleHide()
     }
 
     /// QBB2-57: the lists' spring - out with a small settle, back in without one.
-    private static let listOpen: Animation = .spring(response: 0.34, dampingFraction: 0.8)
-    private static let listClose: Animation = .spring(response: 0.24, dampingFraction: 1)
+    private static let listSpringOpen: Animation = .spring(response: 0.34, dampingFraction: 0.8)
+    private static let listSpringClose: Animation = .spring(response: 0.24, dampingFraction: 1)
 
     // MARK: controls visibility
 
