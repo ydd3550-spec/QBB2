@@ -159,9 +159,22 @@ struct DownloadRow: View {
             return record.written > 0 ? ByteSize.text(record.written) : L("جارٍ التنزيل...")
         case .stopped:
             // Cut off and tried again by itself without luck: the round button tries again from the same point.
-            return L("متوقف") + (record.total > 0 ? " · \(pct)%" : "")
+            // QBB2-46: with the reason, in a few words.
+            return (problemText ?? L("متوقف")) + (record.total > 0 ? " · \(pct)%" : "")
         case .paused:
             return L("موقوف مؤقتًا") + (record.total > 0 ? " · \(pct)%" : "")
+        }
+    }
+
+    /// QBB2-46: why it stopped.
+    private var problemText: String? {
+        switch record.problem {
+        case .linkExpired: return L("انتهى الرابط")
+        case .cantContinue: return L("ما يكمل من مكانه")
+        case .noSpace: return L("المساحة ما تكفي")
+        case .notVideo: return L("الملف مو فيديو")
+        case .failed: return L("فشل التنزيل")
+        case .none: return nil
         }
     }
 
@@ -170,7 +183,12 @@ struct DownloadRow: View {
         case .done: return L("حذف")
         case .finding, .downloading: return L("إيقاف مؤقت")
         case .paused: return L("متابعة التنزيل")
-        case .stopped: return L("إعادة المحاولة")
+        case .stopped:
+            switch record.problem {
+            case .cantContinue: return L("ابدأ من جديد")
+            case .linkExpired: return L("جيب رابط جديد")
+            default: return L("إعادة المحاولة")
+            }
         }
     }
 

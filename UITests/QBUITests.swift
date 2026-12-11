@@ -1231,6 +1231,11 @@ final class QBUITests: XCTestCase {
 
         // Download: the button fills a ring, then a check.
         tap("details.download")
+        // QBB2-48: the sheet's step 1: تلقائي starts the best file at once.
+        if el("download.quality.auto").waitForExistence(timeout: 10) {
+            _ = waitValue("download.quality.auto", 60) { $0 != "loading" }
+            tap("download.quality.auto")
+        }
         let saved = waitValue("details.download", 120) { $0 == "done" }
         XCTAssertEqual(saved, "done", "the film is saved on the phone")
         XCTAssertEqual(el("details.play").frame, playFrame, "Play did not move")
