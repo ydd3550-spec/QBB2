@@ -354,7 +354,6 @@ struct WeeklyStatsCard: View {
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: 16) {
                     weekCard(week)
-                    goalCard
                 }
                 .padding(.horizontal, Theme.pad)
                 .padding(.bottom, 24)
