@@ -70,41 +70,39 @@ extension AdvisorySeverity {
     }
 }
 
-/// The card: a glass card (iOS 26 Liquid Glass, the player's frosted glass before) with the rating pill on top,
-/// then the rows beside a white accent bar on the leading edge (right in Arabic), as in the reference.
+/// The card: a glass card (iOS 26 Liquid Glass, the player's frosted glass before). QBB2-62: compact - the rating
+/// badge, then one short line per item ("عنف  متوسط") beside a thin accent bar on the leading edge; no bullets.
+/// Only items IMDb rated above "none" (ContentAdvisory leaves the rest out); nothing at all when there is no data.
 struct ContentAdvisoryCard: View {
     let advisory: ContentAdvisory
     let onDismiss: () -> Void
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
         Button(action: onDismiss) {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 6) {
                 if let rating = advisory.rating {
                     Text(verbatim: rating)
-                        .font(.system(size: 12, weight: .heavy))
+                        .font(.system(size: 11, weight: .heavy))
                         .foregroundStyle(Color.white)
                         .environment(\.layoutDirection, .leftToRight)
-                        .padding(.horizontal, 9)
-                        .frame(height: 22)
-                        .overlay(Capsule().strokeBorder(Color.white.opacity(0.7), lineWidth: 1.2))
+                        .padding(.horizontal, 7)
+                        .frame(height: 18)
+                        .overlay(Capsule().strokeBorder(Color.white.opacity(0.7), lineWidth: 1))
                 }
                 if !advisory.rows.isEmpty {
-                    HStack(alignment: .center, spacing: 10) {
+                    HStack(alignment: .center, spacing: 8) {
                         Capsule()
-                            .fill(Color.white)
-                            .frame(width: 3)
-                        VStack(alignment: .leading, spacing: 5) {
+                            .fill(Color.white.opacity(0.9))
+                            .frame(width: 2)
+                        VStack(alignment: .leading, spacing: 3) {
                             ForEach(advisory.rows, id: \.category) { row in
-                                HStack(spacing: 0) {
+                                HStack(spacing: 6) {
                                     Text(row.category.title)
-                                        .font(.system(size: 14, weight: .bold))
+                                        .font(.system(size: 12, weight: .semibold))
                                         .foregroundStyle(Color.white)
-                                    Text(verbatim: " · ")
-                                        .font(.system(size: 13, weight: .medium))
-                                        .foregroundStyle(Theme.text3)
                                     Text(row.severity.title)
-                                        .font(.system(size: 13, weight: .medium))
+                                        .font(.system(size: 11, weight: .medium))
                                         .foregroundStyle(Theme.text2)
                                 }
                                 .lineLimit(1)
@@ -114,8 +112,8 @@ struct ContentAdvisoryCard: View {
                     .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
             .fixedSize()
             .glassSurface(shape, style: .player) { PlayerChrome.glass(shape) }
             .contentShape(shape)

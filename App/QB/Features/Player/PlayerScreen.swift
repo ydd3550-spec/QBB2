@@ -104,8 +104,10 @@ struct PlayerScreen: View {
                 // takes a touch (a tap hides it).
                 if let advisory, !locked, !listOpen, !player.ended {
                     ContentAdvisoryCard(advisory: advisory) { dismissAdvisory() }
-                        .padding(.top, controls ? CGFloat(66) : CGFloat(16))
-                        .padding(.horizontal, 24)
+                        // QBB2-62: lined up under the title (past the back button) when the controls are up.
+                        .padding(.top, controls ? CGFloat(62) : CGFloat(16))
+                        .padding(.leading, controls ? CGFloat(70) : CGFloat(24))
+                        .padding(.trailing, 24)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                         .transition(Motion.reduceMotion ? .opacity : .asymmetric(insertion: .move(edge: .top).combined(with: .opacity), removal: .opacity))
                 }
@@ -242,15 +244,21 @@ struct PlayerScreen: View {
 
     // MARK: QBB2-31: content advisory
 
-    /// Waits up to 3 s more for IMDb (asked since the preparing screen), then shows the card for 6 s and fades it.
+    /// Waits up to 3 s more for IMDb (asked since the preparing screen), then shows the card. QBB2-62: for exactly
+    /// 3 s of it really being on screen (a list or the lock covering it does not count; a pause does not restart
+    /// it), then it fades and never comes back for this film (the gate is used once per fresh open).
     private func presentAdvisory() {
         advisoryTask?.cancel()
         advisoryTask = Task {
             guard let card = await player.advisory(wait: 3), !Task.isCancelled, player.phase == .playing, !leaving else { return }
-            withAnimation(Motion.reduceMotion ? Motion.fade : .spring(response: 0.45, dampingFraction: 0.9)) { advisory = card }
-            try? await Task.sleep(nanoseconds: 6_000_000_000)
+            withAnimation(Motion.reduceMotion ? Motion.fade : .spring(response: 0.4, dampingFraction: 0.9)) { advisory = card }
+            var shown = 0.0
+            while shown < 3, !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 100_000_000)
+                if !locked, !listOpen, !player.ended { shown += 0.1 }
+            }
             guard !Task.isCancelled else { return }
-            withAnimation(.easeOut(duration: 0.5)) { advisory = nil }
+            withAnimation(.easeOut(duration: 0.4)) { advisory = nil }
         }
     }
 
