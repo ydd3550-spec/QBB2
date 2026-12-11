@@ -990,6 +990,22 @@ private struct EpisodeRow: View {
         _text = StateObject(wrappedValue: TextTranslation(Format.digits(episode.overview)))
     }
 
+    /// QBB2-59: "N. name" for a real name; just "الحلقة N" when the name is empty or only says the same
+    /// ("الحلقة 1", "حلقة ١", "Episode 1", "Ep 01", "1") - never "1. الحلقة 1".
+    static func title(_ ep: Episode) -> String {
+        let generic = L("الحلقة %@", "\(ep.number)")
+        let name = ep.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        var rest = Format.digits(name).lowercased()
+        for prefix in ["الحلقة", "حلقة", "episode", "ep.", "ep", "e"] where rest.hasPrefix(prefix) {
+            rest = String(rest.dropFirst(prefix.count))
+            break
+        }
+        rest = rest.trimmingCharacters(in: .whitespaces)
+        if rest.hasPrefix("رقم") { rest = String(rest.dropFirst(3)).trimmingCharacters(in: .whitespaces) }
+        if name.isEmpty || Int(rest) == ep.number { return generic }
+        return "\(ep.number). " + name
+    }
+
     var body: some View {
         let air = Format.date(episode.airDate)
         let upcoming = air.map { $0 > Date() } ?? false
@@ -1009,7 +1025,7 @@ private struct EpisodeRow: View {
                         .opacity(upcoming ? 0.6 : 1)
                         .overlay(alignment: .topLeading) { EpisodeWatchedMark(key: downloadKey) }   // QBB2-27 (item 69)
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(verbatim: "\(episode.number). " + (episode.name.isEmpty ? L("الحلقة %@", "\(episode.number)") : episode.name))
+                            Text(verbatim: Self.title(episode))
                                 .font(.system(size: 14, weight: .semibold))
                                 .foregroundStyle(Theme.text)
                                 .lineLimit(2)
