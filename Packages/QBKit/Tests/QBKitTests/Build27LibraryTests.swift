@@ -46,7 +46,8 @@ final class Build27LibraryTests: XCTestCase {
     }
 
     func testPresetsAreTheThreeAsked() {
-        XCTAssertEqual(SmartCollection.presets.map(\.name), ["أفلام السهرة", "للمراجعة", "مفضلة 4K"])
+        XCTAssertEqual(SmartCollection.presets.map(\.name), ["أكشن وإثارة", "أعيد مشاهدتها", "أشوفها بـ 4K"])
+        XCTAssertEqual(SmartCollection.presets.map(\.id), ["evening", "review", "fav4k"])
         XCTAssertNotNil(SmartCollection.presets[0].rules)
         XCTAssertNil(SmartCollection.presets[2].rules)
     }

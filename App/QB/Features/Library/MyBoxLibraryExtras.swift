@@ -26,9 +26,9 @@ struct SmartCollectionsRow: View {
 
     static func title(_ c: SmartCollection) -> String {
         switch c.id {
-        case "evening": return L("أفلام السهرة")
-        case "review": return L("للمراجعة")
-        case "fav4k": return L("مفضلة 4K")
+        case "evening": return L("أكشن وإثارة")
+        case "review": return L("أعيد مشاهدتها")
+        case "fav4k": return L("أشوفها بـ 4K")
         default: return c.name
         }
     }
@@ -92,11 +92,11 @@ struct SmartCollectionsRow: View {
         let list = c.items(from: library.items, watched: watched)
         VStack(alignment: .leading, spacing: 8) {
             if c.isManual {
-                Text(L("اختر بنفسك الأعمال اللي تبيها هنا من قائمتك."))
+                Text(L("اختر من قائمتك"))
                     .font(Typo.caption()).foregroundStyle(Theme.text3)
                     .padding(.horizontal, Theme.pad)
             } else {
-                Text(L("أفلام حماس من قائمتك ما شفتها."))
+                Text(L("من قائمتك، ما شفتها"))
                     .font(Typo.caption()).foregroundStyle(Theme.text3)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, Theme.pad)

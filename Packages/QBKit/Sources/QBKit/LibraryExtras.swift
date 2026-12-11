@@ -81,13 +81,13 @@ public struct SmartCollection: Codable, Hashable, Sendable, Identifiable {
         if let i = manualIDs.firstIndex(of: id) { manualIDs.remove(at: i) } else { manualIDs.append(id) }
     }
 
-    /// The three he starts with: أفلام السهرة (rules: films, tense genres, rated 6.5+, not watched yet),
-    /// للمراجعة and مفضلة 4K (his own picks).
+    /// The three he starts with: أكشن وإثارة (rules: films, tense genres, rated 6.5+, not watched yet),
+    /// أعيد مشاهدتها and أشوفها بـ 4K (his own picks).
     public static let presets: [SmartCollection] = [
-        SmartCollection(id: "evening", name: "أفلام السهرة", symbol: "moon.stars",
+        SmartCollection(id: "evening", name: "أكشن وإثارة", symbol: "moon.stars",
                         rules: Rules(kind: .movie, genreIDs: [28, 53, 27, 9648, 80, 878], minRating: 6.5, unwatchedOnly: true)),
-        SmartCollection(id: "review", name: "للمراجعة", symbol: "arrow.counterclockwise"),
-        SmartCollection(id: "fav4k", name: "مفضلة 4K", symbol: "sparkles.tv"),
+        SmartCollection(id: "review", name: "أعيد مشاهدتها", symbol: "arrow.counterclockwise"),
+        SmartCollection(id: "fav4k", name: "أشوفها بـ 4K", symbol: "sparkles.tv"),
     ]
 }
 
