@@ -11,6 +11,10 @@ struct TraktSection: View {
     @State private var clientID = ""
     @State private var secret = ""
     @State private var copied = false
+    @State private var open = false
+
+    private var isConnected: Bool { if case .connected = trakt.status { return true }; return false }
+    private var isWaiting: Bool { if case .waiting = trakt.status { return true }; return false }
     @Environment(\.openURL) private var openURL
 
     var body: some View {
@@ -19,21 +23,58 @@ struct TraktSection: View {
                 .font(Typo.section())
                 .foregroundStyle(Theme.text)
                 .padding(.horizontal, Theme.pad)
-            VStack(alignment: .leading, spacing: 12) {
-                switch trakt.status {
-                case .off: signInForm
-                case .waiting(let code, let url): waiting(code: code, url: url)
-                case .connected: connected
+            VStack(alignment: .leading, spacing: 0) {
+                // QBB2-38: one compact row like the streaming services; the form opens under it.
+                Button {
+                    Haptics.tick()
+                    withAnimation(Motion.control) { open.toggle() }
+                } label: {
+                    HStack(spacing: 12) {
+                        Text(verbatim: "T")
+                            .font(.system(size: 17, weight: .heavy))
+                            .foregroundStyle(.white)
+                            .frame(width: 34, height: 34)
+                            .background(Color(red: 0.93, green: 0.13, blue: 0.14), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        Text(verbatim: "Trakt").font(Typo.rowTitle()).foregroundStyle(Theme.text)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Text(isConnected ? L("متصل") : L("غير متصل"))
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(isConnected ? Color.black : Theme.text2)
+                            .padding(.horizontal, 10)
+                            .frame(height: 24)
+                            .background(isConnected ? Color.white : Color.white.opacity(0.10), in: Capsule())
+                            .fixedSize()
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(Theme.text3)
+                            .rotationEffect(.degrees(open ? 180 : 0))
+                    }
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 54)
+                    .contentShape(Rectangle())
                 }
-                if let p = trakt.problem {
-                    Text(p)
-                        .font(Typo.caption())
-                        .foregroundStyle(Theme.text3)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("trakt.problem")
+                .buttonStyle(FlatPressStyle(haptic: false))
+                .accessibilityIdentifier("trakt.row")
+                if open || isWaiting {
+                    VStack(alignment: .leading, spacing: 10) {
+                        switch trakt.status {
+                        case .off: signInForm
+                        case .waiting(let code, let url): waiting(code: code, url: url)
+                        case .connected: connected
+                        }
+                        if let p = trakt.problem {
+                            Text(p)
+                                .font(Typo.caption())
+                                .foregroundStyle(Theme.text3)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .accessibilityIdentifier("trakt.problem")
+                        }
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.bottom, 12)
+                    .transition(.accordionContent)
                 }
             }
-            .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Theme.Site.panel, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             .padding(.horizontal, Theme.pad)
@@ -54,7 +95,7 @@ struct TraktSection: View {
         .textInputAutocapitalization(.never)
         .autocorrectionDisabled()
         .padding(.horizontal, 12)
-        .frame(height: 44)
+        .frame(height: 40)
         .background(Theme.Site.field, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .environment(\.layoutDirection, .leftToRight)
         .accessibilityIdentifier(id)
