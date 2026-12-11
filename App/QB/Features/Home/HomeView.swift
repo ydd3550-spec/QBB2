@@ -20,6 +20,8 @@ struct HomeView: View {
     /// QBB2-20: where the list sits (its top under the chips, its tallest height, the point it grows from), worked
     /// out once when it opens from the chip's place and the screen's size - never recomputed while it moves.
     @State private var menuLayout = MenuLayout()
+    /// QBB2-53: press-and-slide over the list (kept in a plain box: only the list watches it, Home never redraws).
+    @State private var menuDrag = MenuDrag()
     @Environment(\.layoutDirection) private var direction
 
     private var feed: HomeFeed { HomeFeed(rawValue: feedRaw) ?? .all }
@@ -54,7 +56,7 @@ struct HomeView: View {
             VStack(alignment: .trailing, spacing: 0) {
                 Color.clear.frame(height: menuLayout.top).allowsHitTesting(false)
                 if showCategories {
-                    CategoriesMenu(selectedFeed: feed, maxHeight: menuLayout.maxHeight, pickFeed: { f in
+                    CategoriesMenu(selectedFeed: feed, maxHeight: menuLayout.maxHeight, drag: menuDrag, pickFeed: { f in
                         Haptics.tick()
                         pick(f)
                         closeCategories()
@@ -142,6 +144,12 @@ struct HomeView: View {
         withAnimation(Motion.reduceMotion ? nil : .easeOut(duration: 0.18)) { feedRaw = next.rawValue }
     }
 
+    private func openCategories() {
+        guard !showCategories else { return }
+        menuLayout = layoutForMenu()
+        withAnimation(GlassMotion.pour) { showCategories = true }
+    }
+
     private func closeCategories() {
         guard showCategories else { return }
         withAnimation(GlassMotion.fold) { showCategories = false }
@@ -161,9 +169,10 @@ struct HomeView: View {
                 // carries that page's name and is the selected (white) chip.
                 let menuFeed = CategoriesMenu.menuFeeds.contains(feed)
                 Button {
+                    // QBB2-53: the lift of a press-and-slide that started on the chip is not a tap.
+                    guard !menuDrag.active else { return }
                     Haptics.tick()
-                    if !showCategories { menuLayout = layoutForMenu() }
-                    withAnimation(showCategories ? GlassMotion.fold : GlassMotion.pour) { showCategories.toggle() }
+                    if showCategories { closeCategories() } else { openCategories() }
                 } label: {
                     CategoryPill(title: menuFeed ? feed.title : L("التصنيفات"), selected: menuFeed && !lens.moving, menu: true, drawsSelection: false)
                         .lensMagnified(menuFeed && lens.moving)
@@ -184,6 +193,21 @@ struct HomeView: View {
                 .accessibilityIdentifier("pill.categories")
                 .accessibilityAddTraits(menuFeed ? .isSelected : [])
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("homeRoot")) } action: { chipGeometry.chip = $0 }
+                // QBB2-53 (like an Apple menu button): press and hold the chip - the list opens - then slide down
+                // into it; the white pill follows the finger and lifting it picks that row.
+                .simultaneousGesture(
+                    LongPressGesture(minimumDuration: 0.25)
+                        .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .named("homeRoot")))
+                        .onChanged { v in
+                            guard case .second(true, let d) = v else { return }
+                            if !menuDrag.dragging {
+                                openCategories()
+                                menuDrag.begin()
+                            }
+                            if let d { menuDrag.move(to: d.location) }
+                        }
+                        .onEnded { _ in menuDrag.end() }
+                )
             }
             .padding(.horizontal, Theme.pad)
         }

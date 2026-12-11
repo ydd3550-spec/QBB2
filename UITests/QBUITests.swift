@@ -381,9 +381,11 @@ final class QBUITests: XCTestCase {
         sleep(1)
         XCTAssertFalse(el("pill.series").isSelected, "a tap on the selected chip deselects it")
 
-        // Genres once in the التصنيفات drop-down (QBB2-19, TryBox): each name once.
+        // Genres once in the التصنيفات drop-down (QBB2-19, TryBox; QBB2-53: in its التصنيفات group): each name once.
         tapPill("categories")
         wait("genres.panel")
+        // QBB2-53: the genres sit in their own group, opened in place.
+        tap("menu.genres")
         wait("genre.panel.0", 10)
         sleep(1)
         shot("genres-panel")
@@ -396,6 +398,7 @@ final class QBUITests: XCTestCase {
         // Back returns to Home; the drop-down opens again from its chip and closes with a tap outside.
         tap("page.back")
         tapPill("categories")
+        tap("menu.genres")
         wait("genre.panel.0", 10)
         shot("genres-panel-after-back")
         // Tap outside, away from the list (it hangs on the left in Arabic).
