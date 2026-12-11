@@ -124,3 +124,33 @@ final class Build20FillBarsTests: XCTestCase {
         XCTAssertNil(FillCropRect.make(screenWidth: 0, screenHeight: 945, videoWidth: 1280, videoHeight: 720))
     }
 }
+
+/// QBB2-65: the fill made by moving VLC's view, not by libVLC's crop.
+final class Build65FillZoomTests: XCTestCase {
+    func testWideScreenFilledByScope() {
+        // 16:9 film on a 2048×945 landscape phone: fitted 1680×945, enlarged to the screen's width.
+        guard let z = FillZoom.make(viewWidth: 2048, viewHeight: 945, videoWidth: 1920, videoHeight: 1080, cover: true)
+        else { return XCTFail() }
+        XCTAssertEqual(z.scale, 2048.0 / 1680.0, accuracy: 0.001)
+        XCTAssertEqual(z.centerX, 1024, accuracy: 0.01)
+        XCTAssertEqual(z.centerY, 472.5, accuracy: 0.01)
+        XCTAssertEqual(z.width / z.height, 2048.0 / 945.0, accuracy: 0.001)
+    }
+
+    func testBurnedBarsAreCoveredAndCentred() {
+        let bars = FrameInsets(top: 0.12, bottom: 0.08)
+        guard let z = FillZoom.make(viewWidth: 2048, viewHeight: 945, videoWidth: 1920, videoHeight: 1080, bars: bars,
+                                    cover: true) else { return XCTFail() }
+        // Real area 1680 × 756 on screen: enlarged so both sides cover.
+        XCTAssertEqual(z.scale, max(2048.0 / 1680.0, 945.0 / 756.0), accuracy: 0.001)
+        // The real area sits 0.02 × 945 points below the centre: the view moves up by k times that.
+        XCTAssertEqual(z.centerY, 472.5 - z.scale * (0.02 * 945), accuracy: 0.01)
+    }
+
+    func testFitCropNeverShrinksAndNoSize() {
+        guard let z = FillZoom.make(viewWidth: 1000, viewHeight: 1000, videoWidth: 1920, videoHeight: 1080,
+                                    cover: false) else { return XCTFail() }
+        XCTAssertEqual(z.scale, 1, accuracy: 0.0001)
+        XCTAssertNil(FillZoom.make(viewWidth: 1000, viewHeight: 1000, videoWidth: 0, videoHeight: 1080, cover: true))
+    }
+}

@@ -317,7 +317,14 @@ final class NativeEngine: NSObject, PlayerEngine {
     func setFill(_ on: Bool) {
         filling = on
         if on { layerView.transform = .identity }
-        layerView.playerLayer.videoGravity = on ? .resizeAspectFill : .resizeAspect
+        // QBB2-65: a short smooth change, like the VLC side's spring.
+        let gravity: AVLayerVideoGravity = on ? .resizeAspectFill : .resizeAspect
+        guard layerView.playerLayer.videoGravity != gravity else { return }
+        CATransaction.begin()
+        CATransaction.setAnimationDuration(UIAccessibility.isReduceMotionEnabled ? 0 : 0.3)
+        CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeInEaseOut))
+        layerView.playerLayer.videoGravity = gravity
+        CATransaction.commit()
     }
 
     func captureFrame() async -> UIImage? {

@@ -2385,8 +2385,9 @@ final class PlayerController: ObservableObject {
     /// QBB2-13: fill the screen (edges cut) or fit the whole picture. Kept for the next films too. While filling,
     /// the black-bar crop rests; back to fit, it comes back when it is on.
     func setFill(_ on: Bool) {
-        guard PlaybackPrefs.shared.fillScreen != on else { return }
-        PlaybackPrefs.shared.fillScreen = on
+        // QBB2-65: always told to the engine, even when the setting already says so (the saved setting and what
+        // the engine draws must never drift apart and leave the button doing nothing).
+        if PlaybackPrefs.shared.fillScreen != on { PlaybackPrefs.shared.fillScreen = on }
         guard let e = engine else { return }
         if on {
             cropping = false

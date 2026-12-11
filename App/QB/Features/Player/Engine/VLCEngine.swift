@@ -29,14 +29,79 @@ enum VLCLayerGuard {
 final class VLCDrawView: UIView {
     private var lastSize: CGSize = .zero
     private var pending: [DispatchWorkItem] = []
-    /// QBB2-13: told when the size changes (rotation), so a fill is cut again to the new shape.
-    var onResize: (() -> Void)?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         backgroundColor = .black
         isUserInteractionEnabled = false
         autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        // QBB2-65: the fill enlarges VLC's own view inside this one; what goes past the screen is cut here.
+        clipsToBounds = true
+    }
+
+    /// QBB2-65: how VLC's view is enlarged (fill, or the black-bar crop). VLC always draws the whole frame fitted in
+    /// its view; this view makes that view bigger, same shape, and moves it so the real picture covers the screen.
+    /// Nil = the plain fit. Worked out again from this view's own size on every layout (rotation included).
+    struct Zoom: Equatable {
+        var video: CGSize
+        var bars: FrameInsets
+        var cover: Bool
+    }
+    private(set) var zoom: Zoom?
+
+    /// Where VLC's view goes for the current size and zoom.
+    private func contentPlace() -> (center: CGPoint, size: CGSize) {
+        let b = bounds.size
+        if let z = zoom, let f = FillZoom.make(viewWidth: Double(b.width), viewHeight: Double(b.height),
+                                               videoWidth: Double(z.video.width), videoHeight: Double(z.video.height),
+                                               bars: z.bars, cover: z.cover) {
+            return (CGPoint(x: f.centerX, y: f.centerY), CGSize(width: f.width, height: f.height))
+        }
+        return (CGPoint(x: b.width / 2, y: b.height / 2), b)
+    }
+
+    /// Places VLC's view(s) by bounds and centre (never `frame`, which a transform makes meaningless).
+    private func placeContent() {
+        let (c, sz) = contentPlace()
+        for sub in subviews {
+            if sub.bounds.size != sz { sub.bounds = CGRect(origin: .zero, size: sz) }
+            if sub.center != c { sub.center = c }
+        }
+    }
+
+    /// QBB2-65: a new zoom (nil = fit). Animated with a short spring: VLC's view takes its new size at once (VLC
+    /// draws for it), shown at its old place and size by a transform that then springs to nothing.
+    func setZoom(_ new: Zoom?, animated: Bool) {
+        guard new != zoom else { return }
+        zoom = new
+        guard UIApplication.shared.applicationState == .active, bounds.width > 0, bounds.height > 0 else {
+            setNeedsLayout()
+            return
+        }
+        let (c, sz) = contentPlace()
+        for sub in subviews {
+            let fromCenter = sub.center
+            let fromSize = sub.bounds.size
+            sub.layer.removeAllAnimations()
+            sub.transform = .identity
+            sub.bounds = CGRect(origin: .zero, size: sz)
+            sub.center = c
+            guard animated, !UIAccessibility.isReduceMotionEnabled, sz.width > 0, fromSize.width > 0 else { continue }
+            let s = fromSize.width / sz.width
+            sub.transform = CGAffineTransform(translationX: fromCenter.x - c.x, y: fromCenter.y - c.y).scaledBy(x: s, y: s)
+            UIView.animate(withDuration: 0.38, delay: 0, usingSpringWithDamping: 0.9, initialSpringVelocity: 0,
+                           options: [.allowUserInteraction, .beginFromCurrentState]) {
+                sub.transform = .identity
+            }
+        }
+        relayoutSoon()
+    }
+
+    override func didAddSubview(_ subview: UIView) {
+        super.didAddSubview(subview)
+        // VLC adds its view itself (its own autoresizing would size it by frame): placed by bounds/centre here.
+        subview.autoresizingMask = []
+        setNeedsLayout()
     }
 
     @available(*, unavailable)
@@ -48,10 +113,9 @@ final class VLCDrawView: UIView {
         // VLC's video thread may hold its view lock while waiting for the main thread: the whole app froze).
         // The return to the app lays them out again (cameBack → relayoutSoon).
         guard UIApplication.shared.applicationState == .active else { return }
-        for sub in subviews where sub.frame != bounds { sub.frame = bounds }
+        placeContent()
         if bounds.size != lastSize {
             lastSize = bounds.size
-            onResize?()
             relayoutSoon()
         }
     }
@@ -62,7 +126,8 @@ final class VLCDrawView: UIView {
             let w = DispatchWorkItem { [weak self] in
                 guard let self, self.window != nil, UIApplication.shared.applicationState == .active else { return }
                 func touch(_ v: UIView) { v.setNeedsLayout(); v.layoutIfNeeded(); v.subviews.forEach(touch) }
-                for s in self.subviews { s.frame = self.bounds; touch(s) }
+                self.placeContent()
+                for s in self.subviews { touch(s) }
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: w)
             return w
@@ -309,7 +374,8 @@ final class VLCEngine: PlayerEngine {
             // A new picture size (another stream of the file): its bars are looked for again.
             if lastVideoSize.width > 0, snap.videoSize.width > 0 { barTracker.reset() }
             lastVideoSize = snap.videoSize
-            if filling { applyFill(); watchBars(firstAfter: 1) }
+            applyZoom(animated: false)
+            if filling { watchBars(firstAfter: 1) }
         }
         if snap.videoSize.height > 0 { videoHeight = Int(snap.videoSize.height) }
         videoTracks = snap.videoTracks
@@ -645,89 +711,63 @@ final class VLCEngine: PlayerEngine {
     }
 
     /// Black bars inside the picture cut away (`contentShare` = share of the height that is real picture), nil puts
-    /// the full frame back. The picture keeps its shape (VLC crops to the picture's own proportions).
+    /// the full frame back. QBB2-65: done by enlarging VLC's view (as large as fits, centred), not libVLC's crop.
     func crop(contentShare: Double?) {
         guard !filling else { return }
-        let box = Unchecked(player)
-        let size = lastVideoSize
-        var ratio: String?
-        if let k = contentShare, size.width > 0, size.height > 0 {
-            ratio = "\(Int(size.width.rounded())):\(Int((size.height * k).rounded()))"
+        if let k = contentShare, k > 0.3, k < 1 {
+            barCropShare = k
+        } else {
+            barCropShare = nil
         }
-        commands.async {
-            if let ratio {
-                ratio.withCString { box.value.videoCropGeometry = UnsafeMutablePointer(mutating: $0) }
-            } else {
-                box.value.videoCropGeometry = nil
-            }
-            box.value.scaleFactor = 0
-        }
-        draw.relayoutSoon()
+        applyZoom(animated: true)
     }
 
+    /// The black-bar crop asked for while fitting (share of the height that is picture).
+    private var barCropShare: Double?
     private var filling = false
 
-    /// QBB2-13: VLC cuts the picture to the screen's shape, then fits it: the screen is filled with no stretching.
-    /// Off: the full picture again (the controller puts the black-bar crop back when that is on).
+    /// QBB2-13 / QBB2-65: fill the screen edge to edge, no stretching, centred cut; off: the whole picture again
+    /// (the controller puts the black-bar crop back when that is on). Done by enlarging VLC's drawing view inside
+    /// the player (which clips): libVLC's crop geometry, used before, was not applied by MobileVLCKit 3's iOS
+    /// output in landscape, so the bars stayed. Worked out again whenever the picture's size, the bars or the
+    /// screen's size change (rotation: the view's own layout).
     func setFill(_ on: Bool) {
         filling = on
-        draw.onResize = on ? { [weak self] in self?.applyFill() } : nil
-        applyFill()
+        if on { barCropShare = nil }
+        clearVLCCrop()
+        applyZoom(animated: true)
         // QBB2-20: bars burned into the film are looked for while filling (fit keeps the whole frame).
         if on { watchBars(firstAfter: 0.8) } else { barTask?.cancel(); barTask = nil }
     }
 
-    private func applyFill() {
+    /// No libVLC crop or aspect left over (an older build's crop could still be set on a reused player).
+    private func clearVLCCrop() {
         let box = Unchecked(player)
-        let ratio: String? = filling ? fillCrop() : nil
-        if filling && ratio == nil { return }   // no size yet: done on the first layout
         commands.async {
-            if let ratio {
-                ratio.withCString { box.value.videoCropGeometry = UnsafeMutablePointer(mutating: $0) }
-            } else {
-                box.value.videoCropGeometry = nil
-            }
+            box.value.videoCropGeometry = nil
             box.value.scaleFactor = 0
         }
-        draw.relayoutSoon()
     }
 
-    /// QBB2-20: the shape the picture must cover: the player's window (the player always fills the screen), which
-    /// is already landscape while the drawing view may still carry its old portrait size during the rotation (a fill
-    /// cut to the portrait shape left a narrow strip in the middle); the view's own size when it has no window yet.
-    private var fillTargetSize: CGSize {
-        if let w = draw.window?.bounds.size, w.width > 0, w.height > 0 {
-            let b = draw.bounds.size
-            // A view that is clearly the other way round from its window is mid-rotation: the window wins.
-            if b.width <= 0 || b.height <= 0 || (b.width > b.height) != (w.width > w.height) { return w }
-            return b
+    /// QBB2-65: VLC's view placed for fill / bar crop / plain fit. Without the picture's size yet: fit until it comes.
+    private func applyZoom(animated: Bool) {
+        let size = lastVideoSize
+        var zoom: VLCDrawView.Zoom?
+        if size.width > 0, size.height > 0 {
+            if filling {
+                zoom = VLCDrawView.Zoom(video: size, bars: barTracker.accepted, cover: true)
+            } else if let k = barCropShare {
+                let side = (1 - k) / 2
+                zoom = VLCDrawView.Zoom(video: size, bars: FrameInsets(top: side, bottom: side), cover: false)
+            }
         }
-        return draw.bounds.size
-    }
-
-    /// QBB2-20: VLC's crop for filling the screen with no black bars and no stretching: the exact centred pixel
-    /// window "WxH+X+Y" of the screen's shape inside the picture's real area (the frame without the bars burned
-    /// into it); before the picture's size is known, the screen's proportions "W:H" (VLC centres it). Nil without
-    /// a screen size. The cut drawn is kept (`shownCrop`) to place the next bar samples in the frame.
-    private func fillCrop() -> String? {
-        let screen = fillTargetSize
-        guard screen.width > 0, screen.height > 0 else { return nil }
-        let vw: Double = Double(lastVideoSize.width), vh: Double = Double(lastVideoSize.height)
-        guard let r = FillCropRect.make(screenWidth: Double(screen.width), screenHeight: Double(screen.height),
-                                        videoWidth: vw, videoHeight: vh, bars: barTracker.accepted) else {
-            shownCrop = nil
-            return "\(Int(screen.width.rounded())):\(Int(screen.height.rounded()))"
-        }
-        shownCrop = r
-        return r.geometry
+        draw.setZoom(zoom, animated: animated)
     }
 
     // MARK: QBB2-20: black bars burned into the film, cut away while filling
 
     /// The bars found so far (cut only once samples agree; picture in a bar gives it back).
     private var barTracker = BarTracker()
-    /// The pixel cut VLC draws now (nil = the whole frame).
-    private var shownCrop: FillCropRect?
     private var barTask: Task<Void, Never>?
     private var barSampling = false
 
@@ -760,15 +800,11 @@ final class VLCEngine: PlayerEngine {
         barSampling = true
         defer { barSampling = false }
         guard let cg = await snapshot(width: 256)?.cgImage else { return false }
-        // The sample is the whole frame, or (VLC can snapshot what it draws) the cut drawn now; anything else
-        // (a cut changed meanwhile) is not used.
+        // QBB2-65: VLC is no longer cropped: its snapshot is the whole frame. A copy of another shape (a size
+        // change meanwhile) is not used.
         let ratio: Double = Double(cg.width) / Double(max(1, cg.height))
-        var shown = FrameArea.whole
-        if abs(ratio / (vw / vh) - 1) > 0.02 {
-            guard let c = shownCrop, c.height > 0,
-                  abs(ratio / (Double(c.width) / Double(c.height)) - 1) <= 0.02 else { return true }
-            shown = c.area(videoWidth: vw, videoHeight: vh)
-        }
+        guard abs(ratio / (vw / vh) - 1) <= 0.02 else { return true }
+        let shown = FrameArea.whole
         let image = Unchecked(cg)
         let found: FrameInsets? = await Task.detached(priority: .utility) {
             VLCEngine.barInsets(image.value)
@@ -778,7 +814,7 @@ final class VLCEngine: PlayerEngine {
         if barTracker.feed(observed) {
             let a = barTracker.accepted
             NSLog("[QB vlc] fill: bars top %.3f bottom %.3f left %.3f right %.3f", a.top, a.bottom, a.left, a.right)
-            applyFill()
+            applyZoom(animated: true)
         }
         return true
     }

@@ -255,3 +255,53 @@ public struct FillCropRect: Equatable, Sendable {
         return FillCropRect(x: x, y: y, width: min(w, Int(vw)), height: min(h, Int(vh)))
     }
 }
+
+/// QBB2-65: where VLC's drawing view goes so the film fills (or, for the bar crop, fits) the screen. VLC always draws
+/// the whole frame fitted, centred, in its view; the view is made bigger (same shape as the screen) and moved so the
+/// picture's real area (the frame without its burned-in bars) covers the screen with no stretching, centred; the
+/// player clips the rest. Replaces libVLC's crop geometry, which MobileVLCKit 3's iOS output did not apply reliably.
+public struct FillZoom: Equatable, Sendable {
+    /// The drawing view's centre and size, in the player view's own points.
+    public var centerX: Double
+    public var centerY: Double
+    public var width: Double
+    public var height: Double
+    /// The enlargement (1 = the plain fit).
+    public var scale: Double
+
+    public init(centerX: Double, centerY: Double, width: Double, height: Double, scale: Double) {
+        self.centerX = centerX
+        self.centerY = centerY
+        self.width = width
+        self.height = height
+        self.scale = scale
+    }
+
+    /// The plain fit: the view as it is.
+    public static func identity(viewWidth vw: Double, viewHeight vh: Double) -> FillZoom {
+        FillZoom(centerX: vw / 2, centerY: vh / 2, width: vw, height: vh, scale: 1)
+    }
+
+    /// `cover` true: the real area covers the whole view (fill); false: the real area is as big as fits (bar crop).
+    /// Nil without a view or a video size. The enlargement is never under 1 and never over `maxScale`.
+    public static func make(viewWidth w: Double, viewHeight h: Double, videoWidth vw: Double, videoHeight vh: Double,
+                            bars: FrameInsets = .zero, cover: Bool, maxScale: Double = 3) -> FillZoom? {
+        guard w > 0, h > 0, vw > 0, vh > 0 else { return nil }
+        let a: Double = vw / vh
+        // The frame as VLC fits it, centred in the view.
+        let fw: Double = min(w, h * a)
+        let fh: Double = fw / a
+        let fx: Double = (w - fw) / 2, fy: Double = (h - fh) / 2
+        // The real area inside it (never under half the frame either way).
+        let l = min(max(0, bars.left), 0.25), r = min(max(0, bars.right), 0.25)
+        let t = min(max(0, bars.top), 0.25), b = min(max(0, bars.bottom), 0.25)
+        let rw: Double = fw * (1 - l - r), rh: Double = fh * (1 - t - b)
+        guard rw > 0, rh > 0 else { return nil }
+        let rcx: Double = fx + fw * l + rw / 2, rcy: Double = fy + fh * t + rh / 2
+        var k: Double = cover ? max(w / rw, h / rh) : min(w / rw, h / rh)
+        k = min(max(1, k), max(1, maxScale))
+        // Enlarged about the view's centre, then moved so the real area's centre lands on the view's centre.
+        let dx: Double = rcx - w / 2, dy: Double = rcy - h / 2
+        return FillZoom(centerX: w / 2 - k * dx, centerY: h / 2 - k * dy, width: w * k, height: h * k, scale: k)
+    }
+}
