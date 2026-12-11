@@ -576,14 +576,43 @@ final class PlayerController: ObservableObject {
     private func handOff(_ url: URL) -> Bool {
         guard let p = ExternalPlayers.preferred else { return false }
         let link = resolvedURLs[url] ?? url
-        let sub: URL? = {
-            // (QBB2-16: a SubSource file is not a link an outside player can open.)
-            if case .addon(let u) = subtitles.first(where: { $0.id == currentSubtitle })?.source, u.scheme != SubSource.scheme { return u }
-            return nil
-        }()
-        guard ExternalPlayers.open(p, stream: link, subtitle: sub) else { return false }
+        guard ExternalPlayers.open(p, stream: link, subtitle: handOffSubtitle) else { return false }
         handedOff = true
         return true
+    }
+
+    /// The add-on subtitle chosen now, as a link an outside player can open. (QBB2-16: a SubSource file is not one.)
+    private var handOffSubtitle: URL? {
+        if case .addon(let u) = subtitles.first(where: { $0.id == currentSubtitle })?.source, u.scheme != SubSource.scheme,
+           let sc = u.scheme?.lowercased(), sc == "http" || sc == "https" { return u }
+        return nil
+    }
+
+    /// QBB2-67: the playing film's link for an outside player: the source's resolved http(s) link. Nil for a
+    /// downloaded film (a file on the phone), the phone's own inside server, or before a source plays.
+    var externalLink: URL? {
+        if request.direct?.url.isFileURL == true { return nil }
+        guard let origin = engineOrigin ?? currentURL else { return nil }
+        let link = resolvedURLs[origin] ?? origin
+        guard !link.isFileURL, let sc = link.scheme?.lowercased(), sc == "http" || sc == "https" else { return nil }
+        let host = link.host?.lowercased() ?? ""
+        guard !host.isEmpty, host != "localhost", host != "127.0.0.1", host != "::1" else { return nil }
+        return link
+    }
+
+    /// QBB2-67: «فتح في مشغّل آخر» from the controls: our film pauses at its second (saved), then the link (and the
+    /// add-on subtitle chosen) goes to that player. The player here stays as it is, paused, for his return.
+    @discardableResult
+    func openExternally(_ p: ExternalPlayer) -> Bool {
+        guard let link = externalLink else { return false }
+        if isPlaying, let e = engine {
+            isPlaying = false
+            e.pause()
+            stall.reset()
+            buffering = false
+        }
+        savePosition(flush: true)
+        return ExternalPlayers.open(p, stream: link, subtitle: handOffSubtitle)
     }
 
     private func answer(_ name: String, _ streams: [AddonStream], of total: Int, round r: Int, addonID: String) {

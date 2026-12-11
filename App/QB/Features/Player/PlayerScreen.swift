@@ -522,6 +522,9 @@ struct PlayerScreen: View {
                 }
                 .accessibilityValue(player.pipActive ? "on" : "off")
             }
+            // QBB2-67: the film in an outside player (only when one is installed and the film is a web link, never
+            // a downloaded file). Plain items inside this glass capsule (no glass on glass).
+            externalPlayerItem
             if player.engineName == "AVPlayer" {
                 AirPlayButton()
                     .frame(width: 40, height: 36)
@@ -535,6 +538,38 @@ struct PlayerScreen: View {
         // and a press on any of them swells the whole body (iOS 26); the frosted capsule before.
         .glassSurface(Capsule(), style: .player, interactive: true) { PlayerChrome.glass(Capsule()) }
         .environment(\.layoutDirection, .leftToRight)
+    }
+
+    /// QBB2-67: one installed outside player: a tap opens the film there; several: a menu «فتح في …».
+    @ViewBuilder
+    private var externalPlayerItem: some View {
+        let outside = player.externalLink == nil ? [] : ExternalPlayer.allCases.filter(\.installed)
+        if outside.count == 1, let only = outside.first {
+            toolIcon("arrow.up.forward.app", label: L("فتح في مشغّل آخر"), id: "player.external") {
+                player.openExternally(only)
+            }
+            .accessibilityHint(L("فتح في %@", only.name))
+        } else if outside.count > 1 {
+            Menu {
+                ForEach(outside) { p in
+                    Button(L("فتح في %@", p.name)) {
+                        Haptics.press()
+                        player.openExternally(p)
+                    }
+                    .accessibilityIdentifier("player.external.\(p.rawValue)")
+                }
+            } label: {
+                Image(systemName: "arrow.up.forward.app")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 40, height: 36)
+                    .contentShape(Rectangle())
+            }
+            .menuStyle(.button)
+            .buttonStyle(FlatPressStyle(haptic: false))
+            .accessibilityLabel(L("فتح في مشغّل آخر"))
+            .accessibilityIdentifier("player.external")
+        }
     }
 
     private func toolIcon(_ icon: String, label: String, id: String, action: @escaping () -> Void) -> some View {
