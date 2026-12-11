@@ -11,7 +11,10 @@ struct HomeRow: View {
     var body: some View {
         let state = model.state(spec)
         VStack(alignment: .leading, spacing: Theme.headerGap) {
-            SectionHeader(title: spec.title, route: seeAll, id: spec.id)
+            // Mood rows have no header: the chosen chip above already says what they are.
+            if !spec.id.hasPrefix("mood-") {
+                SectionHeader(title: spec.title, route: seeAll, id: spec.id)
+            }
             ZStack(alignment: .topLeading) {
                 switch spec.style {
                 case .platforms:
