@@ -20,7 +20,7 @@ struct SimilarVibeRow: View {
             if items.count >= 3 {
                 VStack(alignment: .leading, spacing: 6) {
                     SectionHeader(title: L("بنفس الأجواء"))
-                    Text(L("مرتّبة حسب الكلمات المفتاحية والتصنيفات وتوصيات TMDB"))
+                    Text(L("أقرب الأعمال لهذا"))
                         .font(Typo.caption())
                         .foregroundStyle(Theme.text3)
                         .padding(.horizontal, Theme.pad)

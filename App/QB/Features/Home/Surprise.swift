@@ -58,7 +58,7 @@ struct SurpriseOverlay: View {
                             CardStack.shared.present(.title(item, source: "surprise|\(item.id)"))
                         }
                         .accessibilityIdentifier("surprise.watch")
-                        SecondaryButton(title: L("مرة ثانية"), icon: "dice.fill") { spin() }
+                        SecondaryButton(title: L("اقتراح ثاني"), icon: "dice.fill") { spin() }
                             .accessibilityIdentifier("surprise.again")
                     }
                     .padding(.horizontal, 24)

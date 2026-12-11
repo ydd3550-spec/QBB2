@@ -30,7 +30,7 @@ struct SourcesScreen: View {
                         Image(systemName: "info.circle.fill")
                             .font(.system(size: 15, weight: .semibold))
                             .foregroundStyle(Color(red: 0.98, green: 0.80, blue: 0.20))
-                        Text(L("أضف أي إضافة برابطها، وكل إضافة تنفع في اللي فيها: تشغيل أو قوائم أو ترجمة."))
+                        Text(L("أضف أي إضافة برابطها."))
                             .font(.system(size: 13, weight: .medium))
                             .foregroundStyle(Color(red: 0.98, green: 0.88, blue: 0.55))
                             .fixedSize(horizontal: false, vertical: true)
@@ -260,7 +260,7 @@ struct SourcesScreen: View {
             Text(L("ما أضفت أي مصدر بعد"))
                 .font(.system(size: 17, weight: .bold))
                 .foregroundStyle(Theme.text)
-            Text(L("أضف إضافة تشغيل برابطها عشان تقدر تشغّل الأفلام والمسلسلات."))
+            Text(L("أضف إضافة تشغيل برابطها."))
                 .font(Typo.secondary())
                 .foregroundStyle(Theme.text2)
                 .multilineTextAlignment(.center)
@@ -322,7 +322,7 @@ struct SourcesScreen: View {
                 ExploreRow(entry: e, installed: SuggestedAddons.isInstalled(e, in: store.items), index: i) { await store.install(e) }
                     .oledSurface(16)
             }
-            Text(L("التطبيق ما يضم أي إضافة تشغيل. أضف اللي تبيه برابطه من المثبتة."))
+            Text(L("ما فيه إضافات تشغيل. أضفها برابطها."))
                 .font(Typo.caption())
                 .foregroundStyle(Theme.text3)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -350,7 +350,7 @@ struct SourcesScreen: View {
                 }
             }
             .padding(.horizontal, Theme.pad)
-            Text(L("التطبيق يجرّب المصادر المفعّلة ويختار الأنسب بلغة العمل الأصلية."))
+            Text(L("يختار التطبيق أنسب مصدر تلقائيًا."))
                 .font(Typo.caption())
                 .foregroundStyle(Theme.text3)
                 .padding(.horizontal, Theme.pad)

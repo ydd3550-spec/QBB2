@@ -145,7 +145,7 @@ struct SearchFiltersSheet: View {
                     }
                 }
             }
-            Text(L("جودة 4K/HDR والدبلجة العربية ما تنعرف إلا بعد ما تفتح العمل، عشان كذا ما هي هنا."))
+            Text(L("الجودة والدبلجة تبان داخل صفحة العمل."))
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(Theme.text3)
                 .fixedSize(horizontal: false, vertical: true)

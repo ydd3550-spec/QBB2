@@ -1252,15 +1252,15 @@ struct PlayerScreen: View {
     /// One plain line: the sync is automatic; the button only syncs again now (item 42b).
     private var syncLine: String {
         switch player.syncState {
-        case .off: return L("المزامنة التلقائية موقفة. تقدر تعدّل التوقيت بيدك.")
+        case .off: return L("المزامنة موقفة. عدّل التوقيت بيدك.")
         case .listening: return L("جارٍ مطابقة الترجمة مع الكلام...")
         case .synced:
             let off = player.subtitleTiming.autoOffset
             guard abs(off) >= 0.05 else { return L("الترجمة مطابقة للكلام تلقائيًا.") }
             return L("تمت المطابقة (%@ ث)", "\u{2066}" + String(format: "%+.1f", off) + "\u{2069}")
         case .needsPlaying: return L("شغّل الفيلم عشان أطابق الترجمة مع الكلام.")
-        case .notAddonSubtitle: return L("المزامنة للترجمات الخارجية فقط. اختر ملف ترجمة من القائمة.")
-        case .unsure: return L("ما قدرت أتأكد من التوقيت هنا. عدّله بيدك أو أعد المزامنة.")
+        case .notAddonSubtitle: return L("اختر ترجمة خارجية أول.")
+        case .unsure: return L("ما ضبط التوقيت. عدّله بيدك.")
         case .idle: return L("تتطابق الترجمة مع الكلام تلقائيًا.")
         }
     }

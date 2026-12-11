@@ -56,7 +56,7 @@ struct SearchView: View {
                                    openFilters: { focused = false; showFilters = true },
                                    surprise: { Task { await surpriseMe() } })
                 if voice.denied || voice.unavailable {
-                    Text(voice.denied ? L("فعّل المايك والتعرّف على الكلام للتطبيق من الإعدادات عشان تبحث بصوتك.")
+                    Text(voice.denied ? L("فعّل المايك من إعدادات الجوال للبحث بالصوت.")
                                       : L("البحث بالصوت مو متاح بهاللغة على جهازك."))
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(Theme.text3)

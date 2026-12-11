@@ -30,9 +30,9 @@ struct DownloadsBanner: View {
     }
 
     private var content: (icon: String, text: String, id: String)? {
-        if !net.online { return ("wifi.slash", L("أنت بدون إنترنت · تقدر تشغّل اللي نزّلته مع ترجماته"), "downloads.offline") }
+        if !net.online { return ("wifi.slash", L("بدون نت · تنزيلاتك تشتغل"), "downloads.offline") }
         switch automation.hold {
-        case .some(.battery): return ("battery.25", L("وقّفنا التنزيلات لأن البطارية أقل من 15%، وترجع لحالها إذا شحنت"), "downloads.hold")
+        case .some(.battery): return ("battery.25", L("التنزيل موقف: البطارية أقل من 15%"), "downloads.hold")
         case .some(.cellular): return ("wifi", L("التنزيلات موقوفة لين ترجع على Wi-Fi"), "downloads.hold")
         case .none: return nil
         }
@@ -49,7 +49,7 @@ struct DownloadSwitches: View {
                 prefs.wifiOnly.toggle()
             }
             Divider().overlay(Theme.hairline).padding(.leading, 14)
-            line(L("تنزيل ذكي"), L("ينزّل الحلقتين الجايات من المسلسل اللي تتابعه ويحذف اللي خلصتها"), on: prefs.smart, id: "downloads.smart") {
+            line(L("تنزيل ذكي"), L("ينزّل الحلقات الجاية ويحذف اللي شفتها"), on: prefs.smart, id: "downloads.smart") {
                 prefs.smart.toggle()
             }
             Divider().overlay(Theme.hairline).padding(.leading, 14)

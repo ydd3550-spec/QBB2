@@ -43,7 +43,7 @@ struct SourceCompareSheet: View {
                     line(L("الصورة"), id: "result") { f in outcome(f.outcome) }
                 }
                 .padding(.vertical, 4)
-                Text(L("HDR والصوت هنا حسب اسم المصدر. وقت التشغيل يطلع لك فوق وش الملف فعلاً."))
+                Text(L("حسب اسم المصدر. الحقيقي يبان وقت التشغيل."))
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(Theme.text3)
                     .fixedSize(horizontal: false, vertical: true)

@@ -41,7 +41,7 @@ struct SubtitleServicesSection: View {
             .oledSurface(18)
             .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
             .padding(.horizontal, Theme.pad)
-            Text(L("مع مفتاح SubSource تلقى ترجمات عربية أكثر، خاصة للمسلسلات التركية. المفتاح مجاني ويبقى في جوالك فقط."))
+            Text(L("ترجمات عربية أكثر، خاصة التركي. المفتاح مجاني."))
                 .font(Typo.caption())
                 .foregroundStyle(Theme.text3)
                 .fixedSize(horizontal: false, vertical: true)

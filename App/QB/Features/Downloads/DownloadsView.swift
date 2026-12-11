@@ -37,7 +37,7 @@ struct DownloadsView: View {
                             .background(Circle().fill(Color.white.opacity(0.04)))
                             .padding(.bottom, 4)
                         Text(L("لا توجد تنزيلات بعد")).font(.system(size: 16, weight: .bold)).foregroundStyle(Theme.text)
-                        Text(L("قم بتنزيل الأفلام والحلقات من صفحة أي عمل للمشاهدة دون اتصال بالإنترنت."))
+                        Text(L("نزّل من صفحة أي فيلم أو حلقة."))
                             .font(.system(size: 13)).foregroundStyle(Theme.text3)
                             .multilineTextAlignment(.center)
                             .fixedSize(horizontal: false, vertical: true)

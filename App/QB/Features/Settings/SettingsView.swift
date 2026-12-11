@@ -158,7 +158,7 @@ struct SettingsView: View {
                                           selection: $prefs.sourceChoice, idPrefix: "settings.sourceChoice")
                                 if prefs.sourceChoice == .keyword {
                                     TextField("", text: $prefs.sourceWord,
-                                              prompt: Text(L("مثلاً: 4K أو اسم إضافة، و «-CAM» للاستبعاد")).foregroundColor(Theme.text3))
+                                              prompt: Text(L("مثلاً: 4K أو -CAM")).foregroundColor(Theme.text3))
                                         .font(.system(size: 14, weight: .medium))
                                         .foregroundStyle(Theme.text)
                                         .textInputAutocapitalization(.never)
@@ -184,8 +184,8 @@ struct SettingsView: View {
                                     .accessibilityIdentifier("settings.hdrFirst")
                             }
                             Text(HDRSupport.eligible
-                                 ? L("يقدّم مصادر MP4 و HLS اللي فيها HDR أو Dolby Vision عشان تشتغل HDR فعلي. ملفات MKV تبقى SDR.")
-                                 : L("جوالك أو شاشته ما تعرض HDR الحين (مثلاً وضع توفير الطاقة)، فالترتيب ما يتغير."))
+                                 ? L("يقدّم مصادر HDR. ملفات MKV تبقى عادية.")
+                                 : L("جوالك ما يعرض HDR الحين."))
                                 .readingFont(12, weight: .semibold, relativeTo: .caption)
                                 .foregroundStyle(Theme.text3)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -199,7 +199,7 @@ struct SettingsView: View {
                         }
                     }
                     group(L("الصوت")) {
-                        stackedRow(icon: "speaker.wave.2", title: L("لغة الصوت"), detail: L("الأصلي هو لغة العمل نفسه. المدبلج يظهر إذا كان عند إضافاتك.")) {
+                        stackedRow(icon: "speaker.wave.2", title: L("لغة الصوت"), detail: L("الأصلي = لغة العمل نفسه.")) {
                             Segmented(options: AudioPreference.allCases, title: { Self.audioTitle($0) }, selection: $prefs.audio, idPrefix: "settings.audio")
                         }
                         divider
@@ -344,7 +344,7 @@ struct SettingsView: View {
     }
 
     private var dataDetail: String {
-        L("تقريبًا %@ لكل ساعة.", prefs.data.perHour)
+        L("%@ بالساعة", prefs.data.perHour)
     }
 
     static func dataTitle(_ d: DataProfile) -> String {
@@ -366,9 +366,9 @@ struct SettingsView: View {
 
     private var sourceChoiceDetail: String {
         switch prefs.sourceChoice {
-        case .automatic: return L("التطبيق يختار أسرع مصدر يشتغل، ولو تعطل يجرب اللي بعده.")
-        case .manual: return L("تطلع لك قائمة المصادر وما يشتغل شي إلا لما تختار.")
-        case .keyword: return L("أول مصدر جاهز فيه كلمتك يشتغل، و«بدون CAM» أو «-CAM» تستبعد. لو ما لقينا خلال ثواني، يختار التطبيق بنفسه.")
+        case .automatic: return L("يختار أسرع مصدر يشتغل.")
+        case .manual: return L("تختار المصدر بنفسك.")
+        case .keyword: return L("يشغّل أول مصدر فيه كلمتك. «-CAM» تستبعد.")
         }
     }
 

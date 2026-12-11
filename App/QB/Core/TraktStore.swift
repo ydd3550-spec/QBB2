@@ -71,7 +71,7 @@ final class TraktStore: ObservableObject {
         if !secret.isEmpty { Keychain.write(secret, Account.secret) }
         guard let cid = Keychain.read(Account.clientID), !cid.isEmpty,
               let sec = Keychain.read(Account.secret), !sec.isEmpty else {
-            problem = L("اكتب Client ID و Client Secret من تطبيقك في Trakt")
+            problem = L("حط Client ID و Client Secret")
             return
         }
         problem = nil
@@ -90,7 +90,7 @@ final class TraktStore: ObservableObject {
         guard let req = Trakt.request("/oauth/device/code", method: "POST", clientID: clientID, body: body),
               let res = await send(req), res.1 == 200,
               let device = try? JSONDecoder().decode(Trakt.DeviceCode.self, from: res.0) else {
-            problem = L("ما قدرنا نبدأ الربط. تأكد من Client ID والإنترنت.")
+            problem = L("ما ضبط الربط. تأكد من المفتاح والنت.")
             status = .off
             return
         }
@@ -222,7 +222,7 @@ final class TraktStore: ObservableObject {
                let res = await send(r), res.1 == 201 || res.1 == 200 {
                 for e in push { synced.insert(e.key.id) }
             } else {
-                problem = L("ما قدرنا نرسل مشاهداتك لـ Trakt، بنحاول مرة ثانية بعدين")
+                problem = L("ما وصلت لـ Trakt، بنحاول بعدين")
             }
         }
         let finalSynced = synced

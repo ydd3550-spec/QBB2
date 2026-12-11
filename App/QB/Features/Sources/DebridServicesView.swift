@@ -29,7 +29,7 @@ struct DebridServicesSection: View {
             .oledSurface(18)
             .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
             .padding(.horizontal, Theme.pad)
-            Text(L("مع خدمة متصلة يشغّل التطبيق روابط التورنت من إضافاتك عبرها، الجاهز منها فقط."))
+            Text(L("تشغّل روابط التورنت الجاهزة عبر خدمتك."))
                 .font(Typo.caption())
                 .foregroundStyle(Theme.text3)
                 .fixedSize(horizontal: false, vertical: true)

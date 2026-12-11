@@ -103,7 +103,7 @@ struct TraktSection: View {
 
     private var signInForm: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(L("زامن اللي شفته مع حسابك في Trakt (الاتجاهين، وما ينحذف شي). أنشئ تطبيقك من trakt.tv/oauth/applications وحط فيه الرابط urn:ietf:wg:oauth:2.0:oob، وبعدين انسخ المفتاحين هنا."))
+            Text(L("زامن مشاهداتك مع Trakt. أنشئ تطبيقك هناك والصق المفتاحين."))
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(Theme.text2)
                 .fixedSize(horizontal: false, vertical: true)

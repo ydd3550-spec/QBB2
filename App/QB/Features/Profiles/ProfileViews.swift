@@ -446,7 +446,7 @@ private struct PINSetup: View {
                     Text(L("رمز الوالدين")).font(.system(size: 18, weight: .heavy)).foregroundStyle(Theme.text)
                     Spacer(minLength: 0)
                 }
-                Text(L("4 أرقام نطلبها عشان تطلع من ملف الأطفال. لو نسيته، الحل الوحيد تحذف التطبيق وتنزله من جديد، وهذا يمسح كل شيء."))
+                Text(L("4 أرقام للخروج من ملف الأطفال."))
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(Theme.text2)
                     .fixedSize(horizontal: false, vertical: true)

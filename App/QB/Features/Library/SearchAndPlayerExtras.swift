@@ -22,7 +22,7 @@ struct TrendingSearchesSection: View {
             if !items.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     SectionHeader(title: L("الأكثر رواجًا الآن"))
-                    Text(L("حسب شعبية TMDB اليوم مع الأعمال العربية، والأسهم مقارنة بآخر يوم فتحت فيه البحث"))
+                    Text(L("الأكثر بحثًا اليوم"))
                         .font(Typo.caption())
                         .foregroundStyle(Theme.text3)
                         .fixedSize(horizontal: false, vertical: true)

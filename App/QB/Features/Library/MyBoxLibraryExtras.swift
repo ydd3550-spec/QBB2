@@ -96,7 +96,7 @@ struct SmartCollectionsRow: View {
                     .font(Typo.caption()).foregroundStyle(Theme.text3)
                     .padding(.horizontal, Theme.pad)
             } else {
-                Text(L("أفلام أكشن وإثارة ورعب وغموض وجريمة وخيال علمي من قائمتك، تقييمها 6.5 وفوق وما شفتها."))
+                Text(L("أفلام حماس من قائمتك ما شفتها."))
                     .font(Typo.caption()).foregroundStyle(Theme.text3)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, Theme.pad)
@@ -132,7 +132,7 @@ struct SmartCollectionsRow: View {
             .scrollIndicators(.hidden)
             .frame(height: CGFloat(144))
             if list.isEmpty && !c.isManual {
-                Text(L("ما فيه أفلام تنطبق عليها الشروط في قائمتك الحين."))
+                Text(L("ما فيه أفلام مناسبة في قائمتك."))
                     .font(Typo.caption()).foregroundStyle(Theme.text3)
                     .padding(.horizontal, Theme.pad)
             }
@@ -452,7 +452,7 @@ struct WeeklyStatsCard: View {
                     }
                     .environment(\.layoutDirection, .leftToRight)
                 } else {
-                    Text(L("حط لنفسك عدد أفلام وحلقات تبي تخلصها هالسنة، وكل ما وصلت ربع الطريق تاخذ وسام."))
+                    Text(L("حدد هدفك لهالسنة."))
                         .font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.text2)
                         .fixedSize(horizontal: false, vertical: true)
                     Button {
