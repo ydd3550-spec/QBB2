@@ -82,7 +82,10 @@ struct RemoteImage: View {
             px = displayPx
         case .original(let scale):
             u = TMDBImage.originalURL(path, kind)
-            low = TMDBImage.url(path, kind, pixelWidth: Screen.pixels(imgW / 3))
+            let small = TMDBImage.url(path, kind, pixelWidth: Screen.pixels(imgW / 3))
+            // QBB2-44: faces have few sizes, so the "small" copy can be the full file itself (h632). Then it was
+            // shown as the first copy with the blur-up softening and never replaced: the blurry album photos.
+            low = small == u ? nil : small
             px = min(4096, Int((CGFloat(displayPx) * scale).rounded()))
         }
         return Plan(url: u, lowURL: low, pixel: px, lowPixel: max(64, displayPx / 3))

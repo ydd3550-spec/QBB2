@@ -148,8 +148,8 @@ struct PersonView: View {
     @ViewBuilder
     private func photos(_ p: PersonDetails) -> some View {
         if p.photos.count > 1 {
+            // QBB2-44: photos only, no album heading.
             VStack(alignment: .leading, spacing: Theme.headerGap) {
-                SectionHeader(title: L("ألبوم"))
                 ScrollView(.horizontal) {
                     LazyHStack(spacing: Theme.posterGap) {
                         ForEach(Array(p.photos.enumerated()), id: \.element.id) { i, img in
