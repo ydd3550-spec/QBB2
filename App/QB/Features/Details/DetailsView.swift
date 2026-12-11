@@ -721,9 +721,10 @@ private struct DetailsContent: View {
                         }
                         .padding(.horizontal, Theme.pad)
                     }
+                    let backdrops = EpisodeThumb.backdrops(item: item, details: model.details)
                     LazyVStack(alignment: .leading, spacing: 18) {
                         ForEach(eps) { ep in
-                            EpisodeRow(episode: ep,
+                            EpisodeRow(episode: ep, item: item, backdrops: backdrops,
                                        downloadKey: PlaybackKey(tmdbID: item.tmdbID, kind: item.kind, season: n, episode: ep.number),
                                        onPlay: {
                                            Haptics.press()
@@ -970,13 +971,19 @@ private struct SeasonDownloadTile: View {
 /// icon at the far side, then a short story (3 lines, with a translate button when it is in another language).
 private struct EpisodeRow: View {
     let episode: Episode
+    let item: MediaItem
+    /// QBB2-58: the title's backdrops, for an episode with no picture of its own.
+    let backdrops: [String]
     let downloadKey: PlaybackKey
     let onPlay: () -> Void
     let onDownload: () -> Void
     @StateObject private var text: TextTranslation
 
-    init(episode: Episode, downloadKey: PlaybackKey, onPlay: @escaping () -> Void, onDownload: @escaping () -> Void) {
+    init(episode: Episode, item: MediaItem, backdrops: [String], downloadKey: PlaybackKey,
+         onPlay: @escaping () -> Void, onDownload: @escaping () -> Void) {
         self.episode = episode
+        self.item = item
+        self.backdrops = backdrops
         self.downloadKey = downloadKey
         self.onPlay = onPlay
         self.onDownload = onDownload
@@ -992,14 +999,9 @@ private struct EpisodeRow: View {
                 Button(action: onPlay) {
                     HStack(spacing: 12) {
                         ZStack {
-                            RemoteImage(path: episode.stillPath, kind: .still, width: 128, height: 72, quality: .row)
-                                .frame(width: 128, height: 72)
-                                .background(Theme.placeholder)
-                                .overlay {
-                                    if episode.stillPath == nil {
-                                        Image(systemName: "film").font(.system(size: 18)).foregroundStyle(Theme.text3)
-                                    }
-                                }
+                            // QBB2-58: TMDB still, else the add-on's thumbnail, else a backdrop - never an empty box.
+                            EpisodeThumb(item: item, season: episode.season, episode: episode.number,
+                                         stillPath: episode.stillPath, backdrops: backdrops, width: 128, height: 72)
                             PlayCircle(size: 30)
                         }
                         .frame(width: 128, height: 72)

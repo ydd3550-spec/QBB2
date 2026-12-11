@@ -113,6 +113,21 @@ struct RemoteImage: View {
         _shownPixel = State(initialValue: hit != nil ? p.pixel : (lowHit != nil ? p.lowPixel : 0))
     }
 
+    /// QBB2-58: a picture from a full link that is not a TMDB path (an add-on's episode thumbnail), filling a
+    /// width x height frame; decoded to that frame's pixels, no small first copy.
+    init(url: URL?, width: CGFloat, height: CGFloat, mode: ContentMode = .fill) {
+        let px = Screen.pixels(max(width, height * 16 / 9))
+        let hit = url.flatMap { ImagePipeline.shared.cached($0, pixel: px) }
+        self.url = url
+        self.lowURL = nil
+        self.pixel = px
+        self.lowPixel = max(64, px / 3)
+        self.mode = mode
+        _image = State(initialValue: hit)
+        _shownURL = State(initialValue: hit != nil ? url : nil)
+        _shownPixel = State(initialValue: hit != nil ? px : 0)
+    }
+
     var body: some View {
         ZStack(alignment: topAligned ? .top : .center) {
             Color.clear

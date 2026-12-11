@@ -304,23 +304,56 @@ struct DetailsRatingsRow: View {
 /// IMDb rating from Cinemeta (keyless, already used by the app for lists), kept for the session. nil when none.
 @MainActor
 enum IMDbRating {
-    private static var cache: [String: String] = [:]
+    static func load(_ item: MediaItem) async -> String? { await CinemetaMeta.load(item)?.rating }
+}
 
-    static func load(_ item: MediaItem) async -> String? {
-        if let hit = cache[item.id] { return hit.isEmpty ? nil : hit }
+/// QBB2-58: what the title page takes from Cinemeta's meta (one keyless request per title, kept for the session,
+/// shared by everyone asking at the same time): the IMDb rating and each episode's thumbnail ("S:E" -> link).
+struct CinemetaInfo: Sendable {
+    let rating: String?
+    let thumbs: [String: URL]
+
+    func thumb(season: Int, episode: Int) -> URL? { thumbs["\(season):\(episode)"] }
+}
+
+@MainActor
+enum CinemetaMeta {
+    private static var cache: [String: Task<CinemetaInfo?, Never>] = [:]
+
+    static func load(_ item: MediaItem) async -> CinemetaInfo? {
+        if let t = cache[item.id] { return await t.value }
+        let t = Task<CinemetaInfo?, Never> { await fetch(item) }
+        cache[item.id] = t
+        let v = await t.value
+        if v == nil { cache[item.id] = nil }   // offline or a timeout: asked again next time
+        return v
+    }
+
+    private static func fetch(_ item: MediaItem) async -> CinemetaInfo? {
         guard let tmdb = AppState.current?.tmdb,
               let id = try? await tmdb.imdbID(item.kind, item.tmdbID), id.hasPrefix("tt"),
               let url = URL(string: "https://v3-cinemeta.strem.io/meta/\(item.kind == .movie ? "movie" : "series")/\(id).json")
         else { return nil }
         var req = URLRequest(url: url)
         req.timeoutInterval = 8
-        guard let (data, _) = try? await URLSession.shared.data(for: req),
-              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+        guard let (data, _) = try? await URLSession.shared.data(for: req) else { return nil }
+        return await Task.detached(priority: .utility) { CinemetaMeta.parse(data) }.value
+    }
+
+    nonisolated private static func parse(_ data: Data) -> CinemetaInfo? {
+        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let meta = obj["meta"] as? [String: Any] else { return nil }
         let raw = (meta["imdbRating"] as? String) ?? (meta["imdbRating"] as? Double).map { String(format: "%.1f", $0) }
-        let out = raw.flatMap { Double($0) }.flatMap { $0 > 0 ? String(format: "%.1f", $0) : nil }
-        cache[item.id] = out ?? ""
-        return out
+        let rating = raw.flatMap { Double($0) }.flatMap { $0 > 0 ? String(format: "%.1f", $0) : nil }
+        var thumbs: [String: URL] = [:]
+        for v in meta["videos"] as? [[String: Any]] ?? [] {
+            guard let s = (v["season"] as? Int) ?? (v["season"] as? String).flatMap({ Int($0) }),
+                  let e = (v["episode"] as? Int) ?? (v["number"] as? Int) ?? (v["episode"] as? String).flatMap({ Int($0) }),
+                  let t = v["thumbnail"] as? String, let u = URL(string: t), u.scheme?.hasPrefix("http") == true
+            else { continue }
+            thumbs["\(s):\(e)"] = u
+        }
+        return CinemetaInfo(rating: rating, thumbs: thumbs)
     }
 }
 
