@@ -36,7 +36,6 @@ struct PlayerScreen: View {
     /// glass pours into its list and back.
     @Namespace private var glassNS
     /// QBB2-19: the option pairs in the lists (fit/fill, size, style, auto sync) travel as a lens.
-    @StateObject private var choiceLens = LensTravel()
     /// QBB2-55: Wi-Fi or mobile data for the network pill (watched only while the player is on screen).
     @StateObject private var link = PlayerLinkWatch()
     @Namespace private var choiceNS
@@ -162,7 +161,7 @@ struct PlayerScreen: View {
                     .accessibilityHidden(true)
                 SourcesPanel(player: player, mode: panel == .download ? .download : .play, onClose: closePanel,
                              onPick: { row in picked(row) }, morph: panel == .sources ? glassNS : nil)
-                    .transition(Motion.reduceMotion ? .opacity : .move(edge: .trailing))
+                    .transition(Motion.reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))
                     .zIndex(4)
             }
         }
@@ -319,15 +318,20 @@ struct PlayerScreen: View {
         // QBB2-19: a list pours out of its chip on a spring that settles a little past its size (the web kit's
         // menu "neck"); the side panel keeps its firm slide.
         let isList: Bool = p == .audio || p == .subtitles || p == .settings
-        let anim: Animation = Motion.reduceMotion ? Motion.fade : (isList ? GlassMotion.pour : .spring(response: 0.24, dampingFraction: 1))
+        // QBB2-57: a list springs out of its own chip (scale + fade from the chip's point).
+        let anim: Animation = Motion.reduceMotion ? Motion.fade : (isList ? Self.listOpen : .spring(response: 0.24, dampingFraction: 1))
         withAnimation(anim) { panel = p }
     }
 
     private func closePanel() {
-        let anim: Animation = Motion.reduceMotion ? Motion.fade : (listOpen ? GlassMotion.fold : .timingCurve(0.55, 0, 0.3, 1, duration: 0.38))
+        let anim: Animation = Motion.reduceMotion ? Motion.fade : (listOpen ? Self.listClose : .timingCurve(0.55, 0, 0.3, 1, duration: 0.38))
         withAnimation(anim) { panel = nil }
         scheduleHide()
     }
+
+    /// QBB2-57: the lists' spring - out with a small settle, back in without one.
+    private static let listOpen: Animation = .spring(response: 0.34, dampingFraction: 0.8)
+    private static let listClose: Animation = .spring(response: 0.24, dampingFraction: 1)
 
     // MARK: controls visibility
 
@@ -713,8 +717,8 @@ struct PlayerScreen: View {
 
     private enum ListKind { case audio, subtitles, settings }
 
-    /// QBB2-20: compact (was 260): narrower lists, smaller rows and text.
-    private static let listWidth: CGFloat = 228
+    /// QBB2-20: compact (was 260): narrower lists, smaller rows and text. QBB2-57: 212.
+    private static let listWidth: CGFloat = 212
 
     /// The glassEffectID a list shares with the chip that opens it.
     private static func chipID(_ kind: ListKind) -> String {
@@ -740,33 +744,42 @@ struct PlayerScreen: View {
             rows = menu.pinned.count + (menu.others.isEmpty ? 0 : 1) + 1 + (noArabic ? 1 : 0) + quickChoices.count
                 + (damagedNote == nil ? 0 : 1)
         }
-        let onLeft = anchor.midX < screen.width / 2
-        let x0 = onLeft ? anchor.minX : anchor.maxX - Self.listWidth
-        let left = min(max(8, x0), max(8, screen.width - Self.listWidth - 8))
+        // QBB2-57: the list stands ABOVE its own chip and grows from it toward the screen's edge on that side
+        // (never toward the middle of the film): a chip left of centre puts the list's right edge on the chip's
+        // right edge, one right of centre its left edge on the chip's left edge. The chip's frame is only read
+        // here (it never depends on the list), so nothing measured goes back into the chips' layout.
+        let towardLeft = anchor.midX < screen.width / 2
+        let x0 = towardLeft ? anchor.maxX - Self.listWidth : anchor.minX
+        let left = min(max(16, x0), max(16, screen.width - Self.listWidth - 16))
         let extra = kind == .subtitles && subFolder == nil ? Self.subtitleControlsHeight : (kind == .settings ? Self.settingsHeight : 0)
         let content = CGFloat(rows) * (rowH + 4) + extra
         // QBB2-20: the list always fits ABOVE the bottom bar (its bottom 8 pt over the chip that opened it, never
         // over the chips, the time bar's labels or off the screen) and scrolls inside when it is longer.
-        let chrome: CGFloat = Self.listPad * 2 + Self.listHeader + 8
+        // QBB2-57: and never taller than two thirds of the screen, so the middle of the film stays clear.
+        let chrome: CGFloat = Self.listPad * 2 + 2 + Self.listHeader + 8
         let fromBottom = anchor.midY > screen.height / 2
         let room: CGFloat = fromBottom ? anchor.minY - 8 - 8 : screen.height - anchor.maxY - 8 - 8
-        let maxH = max(96, room - chrome)
+        let cap = min(room, (screen.height * 0.66).rounded())
+        let maxH = max(80, cap - chrome)
         let listH = min(content, maxH)
-        let panelH: CGFloat = kind == .audio && player.audioTracks.count <= 1 ? 96 : chrome + listH
+        let single = kind == .audio && player.audioTracks.count <= 1
+        let panelH: CGFloat = single ? chrome + 18 : chrome + listH
         // Below the middle: the list opens upward, its bottom just above the button.
         let top = fromBottom ? max(8, anchor.minY - 8 - panelH) : min(screen.height - 8 - panelH, anchor.maxY + 8)
         let unit = UnitPoint(x: (anchor.midX - left) / Self.listWidth, y: (anchor.midY - top) / max(1, panelH))
-        return list(kind: kind, listHeight: listH)
+        return list(kind: kind, listHeight: listH, scrolls: content > listH + 1)
             .environment(\.layoutDirection, direction)
             .frame(width: Self.listWidth, height: panelH, alignment: .top)
-            // QBB2-19: dark Liquid Glass with its chip's id (iOS 26), so the chip's glass becomes the list.
-            .glassSurface(RoundedRectangle(cornerRadius: 20, style: .continuous), style: .playerList,
+            // QBB2-19: dark Liquid Glass with its chip's id (iOS 26). QBB2-57: the only glass in the list - its rows,
+            // buttons and checks inside are plain.
+            .glassSurface(RoundedRectangle(cornerRadius: 18, style: .continuous), style: .playerList,
                           id: Self.chipID(kind), in: glassNS) {
-                PlayerChrome.list(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                PlayerChrome.list(RoundedRectangle(cornerRadius: 18, style: .continuous))
             }
             .modifier(FlatBeforeGlass())
             .position(x: left + Self.listWidth / 2, y: top + panelH / 2)
-            .transition(.pourOut(from: unit))
+            // QBB2-57: a spring scale + fade out of the chip's own point (Reduce Motion: a fade).
+            .transition(Motion.reduceMotion ? .opacity : .scale(scale: 0.5, anchor: unit).combined(with: .opacity))
             .zIndex(1)
     }
 
@@ -823,46 +836,45 @@ struct PlayerScreen: View {
     private var menu: (pinned: [SubtitleFolder], others: [SubtitleFolder]) { SubtitleMenu.top(folders) }
     private static let othersID = "__others"
 
-    /// QBB2-20: compact list metrics (rows 32 pt, 12 pt text, 10 pt padding, 26 pt header).
-    private static let rowHeight: CGFloat = 32
-    private static let listPad: CGFloat = 10
-    private static let listHeader: CGFloat = 26
+    /// QBB2-20: compact list metrics. QBB2-57: rows 30 pt, 12 pt text, 8 pt padding, 24 pt header.
+    private static let rowHeight: CGFloat = 30
+    private static let listPad: CGFloat = 8
+    private static let listHeader: CGFloat = 24
 
     @ViewBuilder
-    private func list(kind: ListKind, listHeight: CGFloat) -> some View {
+    private func list(kind: ListKind, listHeight: CGFloat, scrolls: Bool) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 if kind == .subtitles, subFolder != nil {
-                    PlayerRoundButton(icon: direction == .rightToLeft ? "chevron.right" : "chevron.left", size: 28, label: L("رجوع")) {
+                    listIconButton(direction == .rightToLeft ? "chevron.right" : "chevron.left", label: L("رجوع")) {
                         // A language inside "لغات أخرى" goes back to that list; the rest to the top.
                         let inOthers = menu.others.contains { $0.code == subFolder }
                         withAnimation(Motion.smoothOut(0.25)) { subFolder = inOthers ? Self.othersID : nil }
                     }
-                    .frame(width: 30, height: 30)
                     .accessibilityIdentifier("subs.folderBack")
                 }
                 Text(kind == .settings ? L("الإعدادات") : kind == .audio ? L("الصوت") : (subFolder.map { $0 == Self.othersID ? L("لغات أخرى") : folderTitle($0) } ?? L("الترجمة")))
-                    .font(.system(size: 14, weight: .bold))
+                    .font(.system(size: 13, weight: .bold))
                     .foregroundStyle(Theme.text)
                     .lineLimit(1)
                 Spacer()
-                PlayerRoundButton(icon: "xmark", size: 24, label: L("إغلاق")) { closePanel() }
-                    .frame(width: 26, height: 26)
+                listIconButton("xmark", label: L("إغلاق")) { closePanel() }
                     .accessibilityIdentifier(kind == .settings ? "player.settingsClose" : kind == .audio ? "player.audioClose" : "player.subtitlesClose")
             }
             .frame(height: Self.listHeader)
             if kind == .settings {
                 ScrollView(.vertical) {
                     settingsControls
+                        .padding(.bottom, scrolls ? 10 : 0)
                 }
-                .scrollIndicators(.never)
-                .scrollBounceBehavior(.basedOnSize)
-                .frame(height: listHeight)
+                .modifier(ListScroll(height: listHeight, scrolls: scrolls))
             } else if kind == .audio && player.audioTracks.count <= 1 {
                 Text(L("هذا الملف فيه صوت واحد"))
-                    .font(Typo.secondary())
+                    .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(Theme.text2)
-                    .padding(.vertical, 6)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .frame(height: 18)
             } else {
                 ScrollView(.vertical) {
                     VStack(spacing: 4) {
@@ -954,14 +966,32 @@ struct PlayerScreen: View {
                             subtitleControls
                         }
                     }
+                    .padding(.bottom, scrolls ? 10 : 0)
                 }
-                .scrollIndicators(.never)
-                .scrollBounceBehavior(.basedOnSize)
-                .frame(height: listHeight)
+                .modifier(ListScroll(height: listHeight, scrolls: scrolls))
             }
         }
         .padding(Self.listPad)
+        .padding(.top, 2)
         .screenID(kind == .settings ? "player.settingsSheet" : kind == .audio ? "player.audioSheet" : "player.subtitleSheet")
+    }
+
+    /// QBB2-57: a small plain icon button for a list's header (close, back): no glass of its own on the list's glass.
+    private func listIconButton(_ icon: String, label: String, action: @escaping () -> Void) -> some View {
+        Button {
+            Haptics.press()
+            action()
+        } label: {
+            Image(systemName: icon)
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(Theme.text)
+                .frame(width: 22, height: 22)
+                .background(Color.white.opacity(0.12), in: Circle())
+                .frame(width: 28, height: 28)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(FlatPressStyle(haptic: false))
+        .accessibilityLabel(label)
     }
 
     private func folderName(_ code: String) -> String {
@@ -1055,12 +1085,13 @@ struct PlayerScreen: View {
 
     // MARK: settings (QBB2-18, TryBox's الإعدادات): picture size, playback, the subtitle look
 
-    private static let settingsHeight: CGFloat = 470
+    /// QBB2-57: the settings' height (an estimate from the fixed rows below; only sizes the list, never measured).
+    private static let settingsHeight: CGFloat = 3 * 20 + 2 * 10 + 30 + 30 + (44 + 28 + 30 + 30 + 30 + 30 + 5 * 8) + 10
 
     private static let subtitleColors: [SubtitleSettings.TextColor] = [.white, .yellow, .cyan, .green]
 
     private var settingsControls: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             controlGroup(L("أبعاد الفيديو")) {
                 HStack(spacing: 4) {
                     choice(title: L("ملاءمة"), on: !prefs.fillScreen, id: "settings.fit", group: "fill") { player.setFill(false) }
@@ -1070,27 +1101,28 @@ struct PlayerScreen: View {
             controlGroup(L("التشغيل")) {
                 Toggle(isOn: $prefs.autoSkipIntro) {
                     Text(L("تخطي المقدمة تلقائيًا"))
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(Theme.text)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                 }
                 .tint(Theme.red)
-                .padding(.horizontal, 12)
+                .controlSize(.mini)
+                .padding(.horizontal, 10)
                 .frame(height: Self.rowHeight)
                 .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .accessibilityIdentifier("settings.autoSkipIntro")
             }
             controlGroup(L("مظهر الترجمة")) {
-                VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 8) {
                     subtitlePreview
-                    HStack(spacing: 12) {
+                    HStack(spacing: 10) {
                         ForEach(Array(Self.subtitleColors.enumerated()), id: \.element) { i, c in
                             colorDot(c, index: i)
                         }
                         Spacer(minLength: 0)
                     }
-                    .frame(height: 32)
+                    .frame(height: 28)
                     HStack(spacing: 4) {
                         ForEach(SubtitleSettings.Size.allCases, id: \.self) { size in
                             choice(title: sizeTitle(size), on: subtitlePrefs.settings.size == size, id: "settings.subSize.\(size.rawValue)", group: "settings.size") {
@@ -1122,7 +1154,7 @@ struct PlayerScreen: View {
     private var subtitlePreview: some View {
         let c = subtitlePrefs.settings.color.rgb
         let text = Text(L("هكذا ستظهر الترجمة"))
-            .font(.system(size: 16, weight: .semibold))
+            .font(.system(size: 14, weight: .semibold))
             .foregroundStyle(Color(red: c.r, green: c.g, blue: c.b))
             .lineLimit(1)
         return Group {
@@ -1143,7 +1175,7 @@ struct PlayerScreen: View {
             }
         }
         .frame(maxWidth: .infinity)
-        .frame(height: 52)
+        .frame(height: 44)
         .background(Color(white: 0.32), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .accessibilityIdentifier("settings.subPreview")
     }
@@ -1157,11 +1189,11 @@ struct PlayerScreen: View {
         } label: {
             Circle()
                 .fill(Color(red: v.r, green: v.g, blue: v.b))
-                .frame(width: 24, height: 24)
+                .frame(width: 20, height: 20)
                 .overlay(Circle().strokeBorder(Color.black.opacity(0.35), lineWidth: Theme.hair))
                 .padding(3)
                 .overlay(Circle().strokeBorder(Color.white, lineWidth: on ? 2 : 0))
-                .frame(width: 32, height: 32)
+                .frame(width: 28, height: 28)
                 .contentShape(Circle())
         }
         .buttonStyle(FlatPressStyle(haptic: false))
@@ -1173,19 +1205,21 @@ struct PlayerScreen: View {
     private func slider(_ title: String, value: Binding<Double>, range: ClosedRange<Double>, id: String) -> some View {
         HStack(spacing: 10) {
             Text(title)
-                .font(.system(size: 13, weight: .semibold))
+                .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(Theme.text2)
-                .frame(width: 56, alignment: .leading)
+                .frame(width: 52, alignment: .leading)
             Slider(value: value, in: range)
                 .tint(Theme.red)
+                .controlSize(.small)
                 .accessibilityIdentifier(id)
         }
-        .frame(height: 32)
+        .frame(height: 30)
     }
 
     // MARK: subtitle sync, size, style and timing
 
-    private static let subtitleControlsHeight: CGFloat = 5 * (8 + 16 + 6 + 36) + 8 + 40
+    /// QBB2-57: five groups (gap 8 + header 20 + row 30) + the hairline + the sync line (an estimate, never measured).
+    private static let subtitleControlsHeight: CGFloat = 5 * (8 + 20 + 30) + 8 + 38
 
     private var subtitleControls: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -1223,12 +1257,12 @@ struct PlayerScreen: View {
                     }
                     .disabled(subtitlePrefs.settings.textScale <= SubtitleSettings.scaleRange.lowerBound)
                     Text(verbatim: "\(Int((subtitlePrefs.settings.textScale * 100).rounded()))%")
-                        .font(Typo.mono(13))
+                        .font(Typo.mono(12))
                         .foregroundStyle(Theme.text)
                         .contentTransition(.numericText())
                         .animation(Motion.snappy, value: subtitlePrefs.settings.textScale)
                         .environment(\.layoutDirection, .leftToRight)
-                        .frame(width: 64, height: 36)
+                        .frame(width: 52, height: 30)
                         .accessibilityIdentifier("subs.font.scale")
                     timingButton(icon: "textformat.size.larger", title: L("أكبر"), id: "subs.font.larger") {
                         subtitlePrefs.settings.biggerText()
@@ -1249,13 +1283,13 @@ struct PlayerScreen: View {
                 HStack(spacing: 4) {
                     timingButton(icon: "minus", title: L("أبكر"), id: "subs.earlier") { player.subtitlesEarlier() }
                     Text(L("%@ ث", player.subtitleTiming.offsetLabel))
-                        .font(Typo.mono(13))
+                        .font(Typo.mono(12))
                         .foregroundStyle(Theme.text)
                         // QBB2-22: the number rolls to its new value right beside the button (no toast).
                         .contentTransition(.numericText())
                         .animation(Motion.snappy, value: player.subtitleTiming.offset)
                         .environment(\.layoutDirection, .leftToRight)
-                        .frame(width: 64, height: 36)
+                        .frame(width: 52, height: 30)
                         .accessibilityIdentifier("subs.offset")
                         .accessibilityValue(player.subtitleTiming.offsetLabel)
                     timingButton(icon: "plus", title: L("أخّر"), id: "subs.later") { player.subtitlesLater() }
@@ -1281,11 +1315,14 @@ struct PlayerScreen: View {
     }
 
     private func controlGroup<C: View>(_ title: String, @ViewBuilder content: () -> C) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        // QBB2-57: one header look for every group in every list: small, quiet, with a little room above.
+        VStack(alignment: .leading, spacing: 4) {
             Text(title)
-                .font(.system(size: 12, weight: .semibold))
+                .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(Theme.text3)
+                .lineLimit(1)
                 .frame(height: 16)
+                .padding(.horizontal, 2)
             content()
         }
     }
@@ -1306,35 +1343,27 @@ struct PlayerScreen: View {
         }
     }
 
-    /// One option of a small set (`group` names the set). QBB2-19 (Liquid Glass UI Tabs): the white face travels to
-    /// the new option, and on iOS 26 it is a clear lens that magnifies the label while it moves.
+    /// One option of a small set (`group` names the set): the white face slides to the new option. QBB2-57: no glass
+    /// lens any more (it was glass on the list's glass).
     private func choice(title: String, on: Bool, id: String, group: String, action: @escaping () -> Void) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
-        let white: Bool = on && !choiceLens.moving
+        let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
         return Button {
             Haptics.tick()
-            if !on { choiceLens.kick() }
-            withAnimation(choiceLens.moving ? GlassMotion.lens : Motion.snappy) { action() }
+            withAnimation(Motion.snappy) { action() }
         } label: {
             Text(title)
-                .font(.system(size: 13, weight: .semibold))
+                .font(.system(size: 12, weight: .semibold))
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
-                .foregroundStyle(white ? Color.black : Color.white)
-                .lensMagnified(on && choiceLens.moving)
+                .foregroundStyle(on ? Color.black : Color.white)
                 .frame(maxWidth: .infinity)
-                .frame(height: 32)
+                .frame(height: 30)
                 .background {
                     ZStack {
                         shape.fill(Color.white.opacity(0.08))
                         if on {
-                            shape.fill(Color.white).opacity(white ? 1 : 0).matchedGeometryEffect(id: "choice.\(group)", in: choiceNS)
+                            shape.fill(Color.white).matchedGeometryEffect(id: "choice.\(group)", in: choiceNS)
                         }
-                    }
-                }
-                .overlay {
-                    if on {
-                        GlassLens(shape: shape, on: choiceLens.moving).matchedGeometryEffect(id: "lens.\(group)", in: choiceNS)
                     }
                 }
                 .contentShape(shape)
@@ -1355,13 +1384,13 @@ struct PlayerScreen: View {
                     Image(systemName: icon).font(.system(size: 11, weight: .bold)).opacity(busy ? 0 : 1)
                     if busy { RingSpinner(size: 11) }
                 }
-                Text(title).font(.system(size: 13, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                Text(title).font(.system(size: 12, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
             }
             .foregroundStyle(.white)
             .frame(maxWidth: .infinity)
-            .frame(height: 32)
-            .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .frame(height: 30)
+            .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
         }
         .buttonStyle(FlatPressStyle(haptic: false))
         .accessibilityIdentifier(id)
@@ -1386,7 +1415,8 @@ struct PlayerScreen: View {
                 }
                 Spacer(minLength: 4)
                 // QBB2-19 (Liquid Glass UI Checkbox): the mark under a clear glass cap on iOS 26.
-                if on { GlassCheck(color: Color.black, size: CGFloat(12)) }
+                // QBB2-57: a plain check (no glass cap on the list's glass).
+                if on { Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)) }
             }
             .foregroundStyle(on ? Color.black : Color.white)
             .padding(.horizontal, 12)
@@ -1594,8 +1624,8 @@ struct SourcesPanel: View {
 
     var body: some View {
         GeometryReader { geo in
-            // QBB2-20: compact side panel (was 42 %, 300-400 pt).
-            let w = min(max(geo.size.width * 0.34, 260), 330)
+            // QBB2-20: compact side panel (was 42 %, 300-400 pt). QBB2-57: a little narrower again (240-300 pt).
+            let w = min(max(geo.size.width * 0.3, 240), 300)
             HStack(spacing: 0) {
                 if !onLeft { Spacer(minLength: 0) }
                 content
@@ -1655,19 +1685,32 @@ struct SourcesPanel: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .center, spacing: 8) {
                 Text(mode == .download ? L("اختر ملف التنزيل") : L("المصادر"))
-                    .font(.system(size: 16, weight: .bold))
+                    .font(.system(size: 14, weight: .bold))
                     .foregroundStyle(Theme.text)
                     .lineLimit(1)
                 Spacer()
                 if mode == .play { compareChip }
                 filterChip
-                PlayerRoundButton(icon: "xmark", size: 30, label: L("إغلاق")) { onClose() }
-                    .frame(width: 32, height: 32)
-                    .accessibilityIdentifier("player.sourcesClose")
+                // QBB2-57: a plain close (no glass button on the panel's glass).
+                Button {
+                    Haptics.press()
+                    onClose()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(Theme.text)
+                        .frame(width: 26, height: 26)
+                        .background(Color.white.opacity(0.12), in: Circle())
+                        .frame(width: 32, height: 32)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(FlatPressStyle(haptic: false))
+                .accessibilityLabel(L("إغلاق"))
+                .accessibilityIdentifier("player.sourcesClose")
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 14)
-            .padding(.bottom, 10)
+            .padding(.horizontal, 14)
+            .padding(.top, 10)
+            .padding(.bottom, 8)
 
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: 6) {
@@ -2173,5 +2216,30 @@ struct SubtitleOverlay: View {
             label
                 .shadow(color: .black.opacity(0.9), radius: 4, x: 0, y: 1)
         }
+    }
+}
+
+/// QBB2-57: a list's scrolling part: its fixed height (computed, never measured), a soft bounce, a scroll bar that
+/// shows itself once on opening, and a soft fade at its bottom edge when there is more to scroll.
+private struct ListScroll: ViewModifier {
+    let height: CGFloat
+    let scrolls: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .scrollIndicators(scrolls ? .automatic : .never)
+            .scrollIndicatorsFlash(onAppear: scrolls)
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(height: height)
+            .mask {
+                if scrolls {
+                    LinearGradient(stops: [.init(color: .black, location: 0),
+                                           .init(color: .black, location: 0.9),
+                                           .init(color: .clear, location: 1)],
+                                   startPoint: .top, endPoint: .bottom)
+                } else {
+                    Rectangle()
+                }
+            }
     }
 }
