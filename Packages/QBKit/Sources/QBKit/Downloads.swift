@@ -40,6 +40,8 @@ public struct DownloadList: Codable, Hashable, Sendable {
         public var attempts: Int? = nil
         /// QBB2-16: the subtitle files he picked in the download sheet, each its own file (nil in records saved before).
         public var subtitleFiles: [SavedSubtitle]? = nil
+        /// QBB2-46: why it stopped (shown on its row); nil while it runs or when nothing is known.
+        public var problem: DownloadProblem? = nil
 
         /// Every subtitle saved with it: the one older versions saved, then his picks.
         public var allSubtitles: [SavedSubtitle] {
@@ -76,7 +78,7 @@ public struct DownloadList: Codable, Hashable, Sendable {
     public func finished(for key: PlaybackKey) -> Record? { items.first { $0.key == key && $0.state == .done } }
 
     public mutating func started(_ id: String, fileName: String) {
-        update(id) { $0.state = .downloading; $0.fileName = fileName; $0.written = 0; $0.total = 0 }
+        update(id) { $0.state = .downloading; $0.fileName = fileName; $0.written = 0; $0.total = 0; $0.problem = nil }
     }
 
     /// Progress from the running file. It only moves forward (a late or repeated reading never pulls the bar back);
@@ -125,6 +127,7 @@ public struct DownloadList: Codable, Hashable, Sendable {
     public mutating func finish(_ id: String, bytes: Int64, fileName: String? = nil) {
         update(id) {
             $0.state = .done; $0.written = bytes; $0.total = bytes; $0.attempts = nil; $0.resumeFileName = nil
+            $0.problem = nil
             if let fileName { $0.fileName = fileName }
         }
     }
@@ -139,8 +142,14 @@ public struct DownloadList: Codable, Hashable, Sendable {
         return true
     }
 
-    public mutating func stop(_ id: String) {
-        update(id) { $0.state = .stopped }
+    /// Stopped; `problem` says why on its row (QBB2-46).
+    public mutating func stop(_ id: String, problem: DownloadProblem? = nil) {
+        update(id) { $0.state = .stopped; $0.problem = problem }
+    }
+
+    /// QBB2-46: looking for a fresh link for the same file; the bytes so far stay on screen until it is found.
+    public mutating func refinding(_ id: String) {
+        update(id) { $0.state = .finding; $0.problem = nil }
     }
 
     /// He picked this link (before the download starts).
@@ -150,12 +159,12 @@ public struct DownloadList: Codable, Hashable, Sendable {
 
     /// Paused by him; `resumeFile` is where it continues from (nil: it starts again from the first byte).
     public mutating func pause(_ id: String, resumeFile: String?) {
-        update(id) { $0.state = .paused; $0.resumeFileName = resumeFile }
+        update(id) { $0.state = .paused; $0.resumeFileName = resumeFile; $0.problem = nil }
     }
 
     /// Continues a paused or cut-off download (the bytes so far stay counted until the file reports again).
     public mutating func resume(_ id: String) {
-        update(id) { $0.state = .downloading }
+        update(id) { $0.state = .downloading; $0.problem = nil }
     }
 
     public mutating func clearResume(_ id: String) {
@@ -163,7 +172,7 @@ public struct DownloadList: Codable, Hashable, Sendable {
     }
 
     public mutating func restart(_ id: String) {
-        update(id) { $0.state = .finding; $0.written = 0; $0.total = 0 }
+        update(id) { $0.state = .finding; $0.written = 0; $0.total = 0; $0.problem = nil }
     }
 
     public mutating func remove(_ id: String) {

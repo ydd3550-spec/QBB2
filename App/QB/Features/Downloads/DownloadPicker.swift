@@ -2,10 +2,11 @@ import SwiftUI
 import QBKit
 
 /// The download sheet (QBB2-16, from his reference recording): "تنزيل" and the episode, then "تنزيل الترجمات" (a
-/// language list → that language's files, numbered, any number picked, in any languages), then "اختر الجودة للتنزيل"
-/// (Auto, 4K, 1080p, 720p, 480p): a tap starts the film and saves the subtitles he picked (none picked: the film
-/// only). Under them every file of the title stays listed (item 11), grouped 4K, 1080p, 720p, lower. Nothing is
-/// downloaded until he taps.
+/// language list → that language's files, numbered, any number picked, in any languages), then "اختر الجودة للتنزيل".
+/// QBB2-48: two steps. Step 1 is the qualities only (تلقائي, 4K, 1080p, 720p, 480p; one with no file is greyed out):
+/// تلقائي starts the best file at once; any other opens step 2, that quality's files only (size, sound, add-on,
+/// الأفضل / DV / HDR), and a tap there starts that file. A back button returns to step 1. The long "كل الملفات" list
+/// under the qualities is gone. Nothing is downloaded until he taps.
 struct DownloadPicker: View {
     let item: MediaItem
     let season: Int?
@@ -17,19 +18,17 @@ struct DownloadPicker: View {
     @EnvironmentObject private var app: AppState
     @ObservedObject private var prefs = PlaybackPrefs.shared
     @State private var rows: [SourceRow]?
-    @State private var only4K = false
     @State private var page: Page = .main
     /// Every subtitle file for this film or episode (SubSource first, then his subtitle add-ons); nil while asked.
     @State private var subs: [AddonSubtitle]?
     @State private var picks = DownloadSubtitles.Selection()
-    @State private var shakes: [DownloadQuality: Int] = [:]
     /// QBB2-25: تنزيل الموسم كامل is looking up the season's episodes; and its shakes when nothing could start.
     @State private var seasonBusy = false
     @State private var seasonShakes = 0
     /// QBB2-25: the source search runs again (the retry pill).
     @State private var searchRound = 0
 
-    private enum Page: Equatable { case main, languages, files(String) }
+    private enum Page: Equatable { case main, quality(DownloadQuality), languages, files(String) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -38,6 +37,7 @@ struct DownloadPicker: View {
                 VStack(alignment: .leading, spacing: 6) {
                     switch page {
                     case .main: mainPage
+                    case .quality(let q): qualityPage(q)
                     case .languages: languagesPage
                     case .files(let code): filesPage(code)
                     }
@@ -64,6 +64,7 @@ struct DownloadPicker: View {
     private var pageID: String {
         switch page {
         case .main: "main"
+        case .quality(let q): "quality.\(q.rawValue)"
         case .languages: "languages"
         case .files(let c): "files.\(c)"
         }
@@ -79,10 +80,10 @@ struct DownloadPicker: View {
                     if case .files = page { page = .languages } else { page = .main }
                 }
                 .accessibilityLabel(L("رجوع"))
-                .accessibilityIdentifier("download.subtitles.back")
+                .accessibilityIdentifier(isQualityPage ? "download.quality.back" : "download.subtitles.back")
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(page == .main ? L("تنزيل") : L("تنزيل الترجمات"))
+                Text(title)
                     .font(.system(size: 18, weight: .bold)).foregroundStyle(Theme.text)
                 Text(episodeLine)
                     .font(Typo.secondary()).foregroundStyle(Theme.text2)
@@ -98,6 +99,23 @@ struct DownloadPicker: View {
         .padding(.bottom, 12)
     }
 
+    private var isQualityPage: Bool {
+        if case .quality = page { return true }
+        return false
+    }
+
+    private var title: String {
+        switch page {
+        case .main: L("تنزيل")
+        case .quality(let q): L("تنزيل") + " · " + qualityName(q)
+        case .languages, .files: L("تنزيل الترجمات")
+        }
+    }
+
+    private func qualityName(_ q: DownloadQuality) -> String {
+        q == .auto ? L("تلقائي (Auto)") : (q == .hd ? L("720p خفيف") : q.title)
+    }
+
     /// "S1 E1 · <episode name>" (the film's title for a film).
     private var episodeLine: String {
         guard let s = season, let e = episode else { return item.title }
@@ -109,11 +127,7 @@ struct DownloadPicker: View {
 
     @ViewBuilder
     private var mainPage: some View {
-        subtitlesRow
-        Text(L("اختر الجودة للتنزيل"))
-            .font(.system(size: 12, weight: .semibold))
-            .foregroundStyle(Theme.text3)
-            .padding(.top, 14)
+        // QBB2-49: step 1 is the qualities only (his OK, 20:56): no subtitle row, no label, no whole-season row.
         // QBB2-25: the qualities as one group (each row keeps its own identifier).
         VStack(alignment: .leading, spacing: 6) {
             ForEach(DownloadQuality.allCases, id: \.self) { q in
@@ -122,8 +136,33 @@ struct DownloadPicker: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("downloads.quality")
-        if season != nil { seasonRow }
-        allFiles
+        if let rows, rows.isEmpty { noSources }
+    }
+
+    /// No file in his add-ons (or they did not answer): one line and a retry.
+    @ViewBuilder
+    private var noSources: some View {
+        Text(L("لا توجد مصادر لهذا العنوان في إضافاتك"))
+            .font(Typo.secondary())
+            .foregroundStyle(Theme.text2)
+            .padding(.top, 12)
+            .accessibilityIdentifier("download.none")
+        // QBB2-25: a slow add-on or a dropped connection: ask again from here.
+        Button {
+            Haptics.tick()
+            self.rows = nil
+            searchRound += 1
+        } label: {
+            Label(L("إعادة المحاولة"), systemImage: "arrow.clockwise")
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 14)
+                .frame(height: 34)
+                .background(Color.white.opacity(0.1), in: Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(FlatPressStyle(haptic: false))
+        .accessibilityIdentifier("download.retry")
     }
 
     private var subtitlesRow: some View {
@@ -168,10 +207,18 @@ struct DownloadPicker: View {
             .monospacedDigit()
     }
 
-    /// One quality: its best link starts at once with his picked subtitles. None of that size: the row says so
-    /// inside itself and shakes (no toast).
+    /// The files of one quality, best first (all of them for تلقائي).
+    private func files(_ q: DownloadQuality) -> [SourceRow] {
+        guard let rows else { return [] }
+        guard let tier = q.tier else { return rows }
+        return rows.filter { $0.tier == tier }
+    }
+
+    /// Step 1: one quality. تلقائي starts the best file at once; another opens its files (step 2). None of that
+    /// quality: greyed out with a short line, and it does nothing.
     private func qualityRow(_ q: DownloadQuality) -> some View {
         let pick = rows.flatMap { q.pick($0, profile: prefs.data) }
+        let count = files(q).count
         let missing = rows != nil && pick == nil
         // QBB2-25: no size from the add-on: a guess from the length ("≈", marked as a guess).
         let guess: String? = {
@@ -182,20 +229,22 @@ struct DownloadPicker: View {
         let caption: String? = {
             if missing { return L("ما فيه ملف بهذه الجودة") }
             guard let r = pick else { return guess }
-            return [r.qualityLabel, r.size.map { ByteSize.text($0) } ?? guess, r.addonName].compactMap { $0 }.joined(separator: " · ")
+            let size = r.size.map { ByteSize.text($0) } ?? guess
+            if q == .auto { return [r.qualityLabel, size].compactMap { $0 }.joined(separator: " · ") }
+            return [size, L("المصادر: %@", "\(count)")].compactMap { $0 }.joined(separator: " · ")
         }()
         return Button {
-            guard let rows else { return }
-            guard let r = q.pick(rows, profile: prefs.data) else {
-                Haptics.error()
-                shakes[q, default: 0] += 1
-                return
+            guard rows != nil, let r = pick else { return }
+            if q == .auto {
+                start(r)
+            } else {
+                Haptics.tick()
+                page = .quality(q)
             }
-            start(r)
         } label: {
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(q == .auto ? L("تلقائي (Auto)") : (q == .hd ? L("720p خفيف") : q.title)).font(.system(size: 15, weight: .bold))
+                    Text(qualityName(q)).font(.system(size: 15, weight: .bold))
                     if let caption {
                         Text(caption)
                             .font(.system(size: 12, weight: .medium))
@@ -206,8 +255,12 @@ struct DownloadPicker: View {
                 Spacer(minLength: 6)
                 if rows == nil {
                     RingSpinner(size: 18)
+                } else if missing {
+                    Image(systemName: "nosign").font(.system(size: 16, weight: .semibold))
+                } else if q == .auto {
+                    Image(systemName: "arrow.down.circle").font(.system(size: 18, weight: .semibold))
                 } else {
-                    Image(systemName: missing ? "nosign" : "arrow.down.circle").font(.system(size: 18, weight: .semibold))
+                    Image(systemName: "chevron.forward").font(.system(size: 13, weight: .bold))
                 }
             }
             .foregroundStyle(missing ? Theme.text3 : .white)
@@ -218,20 +271,38 @@ struct DownloadPicker: View {
             .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
         .buttonStyle(FlatPressStyle(haptic: false))
-        .shake(shakes[q] ?? 0)
+        .disabled(rows == nil || missing)
         .accessibilityValue(rows == nil ? "loading" : (missing ? "none" : "ready"))
+    }
+
+    // MARK: step 2: the files of one quality (QBB2-48)
+
+    @ViewBuilder
+    private func qualityPage(_ q: DownloadQuality) -> some View {
+        let list = files(q)
+        let best = rows.flatMap { q.pick($0, profile: prefs.data) }
+        if list.isEmpty {
+            Text(L("ما فيه ملف بهذه الجودة"))
+                .font(Typo.secondary())
+                .foregroundStyle(Theme.text2)
+                .padding(.top, 12)
+        } else {
+            Text(L("اختر ملف للتنزيل"))
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Theme.text3)
+                .padding(.bottom, 4)
+            ForEach(Array(list.enumerated()), id: \.element.id) { j, r in
+                row(r, best: r.id == best?.id).accessibilityIdentifier("download.source.\(j)")
+            }
+        }
     }
 
     private func start(_ r: SourceRow) {
         Haptics.confirm()
-        var chosen = picks.files(in: subs ?? [])
-        // QBB2-25: none picked: the best-matching Arabic file comes along (his switch; on by default).
-        let auto = chosen.isEmpty && DownloadPrefs.shared.autoArabic
-        if auto, let subs, let best = DownloadSubtitles.bestArabic(subs, fileName: r.stream.fileName ?? r.url.lastPathComponent) {
-            chosen = [best]
-        }
+        // QBB2-49: only the subtitles he picked come along (no automatic Arabic file any more).
+        let chosen = picks.files(in: subs ?? [])
         DownloadManager.shared.start(item: item, season: season, episode: episode, episodeName: episodeName, row: r,
-                                     subtitles: chosen, findArabic: auto && subs == nil)
+                                     subtitles: chosen)
         onDone()
     }
 
@@ -284,74 +355,6 @@ struct DownloadPicker: View {
         .accessibilityValue(seasonBusy ? "loading" : "ready")
     }
 
-    // MARK: every file (item 11)
-
-    @ViewBuilder
-    private var allFiles: some View {
-        HStack {
-            Text(L("كل الملفات"))
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(Theme.text3)
-            Spacer()
-            Button {
-                Haptics.tick()
-                withAnimation(Motion.fade) { only4K.toggle() }
-            } label: {
-                Text(L("4K فقط"))
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(only4K ? Color.black : Color.white)
-                    .padding(.horizontal, 10)
-                    .frame(height: 28)
-                    .background(only4K ? Color.white : Color.white.opacity(0.1), in: Capsule())
-            }
-            .buttonStyle(FlatPressStyle(haptic: false))
-        }
-        .padding(.top, 14)
-        if let rows {
-            let groups = SourceList.groups(only4K ? rows.filter { $0.tier == .uhd } : rows, profile: prefs.data)
-            if groups.isEmpty {
-                Text(rows.isEmpty ? L("لا توجد مصادر لهذا العنوان في إضافاتك") : L("ما فيه مصدر 4K لهذا العنوان"))
-                    .font(Typo.secondary())
-                    .foregroundStyle(Theme.text2)
-                    .padding(.top, 12)
-                    .accessibilityIdentifier("download.none")
-                if rows.isEmpty {
-                    // QBB2-25: a slow add-on or a dropped connection: ask again from here.
-                    Button {
-                        Haptics.tick()
-                        self.rows = nil
-                        searchRound += 1
-                    } label: {
-                        Label(L("إعادة المحاولة"), systemImage: "arrow.clockwise")
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 14)
-                            .frame(height: 34)
-                            .background(Color.white.opacity(0.1), in: Capsule())
-                            .contentShape(Capsule())
-                    }
-                    .buttonStyle(FlatPressStyle(haptic: false))
-                    .accessibilityIdentifier("download.retry")
-                }
-            }
-            ForEach(Array(groups.enumerated()), id: \.element.id) { k, g in
-                Text(g.tier.label ?? L("أقل"))
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Theme.text3)
-                    .padding(.top, 8)
-                ForEach(Array(g.rows.enumerated()), id: \.element.id) { j, r in
-                    row(r).accessibilityIdentifier("download.source.\(k).\(j)")
-                }
-            }
-        } else {
-            HStack(spacing: 10) {
-                RingSpinner(size: 20)
-                Text(L("جارٍ البحث...")).font(Typo.secondary()).foregroundStyle(Theme.text2)
-            }
-            .padding(.top, 12)
-        }
-    }
-
     private func audioText(_ r: SourceRow) -> String? {
         switch SourceAudio.of(r, original: item.originalLanguage) {
         case .original: return L("الصوت الأصلي")
@@ -361,7 +364,8 @@ struct DownloadPicker: View {
         }
     }
 
-    private func row(_ r: SourceRow) -> some View {
+    /// One file: quality, الأفضل / DV / HDR, then size, sound and add-on. A tap starts it.
+    private func row(_ r: SourceRow, best: Bool) -> some View {
         let parts = [r.size.map { ByteSize.text($0) }, audioText(r), r.addonName].compactMap { $0 }
         return Button {
             start(r)
@@ -370,7 +374,7 @@ struct DownloadPicker: View {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 6) {
                         Text(r.qualityLabel ?? L("جودة غير معروفة")).font(.system(size: 15, weight: .bold))
-                        if r.best {
+                        if best {
                             Text(L("الأفضل"))
                                 .font(.system(size: 10, weight: .bold))
                                 .foregroundStyle(.black)

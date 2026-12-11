@@ -550,13 +550,10 @@ final class QBUITests: XCTestCase {
         tap("tab.downloads")
         wait("downloads.empty")
         shot("downloads")
-        // QBB2-25: the smart-download switch flips and flips back (left as it was).
-        wait("downloads.smart")
-        let smartWas = value("downloads.smart")
-        tap("downloads.smart")
-        XCTAssertNotEqual(waitValue("downloads.smart", 3) { $0 != smartWas }, smartWas)
-        tap("downloads.smart")
-        XCTAssertEqual(waitValue("downloads.smart", 3) { $0 == smartWas }, smartWas)
+        // QBB2-49: the page is the list only (no switches card).
+        XCTAssertFalse(el("downloads.smart").exists)
+        XCTAssertFalse(el("downloads.wifiOnly").exists)
+        XCTAssertFalse(el("downloads.autoArabic").exists)
 
         // Tab reselect returns home to its first page.
         tap("tab.home")
@@ -1234,6 +1231,11 @@ final class QBUITests: XCTestCase {
 
         // Download: the button fills a ring, then a check.
         tap("details.download")
+        // QBB2-48: the sheet's step 1: تلقائي starts the best file at once.
+        if el("download.quality.auto").waitForExistence(timeout: 10) {
+            _ = waitValue("download.quality.auto", 60) { $0 != "loading" }
+            tap("download.quality.auto")
+        }
         let saved = waitValue("details.download", 120) { $0 == "done" }
         XCTAssertEqual(saved, "done", "the film is saved on the phone")
         XCTAssertEqual(el("details.play").frame, playFrame, "Play did not move")

@@ -82,6 +82,9 @@ final class DownloadManager: ObservableObject {
     private var pausing: Set<String> = []
     private var continueAfterPause: Set<String> = []
     private var restartsSeen: Set<Int> = []
+    /// QBB2-46: downloads he tapped to go on (or picked a fresh link for): starting again from 0 is his choice
+    /// there. Any other try never goes back to 0 after a real part of the film (it stops and says why).
+    private var allowRestart: Set<String> = []
     /// QBB2-16: the subtitle files he picked for each running download and how each went (this launch only).
     private var subJobs: [String: DownloadSubtitles.Jobs] = [:]
     private var ticker: Timer?
@@ -211,8 +214,6 @@ final class DownloadManager: ObservableObject {
             copy.choose(id, source: found.url, headers: [:], label: nil)
             self.list = copy
             self.begin(id, ext: found.ext, sizeHint: nil)
-            // QBB2-25: the matching Arabic subtitle comes along (his switch, on by default).
-            if DownloadPrefs.shared.autoArabic { self.addArabic(id, fileName: found.url.lastPathComponent, addons: addons, tmdb: tmdb) }
         }
         finders[id] = finder
         watchFinding(id, failed: failed)
@@ -220,8 +221,7 @@ final class DownloadManager: ObservableObject {
 
     /// Starts the download of the file he picked (item 11): no automatic choice. QBB2-16: only the subtitle files he
     /// picked in the download sheet are saved with it (none picked: the film only); they never hold the film back.
-    func start(item: MediaItem, season: Int?, episode: Int?, episodeName: String?, row: SourceRow, subtitles: [AddonSubtitle] = [],
-               findArabic: Bool = false) {
+    func start(item: MediaItem, season: Int?, episode: Int?, episodeName: String?, row: SourceRow, subtitles: [AddonSubtitle] = []) {
         let key = PlaybackKey(tmdbID: item.tmdbID, kind: item.kind, season: season, episode: episode)
         if let r = list.record(for: key), r.state == .done || r.state == .downloading { return }
         DownloadAutomation.shared.askNoticeOnce()
@@ -229,32 +229,19 @@ final class DownloadManager: ObservableObject {
         var copy = list
         let id = copy.add(item: item, season: season, episode: episode, episodeName: episodeName)
         copy.restart(id)
-        let label = [row.qualityLabel, row.size.map { ByteSize.text($0) }, row.addonName].compactMap { $0 }.joined(separator: " · ")
-        copy.choose(id, source: row.url, headers: row.stream.headers, label: label)
+        copy.choose(id, source: row.url, headers: row.stream.headers, label: Self.label(row))
         list = copy
         // The film starts at once; his picked subtitles come alongside (never hold the film at "preparing").
         begin(id, ext: DownloadFile.ext(url: row.url, contentType: nil), sizeHint: row.size)
         if !subtitles.isEmpty {
             subJobs[id] = DownloadSubtitles.Jobs(subtitles)
             for s in subtitles { Task { [weak self] in await self?.savePicked(id: id, s) } }
-        } else if findArabic, let app = AppState.current {
-            // QBB2-25: he picked none and the sheet's list had not come yet: the best Arabic file is looked up here.
-            addArabic(id, fileName: row.stream.fileName ?? row.url.lastPathComponent, addons: app.addons.enabled, tmdb: app.tmdb)
         }
     }
 
-    /// QBB2-25: looks up this download's subtitle files and saves the Arabic one that best matches the film file's
-    /// name (none Arabic: nothing). Runs beside the film; never holds it.
-    private func addArabic(_ id: String, fileName: String?, addons: [InstalledAddon], tmdb: TMDBClient) {
-        guard let r = list.record(id) else { return }
-        Task { [weak self] in
-            let subs = await Self.subtitleChoices(item: r.item, details: tmdb.cachedDetails(r.item.kind, r.item.tmdbID),
-                                                  season: r.season, episode: r.episode, addons: addons, tmdb: tmdb)
-            guard let self, let best = DownloadSubtitles.bestArabic(subs, fileName: fileName),
-                  self.list.record(id) != nil, self.subJobs[id] == nil else { return }
-            self.subJobs[id] = DownloadSubtitles.Jobs([best])
-            await self.savePicked(id: id, best)
-        }
+    /// "1080p · 2.1 GB · Torrentio" under the title.
+    static func label(_ row: SourceRow) -> String {
+        [row.qualityLabel, row.size.map { ByteSize.text($0) }, row.addonName].compactMap { $0 }.joined(separator: " · ")
     }
 
     /// "Preparing" never hangs: a link search that has not answered in 45 s ends like one that found nothing.
@@ -324,7 +311,8 @@ final class DownloadManager: ObservableObject {
             Task { @MainActor in
                 let m = DownloadManager.shared
                 m.pausing.remove(id)
-                if let data { m.keepResume(id, data) }
+                // QBB2-46: no new point (the host cannot continue): the old one is spent, never reused.
+                if let data { m.keepResume(id, data) } else { m.dropResume(id) }
                 m.save()
                 if m.continueAfterPause.remove(id) != nil { m.run(id) }
                 m.updateTicker()
@@ -335,8 +323,10 @@ final class DownloadManager: ObservableObject {
 
     /// Continue a paused or cut-off download from where it stopped (or the same file from the start when the host
     /// gave nothing to continue from).
-    func resume(_ id: String) {
+    /// `userAsked`: his own tap (QBB2-46): when the host cannot continue, starting again from 0 is then his choice.
+    func resume(_ id: String, userAsked: Bool = false) {
         guard let r = list.record(id), r.state != .done, tasks[id] == nil else { return }
+        if userAsked { allowRestart.insert(id) }
         var copy = list
         copy.resetAttempts(id)
         copy.resume(id)
@@ -350,7 +340,12 @@ final class DownloadManager: ObservableObject {
     func cancel(_ id: String) { remove(id) }
 
     func retry(_ r: DownloadList.Record, addons: [InstalledAddon], tmdb: TMDBClient, failed: @escaping () -> Void) {
-        if r.source != nil || r.resumeFileName != nil { resume(r.id); return }
+        // QBB2-46: the link expired: a fresh link for the same file (else the same quality), never the dead one again.
+        if r.problem == .linkExpired, r.source != nil, !addons.isEmpty {
+            refreshLink(r, addons: addons, tmdb: tmdb, failed: failed)
+            return
+        }
+        if r.source != nil || r.resumeFileName != nil { resume(r.id, userAsked: true); return }
         start(item: r.item, season: r.season, episode: r.episode, episodeName: r.episodeName, addons: addons, tmdb: tmdb, failed: failed)
     }
 
@@ -363,6 +358,7 @@ final class DownloadManager: ObservableObject {
         continueAfterPause.remove(id)
         stalls[id] = nil
         subJobs[id] = nil
+        allowRestart.remove(id)
         tasks[id]?.cancel()
         tasks[id] = nil
         if let r = list.record(id) {
@@ -400,15 +396,33 @@ final class DownloadManager: ObservableObject {
         // Not enough room for the rest of the file: stop now rather than fail at 99%.
         if r.total > 0, let free = freeBytes, free < r.total - r.written + 100_000_000 {
             var copy = list
-            copy.stop(id)
+            copy.stop(id, problem: .noSpace)
             list = copy
             save()
             return
         }
+        var saved: Data?
+        if let name = r.resumeFileName, let data = try? Data(contentsOf: DownloadFolder.file(name)), !data.isEmpty { saved = data }
+        // QBB2-46: the saved point already holds the whole file (the last answer was lost at "99%"): it is moved into
+        // place now. Before, the continue asked for bytes past the end, got 416, and the film started again from 0.
+        if let saved, let info = DownloadResumeData(saved),
+           DownloadComplete.alreadyWhole(resumeBytes: info.bytes, total: r.total), adoptWhole(id, info: info) {
+            return
+        }
+        // QBB2-46: nothing to continue from after a real part of the film: never back to 0 by itself. It stops with
+        // the reason; his tap (allowRestart) starts it again.
+        if saved == nil, !allowRestart.contains(id), !DownloadRestart.allowedSilently(written: r.written, total: r.total) {
+            var copy = list
+            copy.stop(id, problem: .cantContinue)
+            list = copy
+            save()
+            updateTicker()
+            return
+        }
         var made: URLSessionDownloadTask?
         var resumed = false
-        if let name = r.resumeFileName, let data = try? Data(contentsOf: DownloadFolder.file(name)), !data.isEmpty {
-            made = session.downloadTask(withResumeData: data)
+        if let saved {
+            made = session.downloadTask(withResumeData: saved)
             resumed = true
         } else if let url = r.source {
             var request = URLRequest(url: url)
@@ -418,7 +432,7 @@ final class DownloadManager: ObservableObject {
         }
         guard let task = made else {
             var copy = list
-            copy.stop(id)
+            copy.stop(id, problem: .failed)
             list = copy
             save()
             return
@@ -438,11 +452,24 @@ final class DownloadManager: ObservableObject {
     }
 
     /// One try ended (reported by the bridge on the main thread).
-    fileprivate func ended(taskID: Int, id: String, result: DownloadSessionBridge.Result, resumeData: Data?) {
+    /// `fromSavedPoint`/`bytesThisTry`: whether this try continued a saved point and how much it received (a try
+    /// that received bytes and left no new point has spent the old one).
+    fileprivate func ended(taskID: Int, id: String, result: DownloadSessionBridge.Result, resumeData: Data?,
+                           fromSavedPoint: Bool = false, bytesThisTry: Int64 = 0) {
         guard let task = tasks[id], task.taskIdentifier == taskID else {
             // A try that is no longer the current one (paused, removed, or from before a relaunch). Its resume
             // point is still worth keeping when nothing else is running for that download.
-            if let resumeData, tasks[id] == nil, let r = list.record(id), r.state != .done { keepResume(id, resumeData); save() }
+            if let resumeData, tasks[id] == nil, let r = list.record(id), r.state != .done {
+                keepResume(id, resumeData)
+                // QBB2-46: the point came late (after the relaunch already stopped it for having none): go on now.
+                if r.state == .stopped, r.problem == .cantContinue {
+                    var copy = list
+                    copy.resume(id)
+                    list = copy
+                    run(id)
+                }
+                save()
+            }
             // QBB2-13: the system finished it while the app was closed (or just as he paused): the file is already
             // moved into place and checked, so the download is done. Before, this was dropped, the relaunch
             // downloaded the film again from byte 0 and then deleted this copy.
@@ -469,6 +496,7 @@ final class DownloadManager: ObservableObject {
         guard list.record(id) != nil else { updateTicker(); return }
         switch result {
         case .saved(let fileName, let bytes):
+            allowRestart.remove(id)
             deleteResume(id)
             var copy = list
             copy.finish(id, bytes: bytes, fileName: fileName)
@@ -478,7 +506,19 @@ final class DownloadManager: ObservableObject {
             if let r = list.record(id) { DownloadAutomation.shared.finished(r) }
             retrySubtitles(id)
         case .failed(let failure):
-            if let resumeData { keepResume(id, resumeData) }
+            if let resumeData {
+                keepResume(id, resumeData)
+            } else if fromSavedPoint && bytesThisTry > 0 {
+                // QBB2-46: the old point was used up by this try (its partial file moved on): never tried again.
+                dropResume(id)
+            }
+            // QBB2-46: the final (debrid) link expired: the same point continues from the add-on's own link, which
+            // hands out a fresh final link. Before, the dead link was asked again and again, then it stopped for good.
+            if failure == .refused, let r = list.record(id), let name = r.resumeFileName,
+               let data = try? Data(contentsOf: DownloadFolder.file(name)),
+               let fixed = DownloadResumeData.pointedAtOriginal(data, originalURL: r.source) {
+                try? fixed.write(to: DownloadFolder.file(name), options: .atomic)
+            }
             if DownloadRetryPolicy.dropsResumePoint(failure) {
                 deleteResume(id)
                 var copy = list
@@ -491,9 +531,10 @@ final class DownloadManager: ObservableObject {
             if let wait = policy.delay(failure: failure, attempt: attempt, jitter: Double.random(in: 0...1)) {
                 scheduleRetry(id, after: wait)
             } else {
-                // Shown as stopped: one tap continues (from the saved point when there is one).
+                // Shown as stopped with the reason: one tap continues (from the saved point when there is one), or
+                // finds a fresh link when this one expired.
                 var copy = list
-                copy.stop(id)
+                copy.stop(id, problem: DownloadProblem(failure))
                 list = copy
             }
             save()
@@ -519,6 +560,8 @@ final class DownloadManager: ObservableObject {
 
     /// Back online, or back in the app: downloads waiting for their next try go now.
     private func wakeWaiting() {
+        // QBB2-46: the time away never counts toward "stuck".
+        for k in Array(stalls.keys) { stalls[k]?.reset() }
         guard attached else { return }
         for r in list.items where r.state == .downloading && tasks[r.id] == nil && !pausing.contains(r.id) {
             run(r.id)
@@ -535,6 +578,106 @@ final class DownloadManager: ObservableObject {
 
     private func deleteResume(_ id: String) {
         try? FileManager.default.removeItem(at: DownloadFolder.file("\(id).resume"))
+    }
+
+    /// QBB2-46: a spent resume point is forgotten (file and record), so it is never tried again.
+    private func dropResume(_ id: String) {
+        deleteResume(id)
+        guard list.record(id)?.resumeFileName != nil else { return }
+        var copy = list
+        copy.setResume(id, file: nil)
+        list = copy
+    }
+
+    /// QBB2-46: the saved point already holds every byte: its partial file (kept by the system in this app's own
+    /// folders) is checked and moved into place, and the download is done. False when it cannot be found or checked
+    /// (then the download simply continues).
+    private func adoptWhole(_ id: String, info: DownloadResumeData) -> Bool {
+        guard let name = info.tempFileName, let r = list.record(id) else { return false }
+        let fm = FileManager.default
+        var folders = [URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)]
+        if let caches = fm.urls(for: .cachesDirectory, in: .userDomainMask).first {
+            let base = caches.appendingPathComponent("com.apple.nsurlsessiond/Downloads", isDirectory: true)
+            if let bundle = Bundle.main.bundleIdentifier { folders.append(base.appendingPathComponent(bundle, isDirectory: true)) }
+            folders.append(base)
+        }
+        for folder in folders {
+            let url = folder.appendingPathComponent(name)
+            let size = ((try? fm.attributesOfItem(atPath: url.path))?[.size] as? NSNumber)?.int64Value ?? 0
+            guard size > 0, size >= info.bytes else { continue }
+            let head = (try? FileHandle(forReadingFrom: url)).flatMap { h -> Data? in
+                defer { try? h.close() }
+                return try? h.read(upToCount: 512)
+            } ?? Data()
+            guard !DownloadFile.looksLikeWebPage(head), !DownloadFile.looksLikePlaylist(head) else { return false }
+            let fileName = r.fileName ?? "\(id).mkv"
+            let dest = DownloadFolder.file(fileName)
+            for old in DownloadFolder.filmFiles(of: id) { try? fm.removeItem(at: old) }
+            guard (try? fm.moveItem(at: url, to: dest)) != nil else { return false }
+            deleteResume(id)
+            allowRestart.remove(id)
+            var copy = list
+            copy.finish(id, bytes: size, fileName: fileName)
+            list = copy
+            save()
+            Haptics.success()
+            if let done = list.record(id) { DownloadAutomation.shared.finished(done) }
+            retrySubtitles(id)
+            updateTicker()
+            return true
+        }
+        return false
+    }
+
+    /// QBB2-46: his tap on a download whose link expired: his add-ons are asked again and the same file (else the
+    /// same quality) continues. The add-on's link unchanged: from the saved point. A new link: from 0 (his tap).
+    /// None found: it stays stopped with the same reason (and the button shakes).
+    private func refreshLink(_ r: DownloadList.Record, addons: [InstalledAddon], tmdb: TMDBClient, failed: @escaping () -> Void) {
+        let id = r.id
+        guard tasks[id] == nil, !pausing.contains(id) else { return }
+        finders[id]?.cancel()
+        cancelRetry(id)
+        var copy = list
+        copy.refinding(id)
+        copy.resetAttempts(id)
+        list = copy
+        save()
+        let oldName = r.source?.lastPathComponent
+        let oldQuality = DownloadLinkRefresh.quality(fromLabel: r.sourceLabel)
+        finders[id] = Task { [weak self] in
+            let rows = await Self.sources(item: r.item, season: r.season, episode: r.episode, addons: addons, tmdb: tmdb)
+            guard let self, !Task.isCancelled, self.list.record(id)?.state == .finding else { return }
+            self.finders[id] = nil
+            let candidates = rows.map {
+                DownloadLinkRefresh.Candidate(fileName: $0.stream.fileName ?? $0.url.lastPathComponent, quality: $0.qualityLabel)
+            }
+            guard let i = DownloadLinkRefresh.pick(candidates, oldFileName: oldName, oldQuality: oldQuality) else {
+                var copy = self.list
+                copy.stop(id, problem: .linkExpired)
+                self.list = copy
+                self.save()
+                failed()
+                return
+            }
+            let row = rows[i]
+            var copy = self.list
+            copy.choose(id, source: row.url, headers: row.stream.headers, label: Self.label(row))
+            self.list = copy
+            self.allowRestart.insert(id)
+            if row.url == r.source, let name = r.resumeFileName,
+               let data = try? Data(contentsOf: DownloadFolder.file(name)), !data.isEmpty {
+                if let fixed = DownloadResumeData.pointedAtOriginal(data, originalURL: row.url) {
+                    try? fixed.write(to: DownloadFolder.file(name), options: .atomic)
+                }
+                copy = self.list
+                copy.resume(id)
+                self.list = copy
+                self.save()
+                self.run(id)
+            } else {
+                self.begin(id, ext: DownloadFile.ext(url: row.url, contentType: nil), sizeHint: row.size)
+            }
+        }
     }
 
     // MARK: after a relaunch
@@ -623,10 +766,18 @@ final class DownloadManager: ObservableObject {
         let now = Date()
         let active = UIApplication.shared.applicationState == .active
         var stuck: [String] = []
+        var cantGoOn: [String] = []
         for (id, task) in tasks {
             guard let m = meters[task.taskIdentifier] else { continue }
             let restart = m.restarted && !restartsSeen.contains(task.taskIdentifier)
             if restart { restartsSeen.insert(task.taskIdentifier) }
+            // QBB2-46: the host would not continue and began the file again: after a real part of the film that is
+            // never done quietly. It stops with the reason; his tap starts it again.
+            if restart, !allowRestart.contains(id), let before = copy.record(id),
+               !DownloadRestart.allowedSilently(written: before.written, total: before.total) {
+                cantGoOn.append(id)
+                continue
+            }
             copy.progress(id, written: m.written, total: m.total, restart: restart)
             // Stuck: running, the app open, and not one new byte for a while: cut it and continue (keeps bytes).
             if active, task.state == .running, online, var s = stalls[id] {
@@ -634,7 +785,16 @@ final class DownloadManager: ObservableObject {
                 stalls[id] = s
             }
         }
+        for id in cantGoOn {
+            tasks[id]?.cancel()
+            tasks[id] = nil
+            stalls[id] = nil
+            copy.stop(id, problem: .cantContinue)
+            copy.setResume(id, file: nil)
+            deleteResume(id)
+        }
         if copy != list { list = copy }
+        if !cantGoOn.isEmpty { save(); updateTicker() }
         for id in stuck { unstick(id) }
         ticks += 1
         if ticks % 10 == 0 { save() }
@@ -649,7 +809,7 @@ final class DownloadManager: ObservableObject {
             Task { @MainActor in
                 let m = DownloadManager.shared
                 m.pausing.remove(id)
-                if let data { m.keepResume(id, data) }
+                if let data { m.keepResume(id, data) } else { m.dropResume(id) }
                 guard m.list.record(id)?.state == .downloading else { m.save(); return }
                 var copy = m.list
                 let attempt = copy.tried(id)
@@ -767,7 +927,9 @@ final class DownloadManager: ObservableObject {
             }
             for await s in group { streams += s }
         }
-        let rows = SourceList.rows(streams, original: PlaybackPrefs.shared.audio.target(original: item.originalLanguage))
+        // QBB2-46: a streaming playlist (HLS/DASH) cannot be saved as one file: never offered for download.
+        let rows = SourceList.rows(streams.filter { !DownloadFile.isPlaylistLink($0.url) },
+                                   original: PlaybackPrefs.shared.audio.target(original: item.originalLanguage))
         // Quick checks in parallel (a web page or a refused link is left out of the list).
         var dead = Set<URL>()
         await withTaskGroup(of: (URL, Bool).self) { group in
@@ -870,7 +1032,8 @@ final class DownloadManager: ObservableObject {
         // QBB2-14: the ranked links are checked 5 at a time instead of one after another (10 slow links took up
         // to ~60 s, past the 45 s "preparing" limit). The answer is the same as before: the best-ranked live link,
         // never a lower one that answered sooner (OrderedProbe waits for the better-ranked checks still running).
-        let ranked = Array(StreamRanker.rank(streams, original: item.originalLanguage).prefix(10))
+        let ranked = Array(StreamRanker.rank(streams.filter { !DownloadFile.isPlaylistLink($0.url) },
+                                             original: item.originalLanguage).prefix(10))
         let types = ProbeTypes()
         let pick = await OrderedProbe.firstPassing(count: ranked.count, limit: 5) { i in
             let url = ranked[i].url
@@ -962,6 +1125,11 @@ final class DownloadSessionBridge: NSObject, URLSessionDownloadDelegate, @unchec
         lock.unlock()
         var next = request
         for (k, v) in h where next.value(forHTTPHeaderField: k) == nil { next.setValue(v, forHTTPHeaderField: k) }
+        // QBB2-46: a continue that goes through the add-on's link keeps asking for the rest only (and only of the
+        // same file) on the fresh link it is sent to.
+        for k in ["Range", "If-Range"] where next.value(forHTTPHeaderField: k) == nil {
+            if let v = task.currentRequest?.value(forHTTPHeaderField: k) { next.setValue(v, forHTTPHeaderField: k) }
+        }
         completionHandler(next)
     }
 
@@ -979,7 +1147,7 @@ final class DownloadSessionBridge: NSObject, URLSessionDownloadDelegate, @unchec
                 defer { try? h.close() }
                 return try? h.read(upToCount: 512)
             } ?? Data()
-            if DownloadFile.looksLikeWebPage(head) {
+            if DownloadFile.looksLikeWebPage(head) || DownloadFile.looksLikePlaylist(head) {
                 result = .failed(.notVideo)
             } else {
                 let ext = DownloadFile.ext(suggested: response?.suggestedFilename, finalURL: response?.url,
@@ -1030,7 +1198,8 @@ final class DownloadSessionBridge: NSObject, URLSessionDownloadDelegate, @unchec
         forget(taskID)
         DispatchQueue.main.async {
             MainActor.assumeIsolated {
-                DownloadManager.shared.ended(taskID: taskID, id: id, result: result, resumeData: resumeData)
+                DownloadManager.shared.ended(taskID: taskID, id: id, result: result, resumeData: resumeData,
+                                             fromSavedPoint: saved, bytesThisTry: bytes)
             }
         }
     }

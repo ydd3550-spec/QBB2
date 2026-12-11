@@ -176,7 +176,7 @@ final class DownloadsReliabilityTests: XCTestCase {
     // MARK: stuck
 
     func testStallIsNoticedOnlyWhenBytesStopGrowing() {
-        var s = DownloadStall(limit: 60)
+        var s = DownloadStall(limit: 60, gap: 1000)
         let t = Date(timeIntervalSince1970: 1000)
         XCTAssertFalse(s.observe(bytes: 10, at: t))
         XCTAssertFalse(s.observe(bytes: 20, at: t.addingTimeInterval(50)))

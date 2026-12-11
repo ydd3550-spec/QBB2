@@ -36,6 +36,9 @@ public enum DownloadFailure: Equatable, Sendable {
             case -1001, -1003, -1004, -1005, -1006, -1009, -1018, -1019, -1020, -2000, -997, -996, -1200, -1206:
                 return .network
             case -3003, -3000, -3001:
+                // QBB2-46: a continue whose saved partial file is gone (the system cleaned it) fails here at once
+                // with nothing received: that saved point is dead (before, it read as "no space" forever).
+                if resumedFromSavedPoint && bytesThisTry == 0 && !gotNewResumePoint { return .badResume }
                 return .noSpace
             case -1011, -1017, -1015, -1016:
                 if resumedFromSavedPoint && bytesThisTry == 0 && !gotNewResumePoint { return .badResume }
@@ -146,14 +149,23 @@ public struct DownloadMeter: Equatable, Sendable {
 /// Notices a download that stopped moving: running, but no new byte for `limit` seconds.
 public struct DownloadStall: Equatable, Sendable {
     public let limit: TimeInterval
+    /// QBB2-46: a pause in the readings longer than this (the app was away, the ticks stopped) starts the count again.
+    public let gap: TimeInterval
     private var bytes: Int64 = -1
     private var since: Date?
+    private var last: Date?
 
-    public init(limit: TimeInterval = 75) { self.limit = limit }
+    public init(limit: TimeInterval = 75, gap: TimeInterval = 10) {
+        self.limit = limit
+        self.gap = gap
+    }
 
-    /// Feed the bytes so far each tick; true once they have not grown for `limit` seconds.
+    /// Feed the bytes so far each tick; true once they have not grown for `limit` seconds of watching. Before
+    /// QBB2-46 the time the app spent away counted too, so the first tick back cut a healthy download at once (and a
+    /// host without resume then started it again from 0).
     public mutating func observe(bytes now: Int64, at time: Date) -> Bool {
-        if now != bytes || since == nil {
+        defer { last = time }
+        if now != bytes || since == nil || last.map({ time.timeIntervalSince($0) > gap }) ?? true {
             bytes = now
             since = time
             return false
@@ -164,5 +176,6 @@ public struct DownloadStall: Equatable, Sendable {
     public mutating func reset() {
         bytes = -1
         since = nil
+        last = nil
     }
 }

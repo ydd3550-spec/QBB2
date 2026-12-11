@@ -476,7 +476,12 @@ private struct DetailsContent: View {
             case .downloading, .finding:
                 downloads.pause(r.id)
             case .paused, .stopped:
-                if r.source != nil { downloads.resume(r.id) } else { pickDownload = t }
+                // QBB2-46: his tap: continue, a fresh link when it expired, or from 0 when the host cannot continue.
+                if r.source != nil {
+                    downloads.retry(r, addons: app.addons.enabled, tmdb: app.tmdb) { Haptics.error() }
+                } else {
+                    pickDownload = t
+                }
             }
             return
         }
