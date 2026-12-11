@@ -171,7 +171,7 @@ struct SeasonWatchedButton: View {
         let undoing = undo != nil
         let done = allWatched
         Button { tap() } label: {
-            HStack(spacing: 6) {
+            HStack(spacing: 5) {
                 if undoing {
                     ZStack {
                         Circle().stroke(Color.white.opacity(0.2), lineWidth: CGFloat(2))
@@ -184,11 +184,11 @@ struct SeasonWatchedButton: View {
                             .font(.system(size: 9, weight: .heavy))
                             .foregroundStyle(Theme.text)
                     }
-                    .frame(width: 18, height: 18)
-                    Text(L("تراجع")).font(.system(size: 13, weight: .bold))
+                    .frame(width: 16, height: 16)
+                    Text(L("تراجع")).font(.system(size: 12, weight: .bold))
                 } else {
                     Image(systemName: done ? "checkmark.circle.fill" : "checkmark.circle")
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.system(size: 12, weight: .semibold))
                     Text(done ? L("شاهدت الموسم") : L("حدد الموسم كمشاهد"))
                         .font(.system(size: 13, weight: .semibold))
                         .lineLimit(1)
@@ -196,11 +196,12 @@ struct SeasonWatchedButton: View {
                 }
             }
             .foregroundStyle(done && !undoing ? Theme.text3 : Theme.text)
-            .padding(.horizontal, 12)
+            // QBB2-56: a compact 30 pt capsule (was a 36 pt box as tall as the season menu); centred beside it.
+            .padding(.horizontal, 10)
+            .frame(height: 30)
+            .background(Theme.control2, in: Capsule())
+            .overlay(Capsule().strokeBorder(undoing ? Theme.red.opacity(0.6) : Theme.hairline, lineWidth: Theme.hair))
             .frame(height: 36)
-            .background(Theme.control2, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(undoing ? Theme.red.opacity(0.6) : Theme.hairline, lineWidth: Theme.hair))
             .contentShape(Rectangle())
         }
         .buttonStyle(FlatPressStyle())
