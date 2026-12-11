@@ -171,7 +171,7 @@ enum HomeFeed: String, CaseIterable, Identifiable {
 
     /// "لأن عجبك …": TMDB recommendations for the latest title he opened or saved.
     static func becauseRow(_ seed: MediaItem) -> RowSpec {
-        RowSpec(id: "because", title: L("لأن عجبك %@", seed.title), path: "\(seed.kind.rawValue)/\(seed.tmdbID)/recommendations",
+        RowSpec(id: "because", title: L("لأنك شفت «%@»", seed.title), path: "\(seed.kind.rawValue)/\(seed.tmdbID)/recommendations",
                 query: [:], kind: seed.kind, style: .featured, hidesSeen: true)
     }
 
