@@ -1132,7 +1132,7 @@ struct PlayerScreen: View {
     // MARK: settings (QBB2-18, TryBox's الإعدادات): picture size, playback, the subtitle look
 
     /// QBB2-57: the settings' height (an estimate from the fixed rows below; only sizes the list, never measured).
-    private static let settingsHeight: CGFloat = 3 * 20 + 2 * 10 + 30 + 30 + (44 + 28 + 30 + 30 + 30 + 30 + 5 * 8) + 10
+    private static let settingsHeight: CGFloat = 382  // 3×20 + 2×10 + 30 + 30 + (44 + 28 + 4×30 + 5×8) + 10 (one literal: QBB2-71, type-check time)
 
     private static let subtitleColors: [SubtitleSettings.TextColor] = [.white, .yellow, .cyan, .green]
 
