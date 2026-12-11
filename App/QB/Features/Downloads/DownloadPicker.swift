@@ -127,11 +127,7 @@ struct DownloadPicker: View {
 
     @ViewBuilder
     private var mainPage: some View {
-        subtitlesRow
-        Text(L("اختر الجودة للتنزيل"))
-            .font(.system(size: 12, weight: .semibold))
-            .foregroundStyle(Theme.text3)
-            .padding(.top, 14)
+        // QBB2-49: step 1 is the qualities only (his OK, 20:56): no subtitle row, no label, no whole-season row.
         // QBB2-25: the qualities as one group (each row keeps its own identifier).
         VStack(alignment: .leading, spacing: 6) {
             ForEach(DownloadQuality.allCases, id: \.self) { q in
@@ -141,7 +137,6 @@ struct DownloadPicker: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("downloads.quality")
         if let rows, rows.isEmpty { noSources }
-        if season != nil { seasonRow }
     }
 
     /// No file in his add-ons (or they did not answer): one line and a retry.
