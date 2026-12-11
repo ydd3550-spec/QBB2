@@ -148,53 +148,9 @@ struct SettingsView: View {
                         .buttonStyle(FlatPressStyle())
                         .accessibilityIdentifier("settings.sources")
                     }
-                    group(L("التشغيل")) {
-                        stackedRow(icon: "antenna.radiowaves.left.and.right", title: L("استهلاك البيانات"), detail: dataDetail) {
-                            Segmented(options: DataProfile.allCases, title: { Self.dataTitle($0) }, selection: $prefs.data, idPrefix: "settings.data")
-                        }
-                        divider
-                        stackedRow(icon: "speaker.wave.2", title: L("لغة الصوت"), detail: L("الأصلي هو لغة العمل نفسه. المدبلج يظهر إذا كان عند إضافاتك.")) {
-                            Segmented(options: AudioPreference.allCases, title: { Self.audioTitle($0) }, selection: $prefs.audio, idPrefix: "settings.audio")
-                        }
-                        divider
-                        row(icon: "person.wave.2", title: L("شغّل المدبلج العربي أول")) {
-                            QSwitch(on: prefs.arabicDubFirst) { prefs.arabicDubFirst.toggle() }
-                                .accessibilityIdentifier("settings.arabicDubFirst")
-                        }
-                        divider
-                        row(icon: "eye.slash", title: L("إخفاء روابط التورنت")) {
-                            QSwitch(on: prefs.hideTorrent) { prefs.hideTorrent.toggle() }
-                                .accessibilityIdentifier("settings.hideTorrent")
-                        }
-                        divider
-                        row(icon: "forward.end", title: L("تخطي المقدمة تلقائياً")) {
-                            QSwitch(on: prefs.autoSkipIntro) { prefs.autoSkipIntro.toggle() }
-                                .accessibilityIdentifier("settings.autoSkipIntro")
-                        }
-                        divider
-                        // QBB2-31: the content-advisory card when a film first plays (on by default).
-                        row(icon: "exclamationmark.shield", title: L("التصنيف العمري عند البداية")) {
-                            QSwitch(on: prefs.startAdvisory) { prefs.startAdvisory.toggle() }
-                                .accessibilityIdentifier("settings.startAdvisory")
-                        }
-                        divider
-                        // QBB2-30: real HDR / Dolby Vision first (off by default). Only MP4 / HLS sources can show it
-                        // (MKV plays through VLC, which shows HDR as SDR), and only on a phone that shows HDR now.
-                        VStack(alignment: .leading, spacing: 0) {
-                            row(icon: "sun.max", title: L("HDR / Dolby أولاً")) {
-                                QSwitch(on: prefs.hdrFirst) { prefs.hdrFirst.toggle() }
-                                    .accessibilityIdentifier("settings.hdrFirst")
-                            }
-                            Text(HDRSupport.eligible
-                                 ? L("يقدّم مصادر MP4 و HLS اللي فيها HDR أو Dolby Vision عشان تشتغل HDR فعلي. ملفات MKV تبقى SDR.")
-                                 : L("جوالك أو شاشته ما تعرض HDR الحين (مثلاً وضع توفير الطاقة)، فالترتيب ما يتغير."))
-                                .readingFont(12, weight: .semibold, relativeTo: .caption)
-                                .foregroundStyle(Theme.text3)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .padding(.horizontal, 14)
-                                .padding(.bottom, 12)
-                        }
-                        divider
+                    // QBB2-39: settings grouped by what they change (sources, audio, subtitles, player) instead of
+                    // one long "التشغيل" card mixing everything.
+                    group(L("المصادر")) {
                         // QBB2-32: how the first source is chosen. Automatic stays the default (the pick as before).
                         stackedRow(icon: "hand.tap", title: L("اختيار المصدر"), detail: sourceChoiceDetail) {
                             VStack(alignment: .leading, spacing: 10) {
@@ -216,8 +172,57 @@ struct SettingsView: View {
                             }
                         }
                         divider
+                        stackedRow(icon: "antenna.radiowaves.left.and.right", title: L("استهلاك البيانات"), detail: dataDetail) {
+                            Segmented(options: DataProfile.allCases, title: { Self.dataTitle($0) }, selection: $prefs.data, idPrefix: "settings.data")
+                        }
+                        divider
+                        // QBB2-30: real HDR / Dolby Vision first (off by default). Only MP4 / HLS sources can show it
+                        // (MKV plays through VLC, which shows HDR as SDR), and only on a phone that shows HDR now.
+                        VStack(alignment: .leading, spacing: 0) {
+                            row(icon: "sun.max", title: L("HDR / Dolby أولاً")) {
+                                QSwitch(on: prefs.hdrFirst) { prefs.hdrFirst.toggle() }
+                                    .accessibilityIdentifier("settings.hdrFirst")
+                            }
+                            Text(HDRSupport.eligible
+                                 ? L("يقدّم مصادر MP4 و HLS اللي فيها HDR أو Dolby Vision عشان تشتغل HDR فعلي. ملفات MKV تبقى SDR.")
+                                 : L("جوالك أو شاشته ما تعرض HDR الحين (مثلاً وضع توفير الطاقة)، فالترتيب ما يتغير."))
+                                .readingFont(12, weight: .semibold, relativeTo: .caption)
+                                .foregroundStyle(Theme.text3)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(.horizontal, 14)
+                                .padding(.bottom, 12)
+                        }
+                        divider
+                        row(icon: "eye.slash", title: L("إخفاء روابط التورنت")) {
+                            QSwitch(on: prefs.hideTorrent) { prefs.hideTorrent.toggle() }
+                                .accessibilityIdentifier("settings.hideTorrent")
+                        }
+                    }
+                    group(L("الصوت")) {
+                        stackedRow(icon: "speaker.wave.2", title: L("لغة الصوت"), detail: L("الأصلي هو لغة العمل نفسه. المدبلج يظهر إذا كان عند إضافاتك.")) {
+                            Segmented(options: AudioPreference.allCases, title: { Self.audioTitle($0) }, selection: $prefs.audio, idPrefix: "settings.audio")
+                        }
+                        divider
+                        row(icon: "person.wave.2", title: L("شغّل المدبلج العربي أول")) {
+                            QSwitch(on: prefs.arabicDubFirst) { prefs.arabicDubFirst.toggle() }
+                                .accessibilityIdentifier("settings.arabicDubFirst")
+                        }
+                    }
+                    group(L("الترجمة")) {
+                        stackedRow(icon: "captions.bubble", title: L("لغة الترجمة"), detail: nil) {
+                            Segmented(options: Self.subtitleLanguages, title: { Self.languageTitle($0) }, selection: subtitleLanguage,
+                                      idPrefix: "settings.subLang")
+                        }
+                        divider
+                        row(icon: "waveform", title: L("مزامنة الترجمة تلقائيًا دائمًا")) {
+                            QSwitch(on: prefs.autoSync) { prefs.autoSync.toggle() }
+                                .accessibilityIdentifier("settings.autoSync")
+                        }
+                    
+                    }
+                    group(L("المشغّل")) {
                         Button { app.showPlayers = true } label: {
-                            row(icon: "play.rectangle", title: L("المشغّل")) {
+                            row(icon: "play.rectangle", title: L("تطبيق التشغيل")) {
                                 HStack(spacing: 8) {
                                     Text(ExternalPlayers.name(prefs.externalPlayer))
                                         .font(.system(size: 14, weight: .semibold))
@@ -233,22 +238,23 @@ struct SettingsView: View {
                         .buttonStyle(FlatPressStyle())
                         .accessibilityIdentifier("settings.player")
                         divider
+                        row(icon: "forward.end", title: L("تخطي المقدمة تلقائياً")) {
+                            QSwitch(on: prefs.autoSkipIntro) { prefs.autoSkipIntro.toggle() }
+                                .accessibilityIdentifier("settings.autoSkipIntro")
+                        }
+                        divider
+                        // QBB2-31: the content-advisory card when a film first plays (on by default).
+                        row(icon: "exclamationmark.shield", title: L("التصنيف العمري عند البداية")) {
+                            QSwitch(on: prefs.startAdvisory) { prefs.startAdvisory.toggle() }
+                                .accessibilityIdentifier("settings.startAdvisory")
+                        }
+                        divider
                         // QBB2-27 (item 94): a warm tint and a slight dim over the picture for a dark room.
                         row(icon: "moon.stars", title: L("تعديل الألوان الليلي")) {
                             QSwitch(on: cinemaCalibration) { cinemaCalibration.toggle() }
                                 .accessibilityIdentifier("settings.cinemaCalibration")
                         }
-                    }
-                    group(L("الترجمة")) {
-                        stackedRow(icon: "captions.bubble", title: L("لغة الترجمة"), detail: nil) {
-                            Segmented(options: Self.subtitleLanguages, title: { Self.languageTitle($0) }, selection: subtitleLanguage,
-                                      idPrefix: "settings.subLang")
-                        }
-                        divider
-                        row(icon: "waveform", title: L("مزامنة الترجمة تلقائيًا دائمًا")) {
-                            QSwitch(on: prefs.autoSync) { prefs.autoSync.toggle() }
-                                .accessibilityIdentifier("settings.autoSync")
-                        }
+                    
                     }
                     group(L("السجل")) {
                         clearHistoryRow
