@@ -818,7 +818,7 @@ private struct DetailsContent: View {
                 .accessibilityIdentifier("details.trailerRow.\(i)")
             }
             if !gallery.isEmpty || !logos.isEmpty {
-                SectionHeader(title: L("لقطات")).padding(.horizontal, -Theme.pad)
+                // QBB2-51: no "لقطات" heading (his request): the pictures follow the trailers with the normal gap.
                 ScrollView(.horizontal) {
                     LazyHStack(spacing: 8) {
                         ForEach(Array(gallery.enumerated()), id: \.element.id) { i, img in
