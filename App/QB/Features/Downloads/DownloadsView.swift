@@ -22,9 +22,8 @@ struct DownloadsView: View {
                 PageTitle(text: L("التنزيلات"))
                     .padding(.horizontal, Theme.pad)
                     .padding(.top, 4)
-                // QBB2-25: offline / held line, then his download switches.
+                // QBB2-25: offline / held line. QBB2-49: no switches card; the page is the list.
                 DownloadsBanner()
-                DownloadSwitches()
                 // QBB2-24: only this profile's downloads (kids see their own).
                 if shown.isEmpty {
                     // QBB2-19 (TryBox): one raised card - a ringed download icon, the title and one line.

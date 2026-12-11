@@ -3,7 +3,7 @@ import QBKit
 
 // QBB2-25: the downloads page's new parts. Everything is said inside the page (no toasts).
 
-/// Offline, or downloads held (battery / Wi-Fi only): one quiet line at the top of the page.
+/// Offline, or downloads held (low battery): one quiet line at the top of the page.
 struct DownloadsBanner: View {
     @ObservedObject private var net = NetPath.shared
     @ObservedObject private var automation = DownloadAutomation.shared
@@ -33,48 +33,9 @@ struct DownloadsBanner: View {
         if !net.online { return ("wifi.slash", L("بدون نت · تنزيلاتك تشتغل"), "downloads.offline") }
         switch automation.hold {
         case .some(.battery): return ("battery.25", L("التنزيل موقف: البطارية أقل من 15%"), "downloads.hold")
-        case .some(.cellular): return ("wifi", L("التنزيلات موقوفة لين ترجع على Wi-Fi"), "downloads.hold")
-        case .none: return nil
+        // QBB2-49: Wi-Fi only is gone, so a cellular hold never happens.
+        case .some(.cellular), .none: return nil
         }
-    }
-}
-
-/// Wi-Fi only, تنزيل ذكي and the Arabic subtitle: three switches in one card.
-struct DownloadSwitches: View {
-    @ObservedObject private var prefs = DownloadPrefs.shared
-
-    var body: some View {
-        VStack(spacing: 0) {
-            line(L("التنزيل على Wi-Fi بس"), L("يوقف على بيانات الجوال ويكمل على Wi-Fi"), on: prefs.wifiOnly, id: "downloads.wifiOnly") {
-                prefs.wifiOnly.toggle()
-            }
-            Divider().overlay(Theme.hairline).padding(.leading, 14)
-            line(L("تنزيل ذكي"), L("ينزّل الحلقات الجاية ويحذف اللي شفتها"), on: prefs.smart, id: "downloads.smart") {
-                prefs.smart.toggle()
-            }
-            Divider().overlay(Theme.hairline).padding(.leading, 14)
-            line(L("ترجمة عربية مع كل تنزيل"), L("إذا ما اخترت ترجمة، ننزّل أنسب ترجمة عربية"), on: prefs.autoArabic, id: "downloads.autoArabic") {
-                prefs.autoArabic.toggle()
-            }
-        }
-        .background(Theme.layer2, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.hairline, lineWidth: Theme.hair))
-        .padding(.horizontal, Theme.pad)
-    }
-
-    private func line(_ title: String, _ note: String, on: Bool, id: String, action: @escaping () -> Void) -> some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(Typo.rowTitle()).foregroundStyle(Theme.text)
-                Text(note).font(Typo.caption()).foregroundStyle(Theme.text3).fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 8)
-            QSwitch(on: on, action: action)
-                .accessibilityLabel(title)
-                .accessibilityIdentifier(id)
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
     }
 }
 
