@@ -203,33 +203,108 @@ struct SpatialAudioBadge: View {
 
 // MARK: - Save this moment (item 99)
 
-/// One tap keeps the second on screen (ملاحظات اللحظة, listed on the title's page under الإعلانات والمزيد). The
-/// button answers inside itself: a check for a moment (no toast).
+/// One tap keeps the second on screen (ملاحظات اللحظة, listed on the title's page under الإعلانات والمزيد); a tap on
+/// the check takes it off again. QBB2-54: the icon flips at once both ways and nothing else moves: the store (whose
+/// change redraws the title page and the library under the player, then wrote the whole file on the main thread) is
+/// written only once the taps settle (0.6 s, or at once when the player goes away), so save + unsave in a row costs
+/// nothing. The icon goes back to "save" by itself once the film is 20 s past that moment (the moment stays saved).
 struct MomentBookmarkButton: View {
     let request: PlaybackRequest
     let player: PlayerController
-    @State private var saved = false
-    @State private var reset: Task<Void, Never>?
+    /// The moment this button shows as saved (nil = the plain bookmark).
+    @State private var shown: Double?
+    /// The bookmark this button put in the store (nil = none yet).
+    @State private var storedID: String?
+    @State private var storedSecond: Double?
+    @State private var commit: Task<Void, Never>?
 
     var body: some View {
-        PlayerRoundButton(icon: saved ? "checkmark" : "bookmark", size: 36, label: L("احفظ اللحظة")) { save() }
+        PlayerRoundButton(icon: shown != nil ? "checkmark" : "bookmark", size: 36,
+                          label: shown != nil ? L("شيل اللحظة") : L("احفظ اللحظة")) { toggle() }
             .accessibilityIdentifier("player.moment")
-            .accessibilityValue(saved ? "saved" : "")
+            .accessibilityValue(shown != nil ? "saved" : "")
+            .task(id: shown) { await release() }
+            .onAppear { restore() }
+            .onDisappear {
+                commit?.cancel()
+                apply()
+                // The controls hide (this button goes away with them): the check comes back with them.
+                if let s = shown, let id = storedID {
+                    MomentMemory.last = (key: request.key, second: s, id: id)
+                } else {
+                    MomentMemory.last = nil
+                }
+            }
     }
 
-    private func save() {
-        let second = player.time
-        guard second > 0 else { return }
+    private func restore() {
+        guard shown == nil, let m = MomentMemory.last, m.key == request.key, abs(player.time - m.second) <= 20,
+              ExtrasStore.shared.data.bookmarks.list.contains(where: { $0.id == m.id }) else { return }
+        shown = m.second
+        storedID = m.id
+        storedSecond = m.second
+    }
+
+    private func toggle() {
+        if shown != nil {
+            shown = nil
+            Haptics.tick()
+        } else {
+            let second = player.time
+            guard second > 0 else { return }
+            shown = second.rounded(.down)
+            Haptics.success()
+        }
+        commit?.cancel()
+        commit = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 600_000_000)
+            guard !Task.isCancelled else { return }
+            apply()
+        }
+    }
+
+    /// Makes the store match the icon (one small change, saved with the store's own delay).
+    private func apply() {
+        commit = nil
+        let want = shown
+        if let id = storedID, want == nil || abs((storedSecond ?? -100) - (want ?? 0)) >= 3 {
+            ExtrasStore.shared.update { $0.bookmarks.remove(id) }
+            storedID = nil
+            storedSecond = nil
+        }
+        guard let want, storedID == nil else { return }
         let key = request.key
         let duration = player.duration
-        ExtrasStore.shared.update(now: true) { _ = $0.bookmarks.add(key, second: second, duration: duration) }
-        Haptics.success()
-        saved = true
-        reset?.cancel()
-        reset = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 1_500_000_000)
+        ExtrasStore.shared.update { _ = $0.bookmarks.add(key, second: want, duration: duration) }
+        // The one just added, or one already saved at this second.
+        if let b = ExtrasStore.shared.data.bookmarks.list.last(where: { $0.key == key && abs($0.second - want) < 3 }) {
+            storedID = b.id
+            storedSecond = want
+        } else {
+            shown = nil   // it could not be kept: the icon goes back
+        }
+    }
+
+    /// What the button showed when the controls hid (one at a time).
+    @MainActor private enum MomentMemory {
+        static var last: (key: PlaybackKey, second: Double, id: String)?
+    }
+
+    /// While the check shows: once the film is 20 s away from that moment, the moment is kept and the icon is free
+    /// for the next one.
+    private func release() async {
+        guard let s = shown else { return }
+        while !Task.isCancelled {
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
             guard !Task.isCancelled else { return }
-            saved = false
+            if abs(player.time - s) > 20 {
+                commit?.cancel()
+                apply()
+                storedID = nil
+                storedSecond = nil
+                shown = nil
+                return
+            }
         }
     }
 }
