@@ -159,7 +159,7 @@ final class ProfileManager: ObservableObject {
         if args.contains("-QBUITestReset") { ParentPINStore.remove() }
         book = ProfileLocation.shared.initialBook
         pinSet = ParentPINStore.isSet
-        showLaunchPicker = book.shouldAskOnLaunch && !args.contains("-QBUITest")
+        showLaunchPicker = false   // QBB2-40: profiles are hidden; never ask at launch
     }
 
     var active: QBProfile { book.active }

@@ -1291,7 +1291,8 @@ final class QBUITests: XCTestCase {
 
     // MARK: 9. QBB2-24 profiles: add a Kids profile, parent PIN, Kids Home, back with the PIN
 
-    func test9_ProfilesKidsAndPIN() {
+    func test9_ProfilesKidsAndPIN() throws {
+        throw XCTSkip("QBB2-40: profiles removed from the UI")
         launch(language: "ar")
         waitHome()
         tap("profile.switcher")

@@ -130,9 +130,7 @@ struct RootView: View {
                     .transition(.opacity)
                     .zIndex(5)
             }
-            // QBB2-24: the profile switcher (header avatar) and "مين يشاهد؟" at launch.
-            ProfileOverlay()
-                .zIndex(9)
+            // QBB2-40: no profile switcher and no "مين يشاهد؟" at launch (profiles removed from the UI).
             if launching {
                 LaunchOverlay {
                     RootView.didLaunch = true
