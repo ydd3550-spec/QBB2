@@ -388,21 +388,9 @@ struct FlatBeforeGlass: ViewModifier {
 struct AccordionCard: ViewModifier {
     let open: Bool
 
-    func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
-            content
-                .background {
-                    if open {
-                        Color.clear
-                            .glassEffect(Glass.regular.tint(GlassSurfaceStyle.control.tint), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                            .transition(.opacity.combined(with: .scale(scale: 0.96)))
-                    }
-                }
-                .padding(open ? CGFloat(6) : CGFloat(0))
-        } else {
-            content
-        }
-    }
+    /// QBB2-37: the open row no longer lifts into a grey glass card inside the list's card (glass on glass looked
+    /// washed out and made the box bigger); it just opens in place.
+    func body(content: Content) -> some View { content }
 }
 
 extension View {

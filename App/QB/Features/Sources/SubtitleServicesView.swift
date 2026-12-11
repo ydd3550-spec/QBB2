@@ -34,7 +34,7 @@ struct SubtitleServicesSection: View {
                         .fixedSize()
                 }
                 .padding(.horizontal, 14)
-                .frame(minHeight: 60)
+                .frame(minHeight: 54)
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("subsvc.row.opensubtitles")
             }
@@ -92,7 +92,7 @@ private struct SubSourceRow: View {
                         .rotationEffect(.degrees(expanded ? 180 : 0))
                 }
                 .padding(.horizontal, 14)
-                .frame(minHeight: 60)
+                .frame(minHeight: 54)
                 .contentShape(Rectangle())
             }
             .buttonStyle(FlatPressStyle())
@@ -102,7 +102,7 @@ private struct SubSourceRow: View {
             if expanded {
                 details
                     .padding(.horizontal, 14)
-                    .padding(.bottom, 14)
+                    .padding(.bottom, 10)
                     .transition(.accordionContent)
             }
         }
@@ -111,7 +111,7 @@ private struct SubSourceRow: View {
 
     @ViewBuilder
     private var details: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
             if connected {
                 disconnectButton
             } else {
@@ -142,7 +142,7 @@ private struct SubSourceRow: View {
                     }
                     .padding(.leading, 14)
                     .padding(.trailing, 8)
-                    .frame(height: 48)
+                    .frame(height: 40)
                     // QBB2-19 (Liquid Glass UI Input): dark glass field on iOS 26 (solid before); a ⨯ droplet pinches off
                     // its end while a key is typed and melts back in when cleared.
                     .glassSurface(RoundedRectangle(cornerRadius: 13, style: .continuous), style: .field) {
@@ -177,7 +177,6 @@ private struct SubSourceRow: View {
     }
 
     private var connectButton: some View {
-        let empty = key.trimmingCharacters(in: .whitespaces).isEmpty
         return Button { connect() } label: {
             ZStack {
                 if busy {
@@ -193,8 +192,8 @@ private struct SubSourceRow: View {
             }
             .foregroundStyle(Color.white)
             .frame(maxWidth: .infinity)
-            .frame(height: 46)
-            .background(connectRed.opacity(empty && answer == nil ? 0.5 : 1), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+            .frame(height: 40)
+            .background(connectRed, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
             .animation(Motion.fade, value: busy)
         }
         .buttonStyle(FlatPressStyle())
@@ -223,7 +222,7 @@ private struct SubSourceRow: View {
                 .font(Typo.button())
                 .foregroundStyle(confirmingDisconnect ? Color.black : Color.white)
                 .frame(maxWidth: .infinity)
-                .frame(height: 46)
+                .frame(height: 40)
                 .background(confirmingDisconnect ? Color.white : Color.white.opacity(0.12),
                             in: RoundedRectangle(cornerRadius: 13, style: .continuous))
         }

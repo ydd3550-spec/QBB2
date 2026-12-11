@@ -68,7 +68,7 @@ private struct DebridRow: View {
             Button(action: toggle) {
                 HStack(spacing: 12) {
                     // QBB2-16: the service's own icon (its mark while it loads or when there is none).
-                    ServiceLogo(url: ServiceLogo.siteIcon(service.keyPage.host), letter: service.mark, size: 40, on: isOn)
+                    ServiceLogo(url: ServiceLogo.siteIcon(service.keyPage.host), letter: service.mark, size: 34, on: isOn)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(service.name).font(Typo.rowTitle()).foregroundStyle(Theme.text).lineLimit(1)
                         if let connected, !connected.isEmpty {
@@ -85,7 +85,7 @@ private struct DebridRow: View {
                 }
                 .padding(.leading, 14)
                 .padding(.trailing, 14)
-                .frame(minHeight: 60)
+                .frame(minHeight: 54)
                 .contentShape(Rectangle())
             }
             .buttonStyle(FlatPressStyle())
@@ -95,7 +95,7 @@ private struct DebridRow: View {
             if expanded {
                 details
                     .padding(.horizontal, 14)
-                    .padding(.bottom, 14)
+                    .padding(.bottom, 10)
                     .transition(.accordionContent)
             }
         }
@@ -118,7 +118,7 @@ private struct DebridRow: View {
 
     @ViewBuilder
     private var details: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
             if isOn {
                 disconnectButton
             } else {
@@ -149,7 +149,7 @@ private struct DebridRow: View {
                     }
                     .padding(.leading, 14)
                     .padding(.trailing, 8)
-                    .frame(height: 48)
+                    .frame(height: 40)
                     // QBB2-19 (Liquid Glass UI Input): dark glass field on iOS 26 (solid before); a ⨯ droplet pinches off
                     // its end while a key is typed and melts back in when cleared.
                     .glassSurface(RoundedRectangle(cornerRadius: 13, style: .continuous), style: .field) {
@@ -184,7 +184,6 @@ private struct DebridRow: View {
     }
 
     private var connectButton: some View {
-        let empty = key.trimmingCharacters(in: .whitespaces).isEmpty
         return Button { connect() } label: {
             ZStack {
                 if busy {
@@ -200,8 +199,8 @@ private struct DebridRow: View {
             }
             .foregroundStyle(Color.white)
             .frame(maxWidth: .infinity)
-            .frame(height: 46)
-            .background(connectRed.opacity(empty && answer == nil ? 0.5 : 1), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+            .frame(height: 40)
+            .background(connectRed, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
             .animation(Motion.fade, value: busy)
         }
         .buttonStyle(FlatPressStyle())
@@ -230,7 +229,7 @@ private struct DebridRow: View {
                 .font(Typo.button())
                 .foregroundStyle(confirmingDisconnect ? Color.black : Color.white)
                 .frame(maxWidth: .infinity)
-                .frame(height: 46)
+                .frame(height: 40)
                 .background(confirmingDisconnect ? Color.white : Color.white.opacity(0.12),
                             in: RoundedRectangle(cornerRadius: 13, style: .continuous))
         }
