@@ -64,8 +64,8 @@ struct SurpriseOverlay: View {
                     .padding(.horizontal, 24)
                     .transition(.rise)
                 } else {
-                    Text(L("نختار لك…")).font(Typo.rowTitle()).foregroundStyle(Theme.text2)
-                        .frame(height: 56)
+                    // QBB2-52: no "نختار لك…" text (his request); the same room stays so nothing jumps.
+                    Color.clear.frame(height: 56)
                 }
                 Spacer(minLength: 0)
             }
