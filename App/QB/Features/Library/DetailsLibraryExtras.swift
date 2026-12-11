@@ -258,58 +258,28 @@ struct EpisodeWatchedMark: View {
     }
 }
 
-// MARK: - ملاحظات اللحظة (item 99)
+// MARK: - لحظات محفوظة (item 99)
 
-/// The seconds he saved from the player for this title. A tap plays from that second; × removes it.
+/// QBB2-60: the seconds he saved from the player for this title, as clear rows: the episode's picture with a play
+/// mark, the second big ("0:07") and the episode under it ("م1 ح1"). A tap anywhere on the row plays from that
+/// second; the small × or a swipe to the side removes it.
 struct MomentBookmarksList: View {
     let item: MediaItem
     let details: MediaDetails?
+    /// The season episodes already loaded on the page (their TMDB stills); the picture falls back without them.
+    var episodes: [Int: [Episode]] = [:]
     @EnvironmentObject private var app: AppState
     @ObservedObject private var store = ExtrasStore.shared
 
     var body: some View {
         let list = store.data.bookmarks.forTitle(tmdbID: item.tmdbID, kind: item.kind)
         if !list.isEmpty {
+            let backdrops = EpisodeThumb.backdrops(item: item, details: details)
             VStack(alignment: .leading, spacing: 10) {
-                SectionHeader(title: L("ملاحظات اللحظة"), count: list.count).padding(.horizontal, -Theme.pad)
+                SectionHeader(title: L("لحظات محفوظة"), count: list.count).padding(.horizontal, -Theme.pad)
                 ForEach(Array(list.enumerated()), id: \.element.id) { i, b in
-                    HStack(spacing: 12) {
-                        Button { play(b) } label: {
-                            HStack(spacing: 12) {
-                                Image(systemName: "bookmark.fill")
-                                    .font(.system(size: 14, weight: .semibold))
-                                    .foregroundStyle(Theme.red)
-                                    .frame(width: 36, height: 36)
-                                    .background(Theme.redWash, in: Circle())
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(verbatim: line(b))
-                                        .font(.system(size: 14, weight: .semibold))
-                                        .foregroundStyle(Theme.text)
-                                    Text(L("اضغط وكمّل من هالثانية"))
-                                        .font(Typo.caption())
-                                        .foregroundStyle(Theme.text3)
-                                }
-                                Spacer(minLength: 0)
-                                Image(systemName: "play.fill").font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.text2)
-                            }
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(CardPressStyle(haptic: false))
-                        .accessibilityIdentifier("moment.\(i)")
-                        Button {
-                            Haptics.tick()
-                            store.update(now: true) { $0.bookmarks.remove(b.id) }
-                        } label: {
-                            Image(systemName: "xmark")
-                                .font(.system(size: 11, weight: .bold))
-                                .foregroundStyle(Theme.text3)
-                                .frame(width: 44, height: 44)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(FlatPressStyle())
-                        .accessibilityLabel(L("حذف"))
-                        .accessibilityIdentifier("moment.remove.\(i)")
-                    }
+                    MomentRow(index: i, item: item, bookmark: b, backdrops: backdrops,
+                              stillPath: still(b), onPlay: { play(b) }, onRemove: { remove(b) })
                 }
             }
             .accessibilityElement(children: .contain)
@@ -317,10 +287,16 @@ struct MomentBookmarksList: View {
         }
     }
 
-    private func line(_ b: MomentBookmark) -> String {
-        let t = PlaybackServices.clock(b.second)
-        if let s = b.key.season, let e = b.key.episode { return L("م%@ ح%@", "\(s)", "\(e)") + " · " + t }
-        return t
+    private func still(_ b: MomentBookmark) -> String? {
+        guard let s = b.key.season, let e = b.key.episode else { return nil }
+        return episodes[s]?.first { $0.number == e }?.stillPath
+    }
+
+    private func remove(_ b: MomentBookmark) {
+        Haptics.tick()
+        withAnimation(Motion.snappy) {
+            store.update(now: true) { $0.bookmarks.remove(b.id) }
+        }
     }
 
     private func play(_ b: MomentBookmark) {
@@ -329,5 +305,77 @@ struct MomentBookmarksList: View {
         PlaybackServices.resume.save(b.key, position: b.second, duration: max(b.duration, b.second + 60), at: Date())
         app.playback = DownloadManager.shared.playbackRequest(item: item, details: details, season: b.key.season,
                                                               episode: b.key.episode, episodeName: nil)
+    }
+}
+
+/// One saved moment (QBB2-60).
+private struct MomentRow: View {
+    let index: Int
+    let item: MediaItem
+    let bookmark: MomentBookmark
+    let backdrops: [String]
+    let stillPath: String?
+    let onPlay: () -> Void
+    let onRemove: () -> Void
+    @State private var drag: CGFloat = 0
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Button(action: onPlay) {
+                HStack(spacing: 12) {
+                    ZStack {
+                        EpisodeThumb(item: item, season: bookmark.key.season, episode: bookmark.key.episode,
+                                     stillPath: stillPath, backdrops: backdrops, width: 96, height: 54)
+                        PlayCircle(size: 24)
+                    }
+                    .frame(width: 96, height: 54)
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(verbatim: PlaybackServices.clock(bookmark.second))
+                            .font(.system(size: 18, weight: .bold).monospacedDigit())
+                            .foregroundStyle(Theme.text)
+                        if let s = bookmark.key.season, let e = bookmark.key.episode {
+                            Text(L("م%@ ح%@", "\(s)", "\(e)"))
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(Theme.text3)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(CardPressStyle(haptic: false))
+            .accessibilityIdentifier("moment.\(index)")
+            Button(action: onRemove) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(Theme.text3)
+                    .frame(width: 22, height: 22)
+                    .background(Color.white.opacity(0.08), in: Circle())
+                    .frame(width: 36, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(FlatPressStyle())
+            .accessibilityLabel(L("حذف"))
+            .accessibilityIdentifier("moment.remove.\(index)")
+        }
+        .offset(x: drag)
+        .opacity(1 - min(0.6, Double(abs(drag)) / 200))
+        // A clear sideways swipe (either way) past 90 pt removes it; a vertical drag stays the page's scroll.
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 24)
+                .onChanged { v in
+                    guard abs(v.translation.width) > abs(v.translation.height) * 1.5 else { return }
+                    drag = v.translation.width
+                }
+                .onEnded { v in
+                    if abs(v.translation.width) > 90, abs(v.translation.width) > abs(v.translation.height) * 1.5 {
+                        onRemove()
+                    } else {
+                        withAnimation(Motion.snappy) { drag = 0 }
+                    }
+                }
+        )
+        .accessibilityAction(named: Text(L("حذف"))) { onRemove() }
     }
 }

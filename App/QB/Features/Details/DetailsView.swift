@@ -795,7 +795,7 @@ private struct DetailsContent: View {
         let logos = model.details?.logos ?? []
         VStack(alignment: .leading, spacing: 16) {
             if !ProfileManager.shared.isKids {
-                MomentBookmarksList(item: item, details: model.details)   // QBB2-27 (item 99)
+                MomentBookmarksList(item: item, details: model.details, episodes: model.episodes)   // QBB2-27 (item 99)
             }
             ForEach(Array(keys.prefix(6).enumerated()), id: \.offset) { i, key in
                 Button {
@@ -926,7 +926,7 @@ private struct ActionTileLabel: View {
 }
 
 /// A white-rimmed dark play circle laid over a picture.
-private struct PlayCircle: View {
+struct PlayCircle: View {
     var size: CGFloat = 30
     var body: some View {
         Image(systemName: "play.fill")
