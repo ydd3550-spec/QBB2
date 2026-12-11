@@ -116,6 +116,14 @@ final class PlayerController: ObservableObject {
     @Published private(set) var netSpeed: Double?
     @Published private(set) var netAhead: Double?
     @Published private(set) var stallSoon = false
+    /// QBB2-61: bytes really received from the network for the source playing now (the stream cache's fetched
+    /// bytes when the film goes through it, else the engine's own count: AVPlayer's access log, VLC's read bytes).
+    /// A reload restarts the engine's count, so finished counts are added up; a new source starts again at 0.
+    /// Not published (no screen redraw for it): the network card reads it once a second while it is open.
+    private(set) var dataUsed: Int64 = 0
+    private var dataUsedBase: Int64 = 0
+    private var dataUsedLast: Int64 = 0
+    private var dataUsedSource: URL?
     /// The film reached its end (the end card: watch again, next episode).
     @Published private(set) var ended = false
     /// QBB2-16: where this episode's intro, recap and credits are (nil: not known; the skip and next buttons then
@@ -1341,6 +1349,7 @@ final class PlayerController: ObservableObject {
             meter.feed(readBytes: e.readBytes, at: now)
             meter.ahead(seconds: e.loadedAhead)
         }
+        countDataUsed(c: cache, e: e)
         // QBB2-14: published only when the pill's text changes (the raw reading differs almost every tick, which
         // rebuilt the whole screen 4 times a second even with the controls hidden).
         if NetworkMeter.speedText(netSpeed) != NetworkMeter.speedText(meter.bytesPerSecond) { netSpeed = meter.bytesPerSecond }
@@ -1408,6 +1417,19 @@ final class PlayerController: ObservableObject {
         default:
             break
         }
+    }
+
+    /// QBB2-61: see `dataUsed`.
+    private func countDataUsed(c: CachedStream?, e: PlayerEngine) {
+        if dataUsedSource != currentURL {
+            dataUsedSource = currentURL
+            dataUsedBase = 0
+            dataUsedLast = 0
+        }
+        guard let raw = c?.fetchedBytes ?? e.readBytes else { return }
+        if raw < dataUsedLast { dataUsedBase += dataUsedLast }   // a new connection counts from 0 again
+        dataUsedLast = raw
+        dataUsed = dataUsedBase + dataUsedLast
     }
 
     /// QBB2-16: clears the in-button feedback once what it waited for happened (the film moved, the seek landed,

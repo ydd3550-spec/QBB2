@@ -466,8 +466,11 @@ struct PlayerScreen: View {
             if !ProfileManager.shared.isKids {
                 MomentBookmarkButton(request: request, player: player)   // QBB2-27 (item 99)
             }
-            NetworkPill(speed: player.netSpeed, ahead: player.netAhead, warn: player.stallSoon, link: link.kind)
-                .fixedSize()
+            NetworkPill(speed: player.netSpeed, ahead: player.netAhead, warn: player.stallSoon, link: link.kind,
+                        player: player) { open in
+                if open { hideTask?.cancel() } else { scheduleHide() }
+            }
+            .fixedSize()
             ReloadSourceButton(busy: player.refreshing) {
                 player.refresh()
                 scheduleHide()
@@ -1452,13 +1455,19 @@ enum PlayerPanel: Equatable { case audio, subtitles, sources, download, settings
 
 /// QBB2-55: the network pill, read at a glance with almost no words: the connection's own symbol (Wi-Fi arcs, or
 /// cell bars on mobile data) filled by how well the film arrives and coloured green / yellow / red, then the
-/// download speed ("2.4 MB/s") and how much film is already loaded ahead as a clock ("1:23", "59:49"). Display only;
-/// reloading is its own small button beside it (`ReloadSourceButton`).
+/// download speed ("2.4 MB/s") and how much film is loaded ahead ("محمّل 1:23"). QBB2-61: no bare marks (no "·",
+/// arrow, "ث" or ↻); a tap opens a small card that says each thing in words (speed, loaded up to, connection, data
+/// used). Reloading is its own button beside it (`ReloadSourceButton`).
 struct NetworkPill: View {
     let speed: Double?
     let ahead: Double?
     let warn: Bool
     let link: PlayerLinkWatch.Kind
+    /// Read by the card only while it is open (never observed by the pill).
+    let player: PlayerController
+    /// The card opened (true) or closed (false): the controls stay up while it is open.
+    var onCard: (Bool) -> Void = { _ in }
+    @State private var card = false
 
     enum Quality: Equatable { case unknown, good, slow, stalled }
 
@@ -1496,38 +1505,97 @@ struct NetworkPill: View {
         let sig = Self.signal(speed: speed, ahead: ahead, warn: warn)
         let speedText = NetworkMeter.speedText(speed)
         let aheadText = Self.aheadText(ahead)
-        HStack(spacing: 8) {
-            Image(systemName: link == .cellular ? "cellularbars" : "wifi", variableValue: sig.level)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Self.color(sig.quality))
-                .animation(.easeInOut(duration: 0.45), value: sig.quality)
-                .animation(.easeInOut(duration: 0.3), value: sig.level)
-            HStack(spacing: 3) {
-                Image(systemName: "arrow.down")
-                    .font(.system(size: 9, weight: .heavy))
-                    .foregroundStyle(Theme.text2)
+        Button {
+            Haptics.press()
+            card = true
+            onCard(true)
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: link == .cellular ? "cellularbars" : "wifi", variableValue: sig.level)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Self.color(sig.quality))
+                    .animation(.easeInOut(duration: 0.45), value: sig.quality)
+                    .animation(.easeInOut(duration: 0.3), value: sig.level)
                 Text(verbatim: speedText)
                     .font(Typo.mono(12))
-            }
-            if let aheadText {
-                HStack(spacing: 3) {
-                    Image(systemName: "hourglass.bottomhalf.filled")
-                        .font(.system(size: 9, weight: .bold))
+                if let aheadText {
+                    Text(L("محمّل %@", aheadText))
+                        .font(.system(size: 12, weight: .semibold).monospacedDigit())
                         .foregroundStyle(Theme.text2)
-                    Text(verbatim: aheadText)
-                        .font(Typo.mono(12))
                 }
             }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 12)
+            .frame(height: 32)
+            .glassSurface(Capsule(), style: .player, interactive: true) { PlayerChrome.glass(Capsule()) }
+            .environment(\.layoutDirection, .leftToRight)
+            .contentShape(Capsule())
         }
-        .foregroundStyle(.white)
-        .padding(.horizontal, 12)
-        .frame(height: 32)
-        .glassSurface(Capsule(), style: .player) { PlayerChrome.glass(Capsule()) }
-        .environment(\.layoutDirection, .leftToRight)
-        .accessibilityElement(children: .ignore)
+        .buttonStyle(FlatPressStyle(haptic: false))
         .accessibilityLabel(L("الشبكة"))
-        .accessibilityValue(L("السرعة %@، جاهز %@", speedText, aheadText ?? "-"))
+        .accessibilityValue(L("السرعة") + " " + speedText + (aheadText.map { "، " + L("محمّل %@", $0) } ?? ""))
         .accessibilityIdentifier("player.network")
+        // The system popover: Liquid Glass of its own on iOS 26 (nothing glass inside it).
+        .popover(isPresented: $card, arrowEdge: .top) {
+            NetworkCard(player: player, link: link)
+                .presentationCompactAdaptation(.popover)
+        }
+        .onChange(of: card) { _, open in if !open { onCard(false) } }
+    }
+}
+
+/// QBB2-61: the network card: each reading on its own line with its name, refreshed once a second while open.
+struct NetworkCard: View {
+    let player: PlayerController
+    let link: PlayerLinkWatch.Kind
+
+    /// "245 MB", "1.24 GB", "820 KB" (Western digits).
+    static func bytesText(_ b: Int64) -> String {
+        let v = Double(max(0, b))
+        if v >= 1_073_741_824 { return String(format: "%.2f GB", v / 1_073_741_824) }
+        if v >= 1_048_576 { return "\(Int((v / 1_048_576).rounded())) MB" }
+        return "\(Int((v / 1024).rounded())) KB"
+    }
+
+    private var linkName: String {
+        switch link {
+        case .wifi: L("واي فاي")
+        case .cellular: L("بيانات الجوال")
+        case .other: L("شبكة")
+        }
+    }
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { _ in
+            let ahead = player.netAhead
+            VStack(alignment: .leading, spacing: 10) {
+                row(L("السرعة"), NetworkMeter.speedText(player.netSpeed), id: "net.speed")
+                row(L("محمّل لين"), ahead.map { PlaybackServices.clock(player.time + $0) } ?? "-", id: "net.loadedTo")
+                row(L("الاتصال"), linkName, id: "net.link")
+                row(L("المستهلك"), Self.bytesText(player.dataUsed), id: "net.used")
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
+            .frame(width: 220)
+        }
+        .screenID("player.networkCard")
+    }
+
+    private func row(_ name: String, _ value: String, id: String) -> some View {
+        HStack(spacing: 12) {
+            Text(name)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(Theme.text2)
+                .lineLimit(1)
+            Spacer(minLength: 8)
+            Text(verbatim: value)
+                .font(.system(size: 13, weight: .semibold).monospacedDigit())
+                .foregroundStyle(Theme.text)
+                .lineLimit(1)
+                .environment(\.layoutDirection, .leftToRight)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier(id)
     }
 }
 
