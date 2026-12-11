@@ -86,8 +86,7 @@ struct SearchDiscoveryBar: View {
                 SearchGlassChip(title: "", icon: "slider.horizontal.3", on: filterCount > 0, badge: filterCount, action: openFilters)
                     .accessibilityLabel(L("فلترة"))
                     .accessibilityIdentifier("search.filters")
-                SearchGlassChip(title: L("اختر لي عشوائياً"), icon: "dice.fill", busy: surpriseBusy, action: surprise)
-                    .accessibilityIdentifier("search.surprise")
+                // QBB2-45: the random-pick chip is gone from Search.
                 Rectangle().fill(Theme.hairline).frame(width: 1, height: 20)
                 ForEach(SearchMood.allCases, id: \.self) { m in
                     SearchGlassChip(title: m.title, icon: m.icon, on: mood == m) {
@@ -252,13 +251,8 @@ enum SearchMoodReason {
         let fit = DiscoverRanker.moodFit(item, mood)
         guard fit.score > 0.15 else { return nil }
         let names = fit.genres.prefix(2).compactMap { genreNames[$0].map(GenreName.display) }
-        let rating = item.ratingText
-        switch (names.isEmpty, rating) {
-        case (false, let r?): return L("%@ وتقييمه %@", names.joined(separator: L(" و")), r)
-        case (false, nil): return names.joined(separator: L(" و"))
-        case (true, let r?): return L("تقييمه %@", r)
-        default: return nil
-        }
+        // QBB2-45: just the genres, short («أكشن · مغامرة»).
+        return names.isEmpty ? nil : names.joined(separator: " · ")
     }
 }
 
@@ -271,20 +265,6 @@ struct SearchMoodCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             PosterCard(item: item, width: width)
-                .overlay(alignment: .top) {
-                    if reason != nil {
-                        Text(L("ليش يناسب مزاجك"))
-                            .font(.system(size: 9, weight: .heavy))
-                            .foregroundStyle(Color.white)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                            .padding(.horizontal, 7)
-                            .frame(height: 18)
-                            .background(Theme.red.opacity(0.92), in: Capsule())
-                            .padding(.top, 6)
-                            .accessibilityHidden(true)
-                    }
-                }
             if let reason {
                 Text(reason)
                     .font(.system(size: 11, weight: .semibold))
@@ -294,6 +274,6 @@ struct SearchMoodCard: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(reason.map { "\(item.title)، \(L("ليش يناسب مزاجك")): \($0)" } ?? item.title)
+        .accessibilityLabel(reason.map { "\(item.title)، \($0)" } ?? item.title)
     }
 }

@@ -104,7 +104,7 @@ final class AppState: ObservableObject {
     private func loadGenreNamesFromCache() {
         var map: [Int: String] = [:]
         for g in (tmdb.cachedGenres(.movie) ?? []) + (tmdb.cachedGenres(.tv) ?? []) { map[g.id] = g.name }
-        genreNames = map
+        genreNames = Self.localized(map)
     }
 
     func loadGenreNames() async {
@@ -113,7 +113,16 @@ final class AppState: ObservableObject {
         let (mg, tg) = await (m, t)
         var map = genreNames
         for g in mg + tg { map[g.id] = g.name }
+        map = Self.localized(map)
         if map != genreNames { genreNames = map }
+    }
+
+    /// QBB2-45: in Arabic, every known genre gets its Arabic name (TMDB sometimes answers in English).
+    private static func localized(_ map: [Int: String]) -> [Int: String] {
+        guard L10n.language == .arabic else { return map }
+        var out = map
+        for (id, name) in GenreName.arabic { out[id] = name }
+        return out
     }
 
     /// Add or remove from My Box. The button itself shows the change (no toast).

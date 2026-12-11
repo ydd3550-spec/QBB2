@@ -100,6 +100,15 @@ public enum GenreName {
         default: return name
         }
     }
+
+    /// QBB2-45: TMDB's Arabic list sometimes comes back in English (Thriller, Adventure); the app's own Arabic names.
+    public static let arabic: [Int: String] = [
+        28: "أكشن", 12: "مغامرة", 16: "أنمي", 35: "كوميدي", 80: "جريمة", 99: "وثائقي", 18: "دراما",
+        10751: "عائلي", 14: "خيال", 36: "تاريخي", 27: "رعب", 10402: "موسيقى", 9648: "غموض",
+        10749: "رومانسي", 878: "خيال علمي", 10770: "فيلم تلفزيوني", 53: "تشويق", 10752: "حرب", 37: "غربي",
+        10759: "أكشن ومغامرة", 10762: "أطفال", 10763: "أخبار", 10764: "واقعي", 10765: "خيال علمي",
+        10766: "مسلسل طويل", 10767: "حواري", 10768: "حرب وسياسة",
+    ]
 }
 
 public struct CastMember: Hashable, Sendable, Identifiable {

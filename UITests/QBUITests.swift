@@ -515,7 +515,7 @@ final class QBUITests: XCTestCase {
         if el("search.recent.0").waitForExistence(timeout: 3) { shot("search-recent") }
 
         // QBB2-23: discovery controls - mic, surprise, filters sheet, moods, a sentence search.
-        for id in ["search.mic", "search.surprise", "search.filters", "search.mood.adrenaline", "search.mood.mindBending",
+        for id in ["search.mic", "search.filters", "search.mood.adrenaline", "search.mood.mindBending",
                    "search.mood.space", "search.mood.family"] {
             XCTAssertTrue(el(id).waitForExistence(timeout: 5), id)
         }
