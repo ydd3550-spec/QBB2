@@ -567,6 +567,9 @@ final class VLCEngine: PlayerEngine {
         let keepAudio = currentAudio
         let keepSub = currentEmbeddedSubtitle
         let media = makeMedia(start: seconds, cachingMs: nextReloadCachingMs ?? StartBuffer.fastMs)
+        // QBB2-64: a paused film reloaded stays paused: VLC opens it on its first frame and waits (it used to
+        // play for a moment until the track restore below paused it again).
+        if !wantsPlay { media.addOption(":start-paused") }
         nextReloadCachingMs = nil
         let box = Unchecked(player)
         let muted = self.muted
