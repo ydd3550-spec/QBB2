@@ -2386,7 +2386,8 @@ final class PlayerController: ObservableObject {
     private var replayAt = Date.distantPast
 
     func seek(to seconds: Double) {
-        guard let e = engine else { return }
+        // QBB2-69: a seek worked out from an unknown length (NaN, infinity) is dropped, never passed on.
+        guard let e = engine, seconds.isFinite else { return }
         seekDirection = 0
         seekAskedAt = Date()
         let target = max(0, duration > 0 ? min(seconds, duration - 1) : seconds)

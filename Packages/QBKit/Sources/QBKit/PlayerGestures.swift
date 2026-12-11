@@ -70,7 +70,8 @@ public enum PlayerGestures {
 
     /// "+1:20" / "-0:35" (Western digits; hours when needed).
     public static func deltaLabel(_ seconds: Double) -> String {
-        let s = Int(abs(seconds).rounded())
+        // QBB2-69: never Int(NaN/inf).
+        let s = seconds.isFinite ? Int(min(abs(seconds), 1e7).rounded()) : 0
         let sign = seconds < 0 && s > 0 ? "-" : "+"
         let h = s / 3600, m = (s % 3600) / 60, r = s % 60
         if h > 0 { return sign + String(format: "%d:%02d:%02d", h, m, r) }

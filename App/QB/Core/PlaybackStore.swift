@@ -11,7 +11,8 @@ enum PlaybackServices {
 
     /// "34:10" or "1:02:05", Western digits.
     static func clock(_ seconds: Double) -> String {
-        let s = max(0, Int(seconds.isFinite ? seconds : 0))
+        // QBB2-69: never Int(NaN/inf) or past Int's range.
+        let s = max(0, Int(seconds.isFinite ? min(max(seconds, 0), 1e7) : 0))
         let h = s / 3600, m = (s % 3600) / 60, sec = s % 60
         return h > 0 ? String(format: "%d:%02d:%02d", h, m, sec) : String(format: "%d:%02d", m, sec)
     }

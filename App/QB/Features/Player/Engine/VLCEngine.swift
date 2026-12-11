@@ -259,7 +259,8 @@ final class VLCEngine: PlayerEngine {
     }
 
     private func makeMedia(start: Double, cachingMs: Int) -> VLCMedia {
-        let media = VLCMedia(url: url!)
+        // QBB2-69: no force unwrap (load and reload set or check the link first).
+        let media = VLCMedia(url: url ?? URL(fileURLWithPath: "/dev/null"))
         for (k, v) in headers.sorted(by: { $0.key < $1.key }) {
             let clean = v.replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: "\r", with: " ")
             switch k.lowercased() {
@@ -435,7 +436,7 @@ final class VLCEngine: PlayerEngine {
         commands.async { job.value(box.value) }
     }
 
-    private var subDelayMicro: Int { Int(subDelay * 1_000_000) }
+    private var subDelayMicro: Int { subDelay.isFinite ? Int(max(-3600, min(3600, subDelay)) * 1_000_000) : 0 }
 
     /// Re-read until the track lists stop changing (QBB2-9 read them only while the list was empty, so tracks that
     /// appeared a moment later were never listed and the الصوت button stayed hidden: item 6). The lists come from
@@ -556,7 +557,7 @@ final class VLCEngine: PlayerEngine {
         let box = Unchecked(player)
         // A plain pause: no seek (the paused frame must not jump).
         commands.async { box.value.pause() }
-        if hasPlayed { state = .paused; pausedAt = Date(); pausedAtMs = Int32(clamping: Int(max(0, time) * 1000)) }
+        if hasPlayed { state = .paused; pausedAt = Date(); pausedAtMs = VLCEngine.ms(time) }
         resumeCheck += 1
         AudioSession.shared.keepActiveWhilePaused()
     }
@@ -570,7 +571,7 @@ final class VLCEngine: PlayerEngine {
         clockAt = .distantPast
         frameTime = target
         lastMove = Date()
-        let ms = Int32(clamping: Int(target * 1000))
+        let ms = VLCEngine.ms(target)
         // QBB2-20: a seek while paused is where play() goes on from (it went back to the old paused second).
         if pausedAt != nil { pausedAtMs = ms }
         if filling { watchBars(firstAfter: 2) }
@@ -621,7 +622,8 @@ final class VLCEngine: PlayerEngine {
 
     func setEmbeddedSubtitleDelay(_ seconds: Double) {
         subDelay = seconds
-        let us = Int(seconds * 1_000_000)
+        // QBB2-69: never Int(NaN/inf) (a crash).
+        let us = seconds.isFinite ? Int(max(-3600, min(3600, seconds)) * 1_000_000) : 0
         send { $0.currentVideoSubTitleDelay = us }
     }
 
@@ -649,7 +651,7 @@ final class VLCEngine: PlayerEngine {
         if seconds > 1 { seekHold.begin(seconds, now: Self.uptime) }
         time = seconds
         // QBB2-20: a paused film opened again goes on from this second when he presses play.
-        if !wantsPlay { pausedAt = Date(); pausedAtMs = Int32(clamping: Int(max(0, seconds) * 1000)) }
+        if !wantsPlay { pausedAt = Date(); pausedAtMs = VLCEngine.ms(seconds) }
         if filling { watchBars(firstAfter: 2) }
         state = .loading
         loadStarted = Date()
@@ -696,7 +698,7 @@ final class VLCEngine: PlayerEngine {
         guard started, !shut else { return }
         let box = Unchecked(player)
         let v = Unchecked(draw)
-        let at = Int32(clamping: Int(max(0, time) * 1000))
+        let at = VLCEngine.ms(time)
         commands.async {
             let p = box.value
             p.drawable = v.value
@@ -878,7 +880,7 @@ final class VLCEngine: PlayerEngine {
             // QBB2-66: the readings before the seek below lands (VLC can say 0 while its picture is rebuilt) never
             // become the film's second.
             if time > 1 { seekHold.begin(time, now: Self.uptime) }
-            let at = Int32(clamping: Int(max(0, time) * 1000))
+            let at = VLCEngine.ms(time)
             let paused = !wantsPlay
             commands.async {
                 let p = box.value
@@ -937,6 +939,13 @@ final class VLCEngine: PlayerEngine {
     static func isStopping(_ link: URL) -> Bool { (stoppingLinks[link] ?? 0) > 0 }
 
     func captureFrame() async -> UIImage? { await snapshot(width: 1920) }
+
+    /// QBB2-69: a second as VLC's milliseconds, never crashing on NaN, infinity or a huge value (Int(Double.nan)
+    /// and Int(.infinity) stop the app).
+    nonisolated static func ms(_ seconds: Double) -> Int32 {
+        guard seconds.isFinite, seconds > 0 else { return 0 }
+        return Int32(min(seconds * 1000, Double(Int32.max)))
+    }
 
     /// VLC's picture now, `width` pixels wide (its own height for the shape). QBB2-20: also small, for the bars.
     private func snapshot(width: Int32) async -> UIImage? {
