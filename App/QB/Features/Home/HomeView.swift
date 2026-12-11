@@ -138,7 +138,8 @@ struct HomeView: View {
         let next: HomeFeed = feed == f ? .all : f
         // QBB2-21: the white chip glides on the control spring (retargets if he taps another chip mid-slide); the
         // page itself still swaps at once (FeedPages drops the animation).
-        withAnimation(Motion.control) { feedRaw = next.rawValue }
+        // QBB2-50: a short, firm curve (0.18 s) so the white chip lands right away, like a system segmented control.
+        withAnimation(Motion.reduceMotion ? nil : .easeOut(duration: 0.18)) { feedRaw = next.rawValue }
     }
 
     private func closeCategories() {
@@ -388,6 +389,16 @@ private struct FeedPages: View {
             t.disablesAnimations = true
         }
         .onAppear { keep(selected) }
+        // QBB2-50: build أفلام / مسلسلات / عربي quietly a moment after launch, one at a time, so a chip tap only
+        // shows a page that is already made (building it on the tap was the slow switch).
+        .task {
+            try? await Task.sleep(nanoseconds: 1_200_000_000)
+            for f in FeedPages.warm where !alive.contains(f) {
+                guard !Task.isCancelled else { return }
+                alive.append(f)
+                try? await Task.sleep(nanoseconds: 400_000_000)
+            }
+        }
         .onChange(of: selected) { _, f in
             keep(f)
             headerVisible = true
@@ -397,10 +408,15 @@ private struct FeedPages: View {
     private func keep(_ f: HomeFeed) {
         var list = alive.filter { $0 != f }
         list.append(f)
-        let others = list.filter { $0 != .all }
-        let kept = Set(others.suffix(2)).union(list.contains(.all) ? [HomeFeed.all] : [])
+        // QBB2-50: the main page and the three chip pages stay alive; of the التصنيفات pages only the last one.
+        let warm = Set(FeedPages.warm).union([HomeFeed.all])
+        let menu = list.filter { !warm.contains($0) }
+        let kept = Set(menu.suffix(1)).union(list.filter { warm.contains($0) })
         alive = list.filter { kept.contains($0) }
     }
+
+    /// QBB2-50: the chip pages made ahead of time.
+    static let warm: [HomeFeed] = [.movies, .series, .arabic]
 }
 
 private struct FeedPage: View {
