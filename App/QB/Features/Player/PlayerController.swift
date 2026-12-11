@@ -243,6 +243,12 @@ final class PlayerController: ObservableObject {
     /// film again, never its position. `seekAt` = his last seek when it was set; `behindSince` = first such reading.
     private var returnGuard: (second: Double, until: Date, seekAt: Date)?
     private var behindSince: Date?
+    /// QBB2-66: the second the film must be on after a return or a reopen, until it is seen there (or 40 s pass, or
+    /// he seeks). A reading far behind it (a player that opened the link again from 0:00, a start time it ignored)
+    /// is never saved as his progress, never becomes the "last good" second, and never the second the next trip
+    /// away leaves on. Before, each trip away could take such a 0:00 reading as the film's second: after the third
+    /// the film started from the beginning and the saved progress was 0.
+    private var anchor: (second: Double, until: Date, seekAt: Date)?
     /// QBB2-20: the check that a reopen really landed on its second.
     private var verifyTask: Task<Void, Never>?
     // subtitles
@@ -1338,7 +1344,8 @@ final class PlayerController: ObservableObject {
         if let d = e.duration, d > 0, abs(d - duration) > 1 { duration = d }
         if abs(e.time - time) >= 0.25 { time = e.time }
         let behind = behindReturn(e.time)
-        if (e.state == .playing || e.state == .paused), e.hasPicture, !e.seekPending, !reopening, !behind { lastGoodSecond = e.time }
+        if (e.state == .playing || e.state == .paused), e.hasPicture, !e.seekPending, !reopening, !behind,
+           !belowAnchor(e.time) { lastGoodSecond = e.time }
         // Network pill.
         let now = ProcessInfo.processInfo.systemUptime
         readMeter.feed(readBytes: e.readBytes, at: now)
@@ -1390,7 +1397,7 @@ final class PlayerController: ObservableObject {
                                   online: NetPath.shared.online) {
                 stalledSince = Date()
                 (e as? VLCEngine)?.slowReloadNext()
-                e.reload(at: time)
+                e.reload(at: reopenPoint(e))
                 note(currentURL ?? URL(fileURLWithPath: "/"), "stalled, reloaded")
                 scheduleSync(after: 6)
             } else if let s = stalledSince,
@@ -2225,7 +2232,7 @@ final class PlayerController: ObservableObject {
     func refresh() {
         guard let e = engine, phase == .playing else { return }
         Haptics.press()
-        e.reload(at: time)
+        e.reload(at: reopenPoint(e))
         markPending(refresh: true)
         stall.reset()
         stalledSince = nil
@@ -2238,7 +2245,8 @@ final class PlayerController: ObservableObject {
     private func recover() {
         guard !recovering, lock.beginSwitch(token, .totalFailure) else { return }
         recovering = true
-        let at = time
+        // QBB2-66: the film's real second (never a 0 the failing player reports).
+        let at = engine.map { reopenPoint($0) } ?? time
         Task {
             defer { recovering = false }
             // No connection: wait for it instead of blaming the links (item 35).
@@ -2301,6 +2309,12 @@ final class PlayerController: ObservableObject {
                 reopenHere(at: reopenPoint(e), play: true, reason: "play on a dead link")
                 return
             }
+            // QBB2-66: the paused player went back to the start under him (away, a reopen that missed its second):
+            // it plays from the second he was on, not from there.
+            if belowAnchor(time), let a = anchor, !e.seekPending {
+                e.seek(to: a.second)
+                time = a.second
+            }
             isPlaying = true
             e.play()
             markPending()
@@ -2316,6 +2330,9 @@ final class PlayerController: ObservableObject {
         ended = false
         isPlaying = true
         time = 0
+        // QBB2-66: watch again from the start is his choice: no second to hold to.
+        anchor = nil
+        returnGuard = nil
         markPending()
         if e.state.isFailed { e.reload(at: 0); return }
         // QBB2-16: after the end too, VLC is asked to play again from the start on the same media (it opens the
@@ -2432,6 +2449,8 @@ final class PlayerController: ObservableObject {
         guard phase == .playing || phase == .stopped || phase == .switching, time > 0 else { return }
         // QBB2-29: a restart's 0:00 right after the return never replaces the saved second.
         if behindReturn(time) { return }
+        // QBB2-66: nor a reopen's 0:00 before it reached its second.
+        if belowAnchor(time) { return }
         lastSave = Date()
         PlaybackServices.resume.save(key, position: time, duration: duration)
         if flush { PlaybackServices.resume.flush() }
@@ -2492,7 +2511,9 @@ final class PlayerController: ObservableObject {
         guard phase == .playing, let e = engine else { return }
         // QBB2-29: the second is taken first, before the pause (playing or paused): the return goes on from it,
         // whatever the player says after iOS dropped its link.
-        let left = AwayRecovery.leaveSecond(current: time, lastGood: lastGoodSecond, saved: PlaybackServices.resume.resume(key),
+        // QBB2-66: a reading still far behind the anchored second (a reopen that has not reached it) is not his.
+        let current = belowAnchor(time) ? (anchor?.second ?? time) : time
+        let left = AwayRecovery.leaveSecond(current: current, lastGood: lastGoodSecond, saved: PlaybackServices.resume.resume(key),
                                             engineHealthy: !e.state.isFailed && e.state != .ended)
         leftSecond = left
         if left > 1 { lastGoodSecond = left }
@@ -2522,6 +2543,7 @@ final class PlayerController: ObservableObject {
         // QBB2-29: the second taken when he left (a stopped player can say 0 now).
         let at = AwayRecovery.returnSecond(left: leftSecond, now: resumeSecond)
         leftSecond = nil
+        setAnchor(at)
         let resume = wasPlayingBeforeBackground
         wasPlayingBeforeBackground = false
         // QBB2-20: a long time away (iOS drops the player's connections and can take the inside server away), a
@@ -2563,6 +2585,19 @@ final class PlayerController: ObservableObject {
         return AwayRecovery.jumpedBack(reported: t, expected: g.second, seekedSince: seekAskedAt > g.seekAt)
     }
 
+    /// QBB2-66: `t` is far behind the anchored second (see `anchor`) and he did not seek since.
+    private func belowAnchor(_ t: Double) -> Bool {
+        guard let a = anchor else { return false }
+        if Date() > a.until || closed || seekAskedAt > a.seekAt { anchor = nil; return false }
+        return AwayRecovery.jumpedBack(reported: t, expected: a.second, seekedSince: false)
+    }
+
+    /// QBB2-66: the film must be on `second` now (back from away, a reopen).
+    private func setAnchor(_ second: Double) {
+        guard second > 1 else { return }
+        anchor = (second, Date().addingTimeInterval(40), seekAskedAt)
+    }
+
     // MARK: QBB2-20: opening the film again at its second (back from the background, a dead link)
 
     /// The second to go on from: the film's, else the saved one when the engine lost it.
@@ -2574,7 +2609,9 @@ final class PlayerController: ObservableObject {
     /// QBB2-20: the second a reopen goes back to, taken before anything is stopped: the film's own while the engine
     /// is healthy, else the last good one, else the saved one (never the 0 a failing engine can report).
     private func reopenPoint(_ e: PlayerEngine) -> Double {
-        AwayRecovery.reopenSecond(current: time, lastGood: lastGoodSecond, saved: PlaybackServices.resume.resume(key),
+        // QBB2-66: never a reading below the anchored second.
+        if belowAnchor(time), let a = anchor { return a.second }
+        return AwayRecovery.reopenSecond(current: time, lastGood: lastGoodSecond, saved: PlaybackServices.resume.resume(key),
                                   engineHealthy: !e.state.isFailed && e.state != .ended)
     }
 
@@ -2592,7 +2629,10 @@ final class PlayerController: ObservableObject {
                 let ready = e.hasPicture && (e.duration ?? 0) > 1
                 switch verify.check(reported: e.reportedTime, ready: ready) {
                 case .wait: continue
-                case .ok: return
+                case .ok:
+                    // QBB2-66: it is on its second: readings are his again.
+                    if let a = self.anchor, abs(a.second - at) < 1 { self.anchor = nil }
+                    return
                 case .giveUp:
                     self.note(self.currentURL ?? URL(fileURLWithPath: "/"), String(format: "reopen: still at %.0fs, wanted %.0fs", e.reportedTime, at))
                     return
@@ -2647,6 +2687,7 @@ final class PlayerController: ObservableObject {
         if abs(at - reopenSecond) > 10 { reopenCount = 0 }
         reopenSecond = at
         reopenCount += 1
+        setAnchor(at)
         let url = currentURL ?? URL(fileURLWithPath: "/")
         if reopenCount > AwayRecovery.maxReopens {
             note(url, "reopen: still stops at \(Int(at))s")
@@ -2744,8 +2785,9 @@ final class PlayerController: ObservableObject {
     }
 
     private func reopenDone(_ e: PlayerEngine, play: Bool, at: Double) {
+        setAnchor(at)
         verifyPosition(e, at: at)
-        lastGoodSecond = at
+        if at > 1 { lastGoodSecond = at }
         switchTarget = nil
         filmFrame = nil
         isPlaying = play

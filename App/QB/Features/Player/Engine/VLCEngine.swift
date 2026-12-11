@@ -875,6 +875,9 @@ final class VLCEngine: PlayerEngine {
         if let track = parkedVideo, track >= 0 {
             parkedVideo = nil
             let box = Unchecked(player)
+            // QBB2-66: the readings before the seek below lands (VLC can say 0 while its picture is rebuilt) never
+            // become the film's second.
+            if time > 1 { seekHold.begin(time, now: Self.uptime) }
             let at = Int32(clamping: Int(max(0, time) * 1000))
             let paused = !wantsPlay
             commands.async {
