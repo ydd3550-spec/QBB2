@@ -172,7 +172,7 @@ struct SettingsView: View {
                             }
                         }
                         divider
-                        stackedRow(icon: "antenna.radiowaves.left.and.right", title: L("استهلاك البيانات"), detail: dataDetail) {
+                        stackedRow(icon: "antenna.radiowaves.left.and.right", title: L("جودة البث"), detail: dataDetail) {
                             Segmented(options: DataProfile.allCases, title: { Self.dataTitle($0) }, selection: $prefs.data, idPrefix: "settings.data")
                         }
                         divider

@@ -631,7 +631,12 @@ final class PlayerController: ObservableObject {
         if let b = bingeFrom, let s = request.season, let e = request.episode {
             let d = SourceChoice.binge(candidates, eligible: eligible, last: b, season: s, episode: e,
                                        addonAnswered: answeredAddonIDs.contains(b.addonID), allAnswered: addonsDone, waited: waited)
-            if d != .automatic { return d }
+            // QBB2-63: the last episode's release only while it fits «جودة البث» now (he may have lowered it since).
+            if case .pick(let i) = d, !PlaybackPrefs.shared.data.allows(SourceTier.of(candidates[i].quality)) {
+                // falls through to his word, then the setting's own order
+            } else if d != .automatic {
+                return d
+            }
         }
         if !wordRule.isEmpty {
             return SourceChoice.keyword(candidates, eligible: eligible, rule: wordRule, allAnswered: addonsDone, waited: waited,

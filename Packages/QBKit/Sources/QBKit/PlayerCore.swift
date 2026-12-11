@@ -126,12 +126,24 @@ public enum DataProfile: String, Codable, CaseIterable, Sendable {
         }
     }
 
-    /// Rough data per hour of film, as words with Western digits.
+    /// Rough data per hour of film (Western digits). QBB2-63: what the pick really plays - 4K about 7 GB, 1080p
+    /// about 3 GB, the saver's smallest 720p-or-lower file about 0.7 GB.
     public var perHour: String {
         switch self {
-        case .best: "5-9 GB"
-        case .balanced: "2-4 GB"
-        case .saver: "0.7-1.5 GB"
+        case .best: "~7 GB"
+        case .balanced: "~3 GB"
+        case .saver: "~0.7 GB"
+        }
+    }
+
+    /// QBB2-63: a picture group this setting may start on by itself (best: any; balanced: up to 1080p; saver: 720p
+    /// or lower). Used where a pick does not go through the setting's own order (the same release as the last
+    /// episode); a word he typed himself («فضّل كلمة») is his choice and is not limited.
+    public func allows(_ tier: SourceTier) -> Bool {
+        switch self {
+        case .best: true
+        case .balanced: tier != .uhd
+        case .saver: tier == .hd || tier == .low
         }
     }
 }
