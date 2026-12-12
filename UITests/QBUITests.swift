@@ -527,11 +527,11 @@ final class QBUITests: XCTestCase {
         shot("search-filters")
         tap("search.filters.done")
         // The mood row scrolls sideways; the first mood is on screen on every iPhone.
-        let mood = el("search.mood.adrenaline")
-        if mood.isHittable {
-            mood.tap()
+        let moodChip = el("search.mood.adrenaline")
+        if moodChip.isHittable {
+            moodChip.tap()
             if el("search.moodpick.0").waitForExistence(timeout: 15) { shot("search-mood") }
-            mood.tap()
+            moodChip.tap()
         }
         field.tap()
         field.typeText("short mystery series")
