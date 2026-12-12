@@ -245,6 +245,11 @@ enum AppFont {
         return .system(size: size, weight: weight, design: design)
     }
 
+    /// The default for text that sets no font of its own: the system body style (17, Dynamic Type), in the chosen face.
+    static var defaultBody: Font {
+        usesBundled ? .custom(postScriptName(.regular), size: 17, relativeTo: .body) : .body
+    }
+
     /// The UIKit font of the same choice (for text drawn outside SwiftUI).
     static func uiFont(_ size: CGFloat, _ weight: UIFont.Weight = .regular) -> UIFont {
         if usesBundled {

@@ -137,8 +137,8 @@ struct AppAppearance: ViewModifier {
     func body(content: Content) -> some View {
         let accent: AccentChoice = AccentChoice(rawValue: accentRaw) ?? .white
         content
-            // Text with no font of its own reads in the body style of the chosen face.
-            .font(Typo.body())
+            // Text with no font of its own reads in the system body style (17, Dynamic Type) of the chosen face.
+            .font(AppFont.defaultBody)
             .tint(accent.color)
             .environment(\.appAccent, accent.color)
             .environment(\.glassEnabled, !reduceGlass)
