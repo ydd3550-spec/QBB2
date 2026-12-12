@@ -62,6 +62,9 @@ struct HomeRow: View {
 
     private func source(_ item: MediaItem) -> String { "\(spec.id)|\(item.id)" }
 
+    /// Mix: posters in a Christmas row wear the snow cap.
+    private var christmas: Bool { Seasonal.isChristmasTitle(spec.title) }
+
     /// QBB2-15: the row's scroll spot, kept in the model (a row rebuilt after scrolling far off screen opens where he
     /// left it). Read once when the row is built; written as it scrolls, without redrawing anything.
     private func remembered(_ key: String, ids: [String]) -> Binding<String?> {
@@ -103,8 +106,8 @@ struct HomeRow: View {
         case .logoWide: LogoWideCard(item: item, art: model.cardArt[item.id], width: RowMetrics.logoWide)
         case .seriesWide: SeriesWideCard(item: item, badge: spec.id == "s-air" ? L("يُعرض الآن") : nil, width: RowMetrics.wide)
         case .upcoming: UpcomingCard(item: item, width: RowMetrics.bigPoster)
-        case .bigPoster: PosterCard(item: item, width: RowMetrics.bigPoster)
-        default: PosterCard(item: item, width: RowMetrics.poster)
+        case .bigPoster: PosterCard(item: item, width: RowMetrics.bigPoster, snow: christmas)
+        default: PosterCard(item: item, width: RowMetrics.poster, snow: christmas)
         }
     }
 

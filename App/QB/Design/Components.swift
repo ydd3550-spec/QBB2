@@ -141,6 +141,8 @@ struct SectionHeader: View {
 struct PosterCard: View {
     let item: MediaItem
     var width: CGFloat = 120
+    /// Mix: the seasonal snow cap (Christmas rows only, see `Seasonal`).
+    var snow = false
 
     var body: some View {
         RemoteImage(path: item.posterPath, kind: .poster, width: width)
@@ -149,6 +151,7 @@ struct PosterCard: View {
             .overlay { if item.posterPath == nil { TitleFallback(title: item.title, year: item.year) } }
             .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.poster, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Theme.Radius.poster, style: .continuous).strokeBorder(Theme.hairline, lineWidth: Theme.hair))
+            .snowCap(snow, cornerRadius: Theme.Radius.poster)
             .accessibilityLabel(item.title)
     }
 }
@@ -167,7 +170,7 @@ struct WideCard: View {
                 .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(Theme.hairline, lineWidth: Theme.hair))
             VStack(alignment: .leading, spacing: 2) {
-                Text(item.title).readingFont(15, weight: .semibold, relativeTo: .body).foregroundStyle(Theme.text).lineLimit(1)
+                Text(item.title).font(Typo.rowTitle()).foregroundStyle(Theme.text).lineLimit(1)
                 CardMetaText(item: item)
             }
             .frame(width: width, alignment: .leading)
