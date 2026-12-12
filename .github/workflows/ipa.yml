@@ -198,6 +198,26 @@ jobs:
           if-no-files-found: ignore
           retention-days: 2
 
+  # Audit fix 5: SwiftLint, report only (annotations on the run; never fails it). Not part of the gate yet.
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: SwiftLint (report only)
+        run: |
+          set +e
+          curl -sSL -o sl.zip https://github.com/realm/SwiftLint/releases/download/0.65.1/swiftlint_linux_amd64.zip
+          unzip -oq sl.zip -d sl
+          SL=$(find sl -type f -name 'swiftlint-static' | head -1)
+          [ -n "$SL" ] || SL=$(find sl -type f -name 'swiftlint' | head -1)
+          [ -n "$SL" ] && chmod +x "$SL"
+          if [ -z "$SL" ]; then echo "SwiftLint download failed (report-only step, skipped)"; exit 0; fi
+          "$SL" version
+          "$SL" lint --quiet --reporter github-actions-logging | tee lint.txt
+          echo "SwiftLint: $(grep -c '::warning' lint.txt) warnings, $(grep -c '::error' lint.txt) errors (report only)"
+          exit 0
+
   # The run is green only when the simulator tests AND the IPA build both pass.
   gate:
     needs: [tests, ipa]

@@ -1,0 +1,67 @@
+# SwiftLint for mov (QBB2). Audit fix 5 (2026-12-12): report-only in CI for now; the real-signal rules
+# (complexity, body/file length, tuples, parameter count) stay on as warnings and are fixed area by area.
+included:
+  - App
+  - Packages/QBKit/Sources
+  - Packages/QBKit/Tests
+  - UITests
+excluded:
+  - Pods
+  - build
+  - .build
+  - Packages/QBKit/.build
+  - DerivedData
+
+opt_in_rules:
+  - force_unwrapping
+  - closure_spacing
+  - sorted_imports
+  - empty_count
+
+identifier_name:
+  # The codebase uses short names (p, r, i, k, v) in closures and loops by choice.
+  min_length: 1
+  max_length:
+    warning: 60
+    error: 80
+  allowed_symbols: ["_"]
+  # L() is the app's localisation call; W / H are width / height constants in RemoteImage.
+  excluded: ["L", "W", "H"]
+
+type_name:
+  min_length: 1
+  max_length:
+    warning: 60
+    error: 80
+
+line_length:
+  warning: 160
+  error: 220
+  ignores_comments: true
+  ignores_urls: true
+  ignores_interpolated_strings: true
+
+# Real signal, kept as warnings (never errors) while the big files are split.
+cyclomatic_complexity:
+  warning: 20
+  error: 80
+file_length:
+  warning: 800
+  error: 5000
+  ignore_comment_only_lines: true
+type_body_length:
+  warning: 500
+  error: 3000
+function_body_length:
+  warning: 80
+  error: 400
+large_tuple:
+  warning: 3
+  error: 6
+function_parameter_count:
+  warning: 6
+  error: 12
+nesting:
+  type_level: 3
+
+custom_rules: {}
