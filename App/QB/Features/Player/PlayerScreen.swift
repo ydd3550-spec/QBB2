@@ -461,6 +461,18 @@ enum PlayerChrome {
         .overlay(shape.stroke(Color.white.opacity(0.2), lineWidth: Theme.hair))
     }
 
+    /// Mix `--glass-strong` (rgb 20 20 22 / 0.78 over a blur, white 9 % rim, white 16 % top highlight): the player's
+    /// control slab. A material, not system glass, so the glass chips inside it never sit glass on glass.
+    static func slab<S: Shape>(_ shape: S) -> some View {
+        ZStack {
+            shape.fill(.ultraThinMaterial)
+            shape.fill(Theme.Site.glassStrong)
+        }
+        .environment(\.colorScheme, .dark)
+        .overlay(shape.stroke(LinearGradient(colors: [Color.white.opacity(0.16), Color.white.opacity(0.09)],
+                                             startPoint: .top, endPoint: .bottom), lineWidth: Theme.hair))
+    }
+
     static func list<S: Shape>(_ shape: S) -> some View {
         ZStack {
             shape.fill(.thinMaterial)
@@ -479,6 +491,8 @@ struct PlayerRoundButton: View {
     var bounce = 0
     /// The site's ring turning inside the button (buffering).
     var busy = false
+    /// Mix: a plain icon (inside the control slab) instead of a glass circle; the tap area is the same.
+    var plain = false
     let action: () -> Void
 
     var body: some View {
@@ -489,7 +503,7 @@ struct PlayerRoundButton: View {
             ZStack {
                 // The icon swaps at once (no cross-fade, no symbol morph: item 16), whatever animation is running.
                 Image(systemName: icon)
-                    .font(.system(size: (size * 0.4).rounded(), weight: .semibold))
+                    .font(.system(size: (size * (plain ? 0.5 : 0.4)).rounded(), weight: .semibold))
                     .foregroundStyle(.white)
                     .contentTransition(.identity)
                     .id(icon)
@@ -503,12 +517,24 @@ struct PlayerRoundButton: View {
             }
                 .frame(width: size, height: size)
                 // QBB2-19: interactive Liquid Glass on iOS 26 (it swells under the finger by itself), frosted before.
-                .glassSurface(Circle(), style: .player, interactive: true) { PlayerChrome.glass(Circle()) }
+                .modifier(PlayerRoundSurface(plain: plain))
                 .frame(width: max(44, size), height: max(44, size))
                 .contentShape(Circle())
         }
         .buttonStyle(FlatPressStyle(haptic: false))
         .accessibilityLabel(label)
+    }
+}
+
+/// The round control's surface: interactive glass, or nothing for a plain icon inside the Mix control slab.
+struct PlayerRoundSurface: ViewModifier {
+    let plain: Bool
+    func body(content: Content) -> some View {
+        if plain {
+            content
+        } else {
+            content.glassSurface(Circle(), style: .player, interactive: true) { PlayerChrome.glass(Circle()) }
+        }
     }
 }
 
@@ -549,14 +575,20 @@ struct Scrubber: View {
         let shown = scrub ?? time
         let frac = duration > 0 ? min(1, max(0, shown / duration)) : 0
         let active = scrub != nil
-        VStack(spacing: 6) {
+        // Mix: elapsed · bar · remaining on one line inside the slab; the played part is the red accent, the knob
+        // white.
+        HStack(spacing: 12) {
+            Text(PlaybackServices.clock(shown))
+                .font(Typo.mono(12))
+                .foregroundStyle(Theme.text2)
+                .fixedSize()
             GeometryReader { g in
                 let w = g.size.width
                 let h: CGFloat = active ? 8 : 4
                 let knob: CGFloat = active ? 18 : 12
                 ZStack(alignment: .leading) {
                     Capsule().fill(Color.white.opacity(0.25)).frame(height: h)
-                    Capsule().fill(Color.white).frame(width: max(h, w * frac), height: h)
+                    Capsule().fill(Theme.red).frame(width: max(h, w * frac), height: h)
                     Circle().fill(Color.white).frame(width: knob, height: knob)
                         .offset(x: min(max(0, w * frac - knob / 2), w - knob))
                 }
@@ -603,13 +635,10 @@ struct Scrubber: View {
                 .animation(Motion.snappy, value: active)
             }
             .frame(height: 32)
-            HStack {
-                Text(PlaybackServices.clock(shown))
-                Spacer()
-                Text("-" + PlaybackServices.clock(max(0, duration - shown)))
-            }
-            .font(Typo.mono(12))
-            .foregroundStyle(Theme.text2)
+            Text("-" + PlaybackServices.clock(max(0, duration - shown)))
+                .font(Typo.mono(12))
+                .foregroundStyle(Theme.text2)
+                .fixedSize()
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(L("شريط التقدم"))
@@ -656,14 +685,16 @@ struct PlayPauseLiveButton: View {
     let isPlaying: Bool
     let refreshing: Bool
     let startPending: Bool
+    var size: CGFloat = 62
+    var plain = false
     let action: () -> Void
 
     private var busy: Bool { refreshing || ((live.buffering || startPending) && isPlaying) }
 
     var body: some View {
-        PlayerRoundButton(icon: isPlaying ? "pause.fill" : "play.fill", size: 62,
+        PlayerRoundButton(icon: isPlaying ? "pause.fill" : "play.fill", size: size,
                           label: isPlaying ? L("إيقاف مؤقت") : L("تشغيل"),
-                          busy: busy, action: action)
+                          busy: busy, plain: plain, action: action)
             .accessibilityIdentifier("player.playPause")
             .accessibilityValue(busy ? "busy" : "idle")
     }
@@ -687,7 +718,8 @@ struct SubtitleOverlay: View {
             }
         }
         // QBB2-18: his lift moves the line up to about a third of the screen (TryBox's position slider).
-        .padding(.bottom, (raised ? 104 : 26) + CGFloat(settings.lift) * 110)
+        // Mix: clear of the control slab (~120 pt with its margin) while the controls show.
+        .padding(.bottom, (raised ? 124 : 26) + CGFloat(settings.lift) * 110)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .ignoresSafeArea(edges: .horizontal)
         .animation(Motion.reduceMotion ? nil : Motion.smoothOut(0.3), value: raised)

@@ -17,30 +17,55 @@ extension PlayerScreen {
             .ignoresSafeArea()
             .allowsHitTesting(false)
 
-            // QBB2-18 (TryBox): the top bar, the time bar, then the chips centred under it.
+            // Mix (IINA look, player.png): the top bar, then ONE floating glass slab at the bottom - the transport
+            // and the panel chips on one row, the time bar under them. Same buttons, ids and actions as build 53.
             VStack(spacing: 10) {
                 topBar
                 Spacer()
-                ClockScrubber(clock: player.clock, duration: player.duration, scrub: $scrub) { t in
-                    player.seek(to: t)
-                    scheduleHide()
-                }
-                .environment(\.layoutDirection, .leftToRight)
-                bottomButtons
+                controlSlab
             }
             .padding(.horizontal, 24)
             .padding(.top, 12)
-            .padding(.bottom, 6)
+            .padding(.bottom, 8)
 
             if player.ended {
                 endCard
-            } else {
-                transport
-                    .opacity(listOpen ? 0 : 1)
-                    .allowsHitTesting(!listOpen)
             }
         }
     }
+
+    /// Mix: the IINA-style control bar - a strong-glass slab (radius 22, at most 650 pt wide, centred): the transport
+    /// on the leading side (right in Arabic), the chips (quality / الترجمة / الصوت / الإعدادات) on the other, and
+    /// the time bar (elapsed · bar · remaining, left to right as in build 53) under them.
+    var controlSlab: some View {
+        VStack(spacing: 10) {
+            HStack(spacing: 12) {
+                if !player.ended {
+                    transport
+                        .opacity(listOpen ? 0 : 1)
+                        .allowsHitTesting(!listOpen)
+                }
+                Spacer(minLength: 8)
+                bottomButtons
+                    .fixedSize()
+            }
+            .frame(height: 44)
+            ClockScrubber(clock: player.clock, duration: player.duration, scrub: $scrub) { t in
+                player.seek(to: t)
+                scheduleHide()
+            }
+            .environment(\.layoutDirection, .leftToRight)
+        }
+        .padding(.horizontal, 18)
+        .padding(.top, 12)
+        .padding(.bottom, 10)
+        .background { PlayerChrome.slab(RoundedRectangle(cornerRadius: Theme.Radius.l, style: .continuous)) }
+        .frame(maxWidth: Self.slabMaxWidth)
+        .frame(maxWidth: .infinity)
+    }
+
+    /// Mix: the control slab's widest size (player.png: 650 of 844 pt).
+    static var slabMaxWidth: CGFloat { 650 }
 
     /// QBB2-18 (TryBox): the leading corner (right in Arabic) holds the back chevron and the title; the other corner
     /// one glass group - lock, fill/fit, AirPlay (AVPlayer only) - with ONE network chip beside it (TryBox shows its
@@ -255,8 +280,7 @@ extension PlayerScreen {
             }
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { settingsButton = $0 }
         }
-        .environment(\.layoutDirection, .leftToRight)
-        .frame(maxWidth: .infinity)
+        // Mix: in the app's reading order (quality first from the right in Arabic), inside the slab.
         .opacity(listOpen ? 0 : 1)
     }
 
@@ -285,24 +309,25 @@ extension PlayerScreen {
         .accessibilityIdentifier(id)
     }
 
+    /// Mix: plain icons inside the slab (no glass on glass), still 44 pt tap targets, left to right as before.
     var transport: some View {
-        HStack(spacing: 48) {
+        HStack(spacing: 10) {
             // QBB2-16: the button itself bounces on a tap (before, only the double tap did), and rings when its seek
             // has not landed after a moment.
-            PlayerRoundButton(icon: "gobackward.10", size: 46, label: L("رجوع 10 ثواني"), bounce: backBounce,
-                              busy: player.seekBusy == -1 && !player.refreshing) {
+            PlayerRoundButton(icon: "gobackward.10", size: 44, label: L("رجوع 10 ثواني"), bounce: backBounce,
+                              busy: player.seekBusy == -1 && !player.refreshing, plain: true) {
                 backBounce += 1
                 player.skip(-10)
                 scheduleHide()
             }
             .accessibilityIdentifier("player.back10")
             PlayPauseLiveButton(live: player.live, isPlaying: player.isPlaying, refreshing: player.refreshing,
-                                startPending: player.startPending) {
+                                startPending: player.startPending, size: 48, plain: true) {
                 player.togglePlay()
                 scheduleHide()
             }
-            PlayerRoundButton(icon: "goforward.10", size: 46, label: L("تقديم 10 ثواني"), bounce: fwdBounce,
-                              busy: player.seekBusy == 1 && !player.refreshing) {
+            PlayerRoundButton(icon: "goforward.10", size: 44, label: L("تقديم 10 ثواني"), bounce: fwdBounce,
+                              busy: player.seekBusy == 1 && !player.refreshing, plain: true) {
                 fwdBounce += 1
                 player.skip(10)
                 scheduleHide()
@@ -329,10 +354,11 @@ extension PlayerScreen {
                 .foregroundStyle(.white)
                 .frame(maxWidth: .infinity)
                 .frame(height: 46)
-                .glassSurface(RoundedRectangle(cornerRadius: 12, style: .continuous), style: .player, interactive: true) {
-                    PlayerChrome.glass(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                // Mix: secondary actions are glass capsules.
+                .glassSurface(Capsule(), style: .player, interactive: true) {
+                    PlayerChrome.glass(Capsule())
                 }
-                .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .contentShape(Capsule())
             }
             .buttonStyle(FlatPressStyle(haptic: false))
             .frame(width: 190)
