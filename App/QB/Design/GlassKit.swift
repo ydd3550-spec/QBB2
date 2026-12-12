@@ -17,13 +17,13 @@ enum GlassMotion {
 
     /// True on iOS 26 with Reduce Motion off: the moving glass behaviours run.
     static var lensEnabled: Bool {
-        if #available(iOS 26.0, *) { return !Motion.reduceMotion }
+        if #available(iOS 26.0, *) { return !Motion.reduceMotion && Theme.glassOn }
         return false
     }
 
     /// True on iOS 26 (system glass is there).
     static var hasGlass: Bool {
-        if #available(iOS 26.0, *) { return true }
+        if #available(iOS 26.0, *) { return Theme.glassOn }
         return false
     }
 }
@@ -57,7 +57,7 @@ struct GlassLens<S: InsettableShape>: View {
     var tint: Color? = nil
 
     var body: some View {
-        if #available(iOS 26.0, *) {
+        if Theme.glassOn {
             if on {
                 Color.clear
                     .glassEffect(GlassLens.glass(tint), in: shape)
@@ -123,7 +123,8 @@ struct GlassSurface<S: InsettableShape, F: View>: ViewModifier {
     let fallback: F
 
     func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
+        // Glass turned off: the caller's solid fallback.
+        if Theme.glassOn {
             if let id, let ns {
                 content
                     .glassEffect(glass, in: shape)
@@ -154,7 +155,7 @@ extension View {
     /// Groups glass so shapes with the same glassEffectID morph (iOS 26; nothing before).
     @ViewBuilder
     func glassMorphGroup(spacing: CGFloat = CGFloat(0)) -> some View {
-        if #available(iOS 26.0, *) {
+        if Theme.glassOn {
             GlassEffectContainer(spacing: spacing) { self }
         } else {
             self
@@ -176,14 +177,14 @@ extension AnyTransition {
 
 /// A check mark sitting under a small cap of clear glass (iOS 26); the plain mark before.
 struct GlassCheck: View {
-    var color: Color = Theme.red
+    var color: Color = Theme.accent
     var size: CGFloat = 13
 
     var body: some View {
         let mark = Image(systemName: "checkmark")
             .font(.system(size: size, weight: .bold))
             .foregroundStyle(color)
-        if #available(iOS 26.0, *) {
+        if Theme.glassOn {
             mark
                 .frame(width: size + CGFloat(10), height: size + CGFloat(10))
                 .glassEffect(Glass.clear, in: Circle())
@@ -239,7 +240,7 @@ struct ClearDroplet: View {
 
     @ViewBuilder
     private var dropletIcon: some View {
-        if #available(iOS 26.0, *) {
+        if Theme.glassOn {
             Image(systemName: "xmark")
                 .font(.system(size: iconSize * 0.62, weight: .bold))
                 .foregroundStyle(tint)
@@ -359,7 +360,7 @@ struct SlideToConfirm: View {
             .font(.system(size: 12, weight: .bold))
             .foregroundStyle(Color.white)
             .frame(width: SlideToConfirm.thumb, height: SlideToConfirm.thumb)
-        if #available(iOS 26.0, *) {
+        if Theme.glassOn {
             icon.glassEffect(Glass.regular.tint(Theme.red.opacity(0.55)).interactive(), in: Circle())
         } else {
             icon.background(Theme.red, in: Circle())
@@ -373,7 +374,7 @@ struct SlideToConfirm: View {
 /// system glass, which must keep reading what is behind it, so nothing is flattened there.
 struct FlatBeforeGlass: ViewModifier {
     func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
+        if Theme.glassOn {
             content
         } else {
             content.compositingGroup()
@@ -413,7 +414,7 @@ struct ButtonGroupGlass: ViewModifier {
     var radius: CGFloat = 18
 
     func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
+        if Theme.glassOn {
             content
                 .padding(.vertical, 6)
                 .glassEffect(Glass.regular.tint(GlassSurfaceStyle.control.tint).interactive(),
@@ -433,7 +434,7 @@ struct SheetGlass: View {
     let solid: Color
 
     var body: some View {
-        if #available(iOS 26.0, *) {
+        if Theme.glassOn {
             // QBB2-20: a near-opaque tint over the glass, so the page behind never reads through the pane (Home's
             // rows showed through it); the glass keeps only its light and edge.
             Color.clear

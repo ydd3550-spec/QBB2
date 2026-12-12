@@ -9,7 +9,8 @@ struct LiquidGlassModifier<S: InsettableShape>: ViewModifier {
     var interactive = true
 
     func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
+        // Glass turned off ("تقليل الزجاج"): the solid stand-in (SiteGlass draws it when glass is off).
+        if Theme.glassOn {
             content.glassEffect(Self.glass(tint: tint, interactive: interactive), in: shape)
         } else {
             content.background {
@@ -39,7 +40,7 @@ extension View {
     /// Groups glass shapes so they blend and morph into each other on iOS 26 (no change before).
     @ViewBuilder
     func liquidGlassGroup(spacing: CGFloat = CGFloat(8)) -> some View {
-        if #available(iOS 26.0, *) {
+        if Theme.glassOn {
             GlassEffectContainer(spacing: spacing) { self }
         } else {
             self
@@ -72,7 +73,7 @@ struct JellyPressStyle: ButtonStyle {
 
     /// True when the label's interactive glass does the swelling itself (iOS 26 only).
     static func glassSwells(_ glass: Bool) -> Bool {
-        if #available(iOS 26.0, *) { return glass }
+        if #available(iOS 26.0, *) { return glass && Theme.glassOn }
         return false
     }
 }
@@ -84,7 +85,7 @@ struct GlassFallbackShadow: ViewModifier {
     var y: CGFloat
 
     func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
+        if Theme.glassOn {
             content
         } else {
             content.shadow(color: .black.opacity(0.5), radius: radius, x: 0, y: y)

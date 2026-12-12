@@ -453,7 +453,12 @@ enum LanguageTagsWords {
 enum PlayerChrome {
     static func glass<S: Shape>(_ shape: S) -> some View {
         ZStack {
-            shape.fill(.ultraThinMaterial)
+            // Glass turned off ("تقليل الزجاج"): a solid dark surface instead of the frosted material.
+            if Theme.glassOn {
+                shape.fill(.ultraThinMaterial)
+            } else {
+                shape.fill(Theme.glassSolidStrong)
+            }
             shape.fill(Theme.Site.playerControl)
         }
         .environment(\.colorScheme, .dark)

@@ -262,7 +262,7 @@ struct MuteButton: View {
 /// old dark see-through circle with a light rim before.
 private struct MuteButtonSurface: View {
     var body: some View {
-        if #available(iOS 26.0, *) {
+        if Theme.glassOn {
             Color.clear
                 .glassEffect(Glass.regular.tint(Color.black.opacity(0.35)).interactive(), in: Circle())
         } else {
