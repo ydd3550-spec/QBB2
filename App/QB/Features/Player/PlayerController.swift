@@ -62,7 +62,9 @@ final class PlayerController: ObservableObject {
     @Published private(set) var progress: Double = 0
     @Published private(set) var quality: Int?
     /// What he wants: playing or paused (the play/pause icon follows this alone, never the player's flicker).
-    @Published private(set) var isPlaying = false
+    @Published private(set) var isPlaying = false {
+        didSet { if oldValue != isPlaying { playStateChanged() } }
+    }
     @Published private(set) var buffering = false
     /// QBB2-14: the film's second lives in its own small object read only by the time bar, so the whole player
     /// screen is no longer rebuilt 4 times a second while the film plays (the same value, every tick, as before).
@@ -1351,9 +1353,14 @@ final class PlayerController: ObservableObject {
 
     // MARK: while playing
 
+    /// Audit fix 1: 4 times a second while the film plays, once a second while it is paused (the network pill,
+    /// the away checks and a seek that lands while paused still follow, at a fraction of the wake-ups).
+    static let tickerInterval = (playing: 0.25, paused: 1.0)
+
     private func startTicker() {
         ticker?.invalidate()
-        let t = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
+        let t = Timer(timeInterval: isPlaying ? Self.tickerInterval.playing : Self.tickerInterval.paused,
+                      repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
         RunLoop.main.add(t, forMode: .common)
@@ -1375,6 +1382,8 @@ final class PlayerController: ObservableObject {
         guard let e = engine, phase == .playing || phase == .switching else { return }
         if let d = e.duration, d > 0, abs(d - duration) > 1 { duration = d }
         if abs(e.time - time) >= 0.25 { time = e.time }
+        // Audit fix 1: no 20 Hz subtitle clock while paused; the line still follows a seek made while paused.
+        if !isPlaying { subtitleTick() }
         let behind = behindReturn(e.time)
         if (e.state == .playing || e.state == .paused), e.hasPicture, !e.seekPending, !reopening, !behind,
            !belowAnchor(e.time) { lastGoodSecond = e.time }
@@ -1847,8 +1856,27 @@ final class PlayerController: ObservableObject {
         }
     }
 
+    /// Audit fix 1: playing ↔ paused. The subtitle clock (20 Hz) stops while paused and starts again on play; the
+    /// main ticker slows to once a second while paused. Nothing else changes (the same line, the same second).
+    private func playStateChanged() {
+        if isPlaying {
+            if timeline != nil, subtitleClock == nil { startSubtitleClock() }
+        } else {
+            subtitleClock?.invalidate()
+            subtitleClock = nil
+            subtitleTick()
+        }
+        if ticker != nil { startTicker() }
+    }
+
     private func startSubtitleClock() {
         subtitleClock?.invalidate()
+        subtitleClock = nil
+        // Audit fix 1: paused, the line is read once now; play starts the clock (playStateChanged).
+        guard isPlaying else {
+            subtitleTick()
+            return
+        }
         let t = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.subtitleTick() }
         }
@@ -2400,6 +2428,7 @@ final class PlayerController: ObservableObject {
         time = target
         stall.reset()
         if ended { ended = false; isPlaying = true; e.play() }
+        if !isPlaying { subtitleTick() }
         savePosition(flush: false)
         // A seek far away: the subtitle timing is checked again a moment later (item 26 / 29b).
         resyncAfterSeek?.cancel()
