@@ -70,7 +70,7 @@ struct PlayerScreen: View {
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
                 gestureLayer
-                SubtitleOverlay(text: player.subtitleLine, settings: subtitlePrefs.settings, raised: controls)
+                LiveSubtitleOverlay(live: player.live, settings: subtitlePrefs.settings, raised: controls)
                     .allowsHitTesting(false)
                 // QBB2-20: the sound-after-resume line is no longer drawn (it sat over the bottom chips); it stays in
                 // the log and is only readable by the UI tests (a 1 pt clear element, never seen or touched).
@@ -86,12 +86,7 @@ struct PlayerScreen: View {
                         .accessibilityIdentifier("player.audioDiagnostic")
                 }
                 // QBB2-55: not while a reload runs - its one ring is in the play button (the controls stay up).
-                if player.buffering && !controls && !player.refreshing {
-                    RingSpinner(size: 34)
-                        .allowsHitTesting(false)
-                        .transition(.opacity)
-                        .accessibilityIdentifier("player.bufferRing")
-                }
+                PlayerBufferRing(live: player.live, hidden: controls || player.refreshing)
                 if (controls || player.ended) && !locked {
                     controlsLayer
                         .transition(.opacity)
@@ -702,14 +697,11 @@ struct PlayerScreen: View {
                 scheduleHide()
             }
             .accessibilityIdentifier("player.back10")
-            PlayerRoundButton(icon: player.isPlaying ? "pause.fill" : "play.fill", size: 62,
-                              label: player.isPlaying ? L("إيقاف مؤقت") : L("تشغيل"),
-                              busy: playBusy) {
+            PlayPauseLiveButton(live: player.live, isPlaying: player.isPlaying, refreshing: player.refreshing,
+                                startPending: player.startPending) {
                 player.togglePlay()
                 scheduleHide()
             }
-            .accessibilityIdentifier("player.playPause")
-            .accessibilityValue(playBusy ? "busy" : "idle")
             PlayerRoundButton(icon: "goforward.10", size: 46, label: L("تقديم 10 ثواني"), bounce: fwdBounce,
                               busy: player.seekBusy == 1 && !player.refreshing) {
                 fwdBounce += 1
@@ -721,10 +713,6 @@ struct PlayerScreen: View {
         .environment(\.layoutDirection, .leftToRight)
     }
 
-    /// QBB2-16: the play button rings while the film is stalled, and right after play / watch again until the film
-    /// really moves (the first second after a resume used to show nothing).
-    /// QBB2-55: a reload (the button beside the network pill) shows its only ring here too, in place of the icon.
-    private var playBusy: Bool { player.refreshing || ((player.buffering || player.startPending) && player.isPlaying) }
 
     /// The end of the film: watch again from the start, or the next episode (item 24).
     private var endCard: some View {
@@ -2270,6 +2258,55 @@ struct Scrubber: View {
 
 /// The add-on subtitle line, drawn by the app: white text only (black and white rule) with his size and style,
 /// centred near the bottom, lifted above the scrubber while the controls show. Arabic lines read right to left.
+/// Audit fix 2: the subtitle line, observed on its own (PlayerLive) so a new line redraws only this overlay.
+struct LiveSubtitleOverlay: View {
+    @ObservedObject var live: PlayerLive
+    let settings: SubtitleSettings
+    let raised: Bool
+
+    var body: some View {
+        SubtitleOverlay(text: live.subtitleLine, settings: settings, raised: raised)
+    }
+}
+
+/// Audit fix 2: the stall ring over the film, observed on its own (PlayerLive).
+/// QBB2-55: not while a reload runs - its one ring is in the play button (the controls stay up).
+struct PlayerBufferRing: View {
+    @ObservedObject var live: PlayerLive
+    let hidden: Bool
+
+    var body: some View {
+        if live.buffering && !hidden {
+            RingSpinner(size: 34)
+                .allowsHitTesting(false)
+                .transition(.opacity)
+                .accessibilityIdentifier("player.bufferRing")
+        }
+    }
+}
+
+/// Audit fix 2: the big play / pause button, observed on its own for the stall flag (PlayerLive).
+/// QBB2-16: the play button rings while the film is stalled, and right after play / watch again until the film
+/// really moves (the first second after a resume used to show nothing).
+/// QBB2-55: a reload (the button beside the network pill) shows its only ring here too, in place of the icon.
+struct PlayPauseLiveButton: View {
+    @ObservedObject var live: PlayerLive
+    let isPlaying: Bool
+    let refreshing: Bool
+    let startPending: Bool
+    let action: () -> Void
+
+    private var busy: Bool { refreshing || ((live.buffering || startPending) && isPlaying) }
+
+    var body: some View {
+        PlayerRoundButton(icon: isPlaying ? "pause.fill" : "play.fill", size: 62,
+                          label: isPlaying ? L("إيقاف مؤقت") : L("تشغيل"),
+                          busy: busy, action: action)
+            .accessibilityIdentifier("player.playPause")
+            .accessibilityValue(busy ? "busy" : "idle")
+    }
+}
+
 struct SubtitleOverlay: View {
     let text: String?
     let settings: SubtitleSettings

@@ -153,11 +153,7 @@ private struct MiniPlayerView: View {
                 }
                 .padding(6)
                 Spacer(minLength: 0)
-                if player.buffering || player.phase == .switching {
-                    RingSpinner(size: 18)
-                        .allowsHitTesting(false)
-                    Spacer(minLength: 0)
-                }
+                MiniBufferRing(live: player.live, switching: player.phase == .switching)
                 progress
             }
         }
@@ -226,5 +222,19 @@ private struct MiniPlayerView: View {
                     drag = .zero
                 }
             }
+    }
+}
+
+/// Audit fix 2: the mini player's ring, observed on its own for the stall flag (PlayerLive).
+struct MiniBufferRing: View {
+    @ObservedObject var live: PlayerLive
+    let switching: Bool
+
+    var body: some View {
+        if live.buffering || switching {
+            RingSpinner(size: 18)
+                .allowsHitTesting(false)
+            Spacer(minLength: 0)
+        }
     }
 }

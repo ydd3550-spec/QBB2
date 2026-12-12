@@ -13,6 +13,16 @@ final class PlayerClock: ObservableObject {
     @Published var time: Double = 0
 }
 
+/// Audit fix 2: the player's other fast-changing values (the subtitle line, up to 20 times a second while playing;
+/// the stall flag; the loading line's progress) live here, read only by the small views that draw them, so the
+/// whole player screen is no longer rebuilt on every subtitle line or stall flip. The values are the same as before.
+@MainActor
+final class PlayerLive: ObservableObject {
+    @Published var subtitleLine: String?
+    @Published var buffering = false
+    @Published var progress: Double = 0
+}
+
 @MainActor
 final class PlayerController: ObservableObject {
     enum Phase: Equatable {
@@ -59,13 +69,21 @@ final class PlayerController: ObservableObject {
     @Published private(set) var answered: [String] = []
     @Published private(set) var found = 0
     @Published private(set) var sourceNumber = 1
-    @Published private(set) var progress: Double = 0
+    /// Audit fix 2: kept in `live` (see PlayerLive); read and written here as before.
+    let live = PlayerLive()
+    private(set) var progress: Double {
+        get { live.progress }
+        set { live.progress = newValue }
+    }
     @Published private(set) var quality: Int?
     /// What he wants: playing or paused (the play/pause icon follows this alone, never the player's flicker).
     @Published private(set) var isPlaying = false {
         didSet { if oldValue != isPlaying { playStateChanged() } }
     }
-    @Published private(set) var buffering = false
+    private(set) var buffering: Bool {
+        get { live.buffering }
+        set { live.buffering = newValue }
+    }
     /// QBB2-14: the film's second lives in its own small object read only by the time bar, so the whole player
     /// screen is no longer rebuilt 4 times a second while the film plays (the same value, every tick, as before).
     let clock = PlayerClock()
@@ -79,7 +97,10 @@ final class PlayerController: ObservableObject {
     /// Off first, then every subtitle (the file's own and every add-on's, no cap), grouped by language in the list.
     @Published private(set) var subtitles: [SubtitleTrack] = []
     @Published private(set) var currentSubtitle = "off"
-    @Published private(set) var subtitleLine: String?
+    private(set) var subtitleLine: String? {
+        get { live.subtitleLine }
+        set { live.subtitleLine = newValue }
+    }
     @Published private(set) var subtitleTiming = SubtitleSettings()
     @Published private(set) var syncState: SyncState = .idle
     /// QBB2-16: feedback inside the buttons. The film was asked to start or go on (play after pause, watch again)
