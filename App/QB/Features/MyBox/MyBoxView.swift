@@ -274,19 +274,38 @@ struct WatchedBadge: View {
     }
 }
 
-/// One title he is in the middle of (QBB2-19, TryBox): a 16:9 picture with the title's logo, the time left in the top
-/// corner, a ⋯ menu (تحديد كمشاهد / إزالة من متابعة المشاهدة) in the other, and a slim red bar inset along the bottom;
-/// under it one grey line "متابعة المشاهدة · م1 · ح1 · 47 د متبقية". Tap plays from where he stopped.
+/// One title he is in the middle of. Mix (approved 2026-12-12, `continue-notch-snow.png`): a 16:9 picture (290 pt,
+/// radius 14) with a notch cut out of its top corner (60×40, every corner a 14 pt fillet; the trailing side, so the
+/// visual left in Arabic) holding the ⋯ menu (تحديد كمشاهد / إزالة من متابعة المشاهدة), the time left in the other top
+/// corner, the title's logo at the bottom and a slim red bar along the bottom; under it one grey line
+/// "متابعة المشاهدة · م1 · ح1 · 47 د متبقية". Tap plays from where he stopped. In a Christmas season a thin snow cap
+/// runs along the top edge from the notch to the far corner (never on the notch floor).
 struct ContinueCard: View {
     let entry: WatchHistory.Entry
     let index: Int
     var idPrefix = "mybox.continue"
     let onPlay: () -> Void
     let onRemove: () -> Void
+    @Environment(\.layoutDirection) private var direction
+    @Environment(\.snowSeason) private var snowSeason
 
-    static let width: CGFloat = 265
-    static let imageHeight: CGFloat = (265 * 9 / 16).rounded()
+    static let width: CGFloat = 290
+    static let imageHeight: CGFloat = (290 * 9 / 16).rounded()
     static let height: CGFloat = imageHeight + 8 + 18
+    static let radius: CGFloat = 14
+    static let notch = CGSize(width: 60, height: 40)
+
+    /// The notch sits on the trailing side: the left in Arabic (as drawn), the right in English.
+    private var shape: NotchedCardShape {
+        NotchedCardShape(radius: Self.radius, notch: Self.notch, mirrored: direction == .leftToRight)
+    }
+
+    /// The mock's continue-card snow: a 7 pt lip from the notch to the far corner with two short drips (16, 13 pt).
+    private var snow: SnowCapShape {
+        SnowCapShape(lip: 7, startX: Self.notch.width,
+                     drips: [((Self.width - 78) / Self.width, 16), ((Self.width - 176) / Self.width, 13)],
+                     mirrored: direction == .leftToRight)
+    }
 
     private var timeLeft: String {
         let left = max(1, Int((entry.remaining / 60).rounded()))
@@ -312,42 +331,45 @@ struct ContinueCard: View {
                                 width: Self.width, height: Self.imageHeight, quality: .row)
                         .frame(width: Self.width, height: Self.imageHeight)
                         .background(Theme.placeholder)
-                    LinearGradient(colors: [.clear, .black.opacity(0.55)], startPoint: .center, endPoint: .bottom)
+                    LinearGradient(stops: [.init(color: .clear, location: 0.45), .init(color: .black.opacity(0.75), location: 1)],
+                                   startPoint: .top, endPoint: .bottom)
                     if entry.item.backdropPath != nil {
                         TitleLogo(item: entry.item, width: CGFloat(150), height: CGFloat(44))
                             .padding(.horizontal, 14)
-                            .padding(.bottom, 20)
+                            .padding(.bottom, 18)
                     }
-                    // The time left, top corner (leading).
+                    // The time left, top corner (leading: the right in Arabic), away from the notch.
                     Text(timeLeft)
-                        .font(.system(size: 12, weight: .bold))
+                        .font(.system(size: 13, weight: .bold))
                         .foregroundStyle(.white)
                         .shadow(color: .black.opacity(0.7), radius: 3, x: 0, y: 1)
-                        .padding(.horizontal, 10)
-                        .padding(.top, 8)
+                        .padding(.horizontal, 14)
+                        .padding(.top, 14)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     // A slim red bar inset from the sides, on a light track.
                     GeometryReader { g in
                         ZStack(alignment: .leading) {
-                            Capsule().fill(Color.white.opacity(0.3))
+                            Capsule().fill(Color.white.opacity(0.24))
                             Capsule().fill(Theme.red).frame(width: max(4, g.size.width * entry.progress))
                         }
                     }
                     .frame(height: 3)
                     .padding(.horizontal, 12)
-                    .padding(.bottom, 10)
+                    .padding(.bottom, 8)
                     .environment(\.layoutDirection, .leftToRight)
                 }
                 .frame(width: Self.width, height: Self.imageHeight)
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.hairline, lineWidth: Theme.hair))
-                .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .modifier(SnowCapModifier(enabled: snowSeason, clip: shape, cap: snow))
+                .clipShape(shape)
+                .overlay(shape.stroke(Theme.hairline, lineWidth: Theme.hair))
+                .contentShape(shape)
             }
             .buttonStyle(CardPressStyle(haptic: false))
             .accessibilityLabel(entry.item.title)
             .accessibilityValue(subtitle)
             .accessibilityIdentifier("\(idPrefix).\(index)")
             .overlay(alignment: .topTrailing) {
+                // Mix: the ⋯ button sits in the notch (32 pt circle, #1C1C1E); its tap area is the whole notch.
                 Menu {
                     Button {
                         HistoryStore.shared.toggleWatched(entry.item)
@@ -358,13 +380,13 @@ struct ContinueCard: View {
                     } label: { Label(L("إزالة من متابعة المشاهدة"), systemImage: "xmark.circle") }
                 } label: {
                     Image(systemName: "ellipsis")
-                        .font(.system(size: 13, weight: .bold))
+                        .font(.system(size: 16, weight: .bold))
                         .foregroundStyle(.white)
-                        .frame(width: 28, height: 28)
-                        // QBB2-19 (Liquid Glass UI Card): a control over a picture is glass on iOS 26; the dark see-through face before.
-                        .glassSurface(Circle(), style: .player) { Circle().fill(Color.black.opacity(0.45)) }
-                        .frame(width: 44, height: 44)
-                        .contentShape(Circle())
+                        .frame(width: 32, height: 32)
+                        .background(Circle().fill(Theme.control2Notch))
+                        .frame(width: Self.notch.width, height: Self.notch.height + 4)
+                        .contentShape(Rectangle())
+                        .padding(.top, -2)
                 }
                 .tint(Theme.red)
                 .accessibilityLabel(L("المزيد"))

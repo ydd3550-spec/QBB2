@@ -6,6 +6,8 @@ import QBKit
 struct HomeContinueRow: View {
     @EnvironmentObject private var app: AppState
     @ObservedObject private var historyStore = HistoryStore.shared
+    /// Mix: the continue cards wear the snow cap while Home shows a Christmas row.
+    var snowSeason = false
 
     var body: some View {
         let list = historyStore.history.continueWatching()
@@ -31,6 +33,7 @@ struct HomeContinueRow: View {
                 .scrollTargetBehavior(.viewAligned)
                 .frame(height: ContinueCard.height)
             }
+            .environment(\.snowSeason, snowSeason)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("home.continueRow")
         }

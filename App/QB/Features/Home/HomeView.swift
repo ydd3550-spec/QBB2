@@ -479,7 +479,7 @@ private struct FeedPage: View {
                     .padding(.top, HomeView.headerHeight)
                 picksRow
                 if feed == .all {
-                    HomeContinueRow()
+                    HomeContinueRow(snowSeason: Seasonal.isChristmasSeason(rowTitles: model.visibleSpecs.map(\.title)))
                 }
                 if let mood, feed.allowsMoods {
                     HomeRow(spec: HomeFeed.moodRow(mood, kind: feed.moodKind), model: model, width: width)

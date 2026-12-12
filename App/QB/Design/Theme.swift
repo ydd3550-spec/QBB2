@@ -25,6 +25,8 @@ enum Theme {
     /// white text on it, no opacity.
     /// QBB2-26 (OLED): one step above the cards (#1A1A1D) so a secondary control still reads on pure black.
     static let control2 = Color(red: 26 / 255, green: 26 / 255, blue: 29 / 255)
+    /// Mix: the fill of the ⋯ button in a continue card's notch (#1C1C1E).
+    static let control2Notch = Color(red: 28 / 255, green: 28 / 255, blue: 30 / 255)
     /// A dark red wash behind red icons and the sign-out style buttons.
     /// QBB2-19: solid (the red mixed into the page colour), not a see-through red.
     static let redWash = Color(red: 36 / 255, green: 8 / 255, blue: 16 / 255)
