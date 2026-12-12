@@ -25,7 +25,7 @@ extension SearchMood {
     }
 }
 
-/// One tactile Liquid Glass chip (white when on, as the segmented control's chip).
+/// One tactile Liquid Glass chip (the accent when on, its label in the accent's own text colour).
 struct SearchGlassChip: View {
     let title: String
     let icon: String
@@ -41,24 +41,24 @@ struct SearchGlassChip: View {
         } label: {
             HStack(spacing: 6) {
                 if busy {
-                    RingSpinner(dark: on, size: CGFloat(14))
+                    RingSpinner(dark: on && Theme.onAccent != Color.white, size: CGFloat(14))
                 } else {
                     Image(systemName: icon).font(.system(size: 12, weight: .bold))
                 }
-                if !title.isEmpty { Text(title).font(.system(size: 13, weight: .semibold)).lineLimit(1) }
+                if !title.isEmpty { Text(title).font(AppFont.font(13, .semibold)).lineLimit(1) }
                 if badge > 0 {
                     Text("\(badge)")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(on ? Color.white : Color.black)
+                        .font(AppFont.font(11, .bold))
+                        .foregroundStyle(on ? Theme.accent : Theme.onAccent)
                         .frame(minWidth: 16, minHeight: 16)
-                        .background(on ? Color.black : Color.white, in: Circle())
+                        .background(on ? Theme.onAccent : Theme.accent, in: Circle())
                 }
             }
-            .foregroundStyle(on ? Color.black : Theme.text)
+            .foregroundStyle(on ? Theme.onAccent : Theme.text)
             .padding(.horizontal, title.isEmpty ? CGFloat(10) : CGFloat(12))
             .frame(minWidth: 34)
             .frame(height: 34)
-            .background { if on { Capsule().fill(Color.white) } }
+            .background { if on { Capsule().fill(Theme.accent) } }
             .glassSurface(Capsule(), style: .control, interactive: true) {
                 Capsule().fill(Theme.layer2)
             }
@@ -118,23 +118,23 @@ struct SearchFiltersSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
             HStack {
-                Text(L("فلترة")).font(Typo.title2()).foregroundStyle(Theme.text)
+                Text(L("فلترة")).typeStyle(.title2).foregroundStyle(Theme.text)
                 Spacer()
                 Button(L("مسح")) { draft = SearchRefine() }
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Theme.text2)
+                    .typeStyle(.callout)
+                    .foregroundStyle(Theme.accent)
                     .buttonStyle(FlatPressStyle())
                     .accessibilityIdentifier("search.filters.reset")
             }
             VStack(alignment: .leading, spacing: 10) {
-                Text(L("سنة الإصدار")).font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.text2)
+                Text(L("سنة الإصدار")).typeStyle(.callout).foregroundStyle(Theme.text2)
                 HStack(spacing: 10) {
                     yearMenu(L("من"), value: $draft.yearFrom, id: "search.filters.from")
                     yearMenu(L("إلى"), value: $draft.yearTo, id: "search.filters.to")
                 }
             }
             VStack(alignment: .leading, spacing: 10) {
-                Text(L("أقل تقييم (IMDb / TMDB)")).font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.text2)
+                Text(L("أقل تقييم (IMDb / TMDB)")).typeStyle(.callout).foregroundStyle(Theme.text2)
                 HStack(spacing: 8) {
                     ForEach(Array(ratings.enumerated()), id: \.offset) { i, r in
                         SearchGlassChip(title: r.map { "\(Int($0))+" } ?? L("الكل"), icon: "star.fill", on: draft.minRating == r) {
@@ -145,7 +145,7 @@ struct SearchFiltersSheet: View {
                 }
             }
             Text(L("الجودة والدبلجة تبان داخل صفحة العمل."))
-                .font(.system(size: 12, weight: .medium))
+                .typeStyle(.caption)
                 .foregroundStyle(Theme.text3)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
@@ -176,9 +176,9 @@ struct SearchFiltersSheet: View {
                 Text(label).foregroundStyle(Theme.text3)
                 Text(value.wrappedValue.map { String($0) } ?? L("أي سنة")).foregroundStyle(Theme.text)
                 Spacer(minLength: 0)
-                Image(systemName: "chevron.up.chevron.down").font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.text3)
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.accent)
             }
-            .font(.system(size: 15, weight: .semibold))
+            .font(AppFont.font(15, .semibold))
             .padding(.horizontal, 14)
             .frame(maxWidth: .infinity)
             .frame(height: 44)
@@ -267,7 +267,7 @@ struct SearchMoodCard: View {
             PosterCard(item: item, width: width)
             if let reason {
                 Text(reason)
-                    .font(.system(size: 11, weight: .semibold))
+                    .typeStyle(.label)
                     .foregroundStyle(Theme.text2)
                     .lineLimit(1)
                     .frame(width: width, alignment: .leading)

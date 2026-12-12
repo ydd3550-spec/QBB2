@@ -23,7 +23,7 @@ struct TrendingSearchesSection: View {
                 VStack(alignment: .leading, spacing: 8) {
                     SectionHeader(title: L("الأكثر رواجًا الآن"))
                     Text(L("الأكثر بحثًا اليوم"))
-                        .font(Typo.caption())
+                        .typeStyle(.caption)
                         .foregroundStyle(Theme.text3)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.horizontal, Theme.pad)
@@ -34,28 +34,34 @@ struct TrendingSearchesSection: View {
                                 onPick(it.title)
                             } label: {
                                 HStack(spacing: 12) {
+                                    // Stage 2: the top three in the accent (red is kept for live marks only).
                                     Text(verbatim: "\(i + 1)")
-                                        .font(.system(size: 16, weight: .heavy))
-                                        .foregroundStyle(i < 3 ? Theme.red : Theme.text2)
+                                        .font(AppFont.font(16, .heavy))
+                                        .foregroundStyle(i < 3 ? Theme.accent : Theme.text2)
                                         .frame(width: 24)
                                     moveMark(it.id)
                                         .frame(width: 34)
                                     Text(it.title)
-                                        .font(.system(size: 15, weight: .semibold))
+                                        .readingFont(15, weight: .semibold, relativeTo: .body)
                                         .foregroundStyle(Theme.text)
                                         .lineLimit(1)
                                     Spacer(minLength: 0)
                                     Text(it.kind == .tv ? L("مسلسل") : L("فيلم"))
-                                        .font(.system(size: 11, weight: .semibold))
+                                        .typeStyle(.label)
                                         .foregroundStyle(Theme.text3)
                                 }
+                                .padding(.horizontal, Theme.Space.s2)
                                 .frame(height: 44)
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(FlatPressStyle())
                             .accessibilityIdentifier("search.trending.\(i)")
+                            if i < items.count - 1 { ListDivider(inset: Theme.Space.s2 + 24 + 12) }
                         }
                     }
+                    // Stage 2: the list sits in one glass group (Pear's ranked cards).
+                    .padding(.vertical, Theme.Space.xs)
+                    .groupSurface()
                     .padding(.horizontal, Theme.pad)
                 }
                 .accessibilityElement(children: .contain)
@@ -74,22 +80,22 @@ struct TrendingSearchesSection: View {
             case .up(let n):
                 HStack(spacing: 1) {
                     Image(systemName: "arrowtriangle.up.fill").font(.system(size: 9))
-                    Text(verbatim: "\(n)").font(.system(size: 10, weight: .bold))
+                    Text(verbatim: "\(n)").font(AppFont.font(10, .bold))
                 }
-                .foregroundStyle(Color.green)
+                .foregroundStyle(Theme.accent)
                 .accessibilityLabel(L("طالع %@", "\(n)"))
             case .down(let n):
                 HStack(spacing: 1) {
                     Image(systemName: "arrowtriangle.down.fill").font(.system(size: 9))
-                    Text(verbatim: "\(n)").font(.system(size: 10, weight: .bold))
+                    Text(verbatim: "\(n)").font(AppFont.font(10, .bold))
                 }
-                .foregroundStyle(Theme.red)
+                .foregroundStyle(Theme.text3)
                 .accessibilityLabel(L("نازل %@", "\(n)"))
             case .same:
                 Image(systemName: "minus").font(.system(size: 10, weight: .bold)).foregroundStyle(Theme.text3)
                     .accessibilityLabel(L("ثابت"))
             case .new:
-                Text(L("جديد")).font(.system(size: 9, weight: .heavy)).foregroundStyle(Theme.red)
+                Text(L("جديد")).font(AppFont.font(9, .heavy)).foregroundStyle(Theme.accent)
             }
         }
     }
