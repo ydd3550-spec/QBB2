@@ -17,7 +17,7 @@ struct SourceCompareSheet: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Text(L("مقارنة المصادر"))
-                    .font(.system(size: 17, weight: .bold))
+                    .font(PlayerKit.font(17, .bold))
                     .foregroundStyle(Theme.text)
                 Spacer()
                 PlayerRoundButton(icon: "xmark", size: 30, label: L("إغلاق")) { onClose() }
@@ -30,7 +30,7 @@ struct SourceCompareSheet: View {
                         Color.clear.frame(width: 1, height: 1)
                         ForEach(Array(rows.enumerated()), id: \.element.id) { _, r in
                             Text(r.addonName)
-                                .font(.system(size: 12, weight: .bold))
+                                .font(PlayerKit.font(12, .bold))
                                 .foregroundStyle(Theme.text2)
                                 .lineLimit(1)
                         }
@@ -44,7 +44,7 @@ struct SourceCompareSheet: View {
                 }
                 .padding(.vertical, 4)
                 Text(L("حسب اسم المصدر. الحقيقي يبان وقت التشغيل."))
-                    .font(.system(size: 12, weight: .medium))
+                    .font(PlayerKit.font(12, .medium))
                     .foregroundStyle(Theme.text3)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 10)
@@ -58,12 +58,12 @@ struct SourceCompareSheet: View {
     private func line(_ title: String, id: String, _ value: @escaping (SourceFacts) -> String) -> some View {
         GridRow {
             Text(title)
-                .font(.system(size: 12, weight: .semibold))
+                .font(PlayerKit.font(12, .semibold))
                 .foregroundStyle(Theme.text3)
                 .lineLimit(1)
             ForEach(Array(facts.enumerated()), id: \.offset) { i, f in
                 Text(value(f))
-                    .font(.system(size: 13, weight: .bold))
+                    .font(PlayerKit.font(13, .bold))
                     .foregroundStyle(Theme.text)
                     .lineLimit(2)
                     .minimumScaleFactor(0.8)

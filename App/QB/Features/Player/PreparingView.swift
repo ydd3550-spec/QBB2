@@ -66,17 +66,16 @@ struct PreparingView: View {
                     titleArt(width: min(geo.size.width * (landscape ? 0.46 : 0.76), 400), height: landscape ? 110 : 128)
                     if let line = Self.episodeLine(request) {
                         Text(line)
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(PlayerKit.font(13, .semibold))
                             .foregroundStyle(Theme.text)
                             .lineLimit(1)
                             .padding(.horizontal, 12)
                             .frame(height: 28)
-                            .background(Color.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.hairline, lineWidth: Theme.hair))
+                            .playerGlass(Capsule())
                     }
                     if !meta.isEmpty {
                         Text(meta)
-                            .font(.system(size: 13, weight: .medium))
+                            .font(PlayerKit.font(13, .medium))
                             .monospacedDigit()
                             .foregroundStyle(Theme.text2)
                             .lineLimit(1)
@@ -179,7 +178,7 @@ struct PreparingView: View {
                 .accessibilityIdentifier("prepare.title")
         } else {
             Text(item.title)
-                .font(.system(size: 34, weight: .bold))
+                .font(AppFont.font(34, .bold))
                 .tracking(reduce || logoIn ? 0.5 : 8)
                 .foregroundStyle(Theme.text)
                 .multilineTextAlignment(.center)
@@ -258,11 +257,11 @@ struct PreparingView: View {
                 // QBB2-13: the same loading line as when the film first opens (it only ever moves forward). The bar
                 // used here before was driven by steps (0.1, 0.35, 1) and, mid-film, first shrank back from the full
                 // width it had at the start, so it looked like it went backwards and forwards.
-                LoadingLine(width: 176, height: 3, tint: Theme.red)
+                LoadingLine(width: 176, height: 3, tint: Theme.accent)
                     .accessibilityIdentifier("prepare.bar")
                 if let line = targetLine {
                     Text(line)
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(PlayerKit.font(13, .semibold))
                         .foregroundStyle(Theme.text)
                         .monospacedDigit()
                         .lineLimit(1)
@@ -273,13 +272,13 @@ struct PreparingView: View {
                         .frame(height: 30)
                         // QBB2-19: the capsule hugs the words (it was 420 pt wide whatever they said); the cap is
                         // around it, so long words end in "…" inside a capsule that never grows past 420 pt.
-                        .background(SiteGlass(shape: Capsule()))
+                        .playerGlass(Capsule())
                         .frame(maxWidth: 420)
                         .transaction { $0.animation = nil }
                         .accessibilityIdentifier("prepare.target")
                 }
             } else {
-                LoadingLine(width: 176, height: 3, tint: Theme.red)
+                LoadingLine(width: 176, height: 3, tint: Theme.accent)
                 SourcePill(number: player.sourceNumber, status: statusLine,
                            logo: player.attempt.map { ServiceLogo.addonLogo($0.addonID) } ?? nil,
                            letter: player.attempt.map { String($0.addonName.prefix(1)) })
@@ -294,13 +293,13 @@ struct PreparingView: View {
                         Image(systemName: "rectangle.on.rectangle")
                             .font(.system(size: 13, weight: .semibold))
                         Text(L("تبديل المصدر"))
-                            .font(.system(size: 14, weight: .semibold))
+                            .font(PlayerKit.font(14, .semibold))
                             .lineLimit(1)
                     }
                     .foregroundStyle(Color.white)
                     .padding(.horizontal, 16)
-                    .frame(height: 36)
-                    .background(SiteGlass(shape: Capsule()))
+                    .frame(height: 38)
+                    .playerGlass(Capsule(), interactive: true)
                     .contentShape(Capsule())
                 }
                 .buttonStyle(FlatPressStyle(haptic: false))
@@ -322,13 +321,13 @@ struct PreparingView: View {
                         Image(systemName: "forward.end.fill")
                             .font(.system(size: 13, weight: .semibold))
                         Text(L("مصدر ثاني"))
-                            .font(.system(size: 14, weight: .semibold))
+                            .font(PlayerKit.font(14, .semibold))
                             .lineLimit(1)
                     }
                     .foregroundStyle(Color.white)
                     .padding(.horizontal, 16)
-                    .frame(height: 36)
-                    .background(SiteGlass(shape: Capsule()))
+                    .frame(height: 38)
+                    .playerGlass(Capsule(), interactive: true)
                     .contentShape(Capsule())
                 }
                 .buttonStyle(FlatPressStyle(haptic: false))
@@ -370,7 +369,7 @@ struct PreparingView: View {
             case .noMatch:
                 // No add-on of his has this title (item 39): one plain line, then the way on.
                 Text(L("لا توجد مصادر لهذا العنوان في إضافاتك"))
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(PlayerKit.font(14, .semibold))
                     .foregroundStyle(Theme.text)
                     .lineLimit(1)
                     .fixedSize()
@@ -423,7 +422,7 @@ private struct KenBurnsImage: View {
     @State private var zoom = false
 
     var body: some View {
-        RemoteImage(path: path, kind: kind, width: size.width, height: size.height, quality: .original(decodeScale: 1.15))
+        RemoteImage(path: path, kind: kind, width: size.width, height: size.height, quality: .large(decodeScale: 1.15))
             .frame(width: size.width, height: size.height)
             .scaleEffect(zoom ? 1.1 : 1, anchor: .center)
             .clipped()
@@ -457,7 +456,7 @@ private struct SourcePill: View {
             TimelineView(.animation(paused: reduce)) { ctx in
                 let t = ctx.date.timeIntervalSinceReferenceDate
                 let o = reduce ? 1 : 0.55 + 0.45 * (0.5 + 0.5 * sin(2 * .pi * t / 1.4))
-                Circle().fill(Theme.red).frame(width: 6, height: 6).opacity(o)
+                Circle().fill(Theme.accent).frame(width: 6, height: 6).opacity(o)
             }
             .frame(width: 6, height: 6)
             if let letter { ServiceLogo(url: logo, letter: letter, size: 16) }
@@ -465,7 +464,7 @@ private struct SourcePill: View {
             // screen gives less), the words shrink a little and then end in "…", in the app's own direction. The
             // words swap without animating the pill's size (the old width animation left the dot over the text).
             Text(words)
-                .font(.system(size: 13, weight: .semibold))
+                .font(PlayerKit.font(13, .semibold))
                 .foregroundStyle(Theme.text)
                 .monospacedDigit()
                 .lineLimit(1)
@@ -480,7 +479,7 @@ private struct SourcePill: View {
         // cap sat inside the background and a max-width frame takes all it is offered). Now the background is drawn
         // around the content and the 420 pt cap around that: short words, short capsule; long words end in "…" in
         // the middle on one line.
-        .background(SiteGlass(shape: Capsule()))
+        .playerGlass(Capsule())
         .frame(maxWidth: 420)
         .transaction { $0.animation = nil }
         .task {

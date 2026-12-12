@@ -78,12 +78,12 @@ struct ContentAdvisoryCard: View {
     let onDismiss: () -> Void
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: PlayerKit.rowRadius + 2, style: .continuous)
         Button(action: onDismiss) {
             VStack(alignment: .leading, spacing: 6) {
                 if let rating = advisory.rating {
                     Text(verbatim: rating)
-                        .font(.system(size: 11, weight: .heavy))
+                        .font(PlayerKit.font(11, .heavy))
                         .foregroundStyle(Color.white)
                         .environment(\.layoutDirection, .leftToRight)
                         .padding(.horizontal, 7)
@@ -93,16 +93,16 @@ struct ContentAdvisoryCard: View {
                 if !advisory.rows.isEmpty {
                     HStack(alignment: .center, spacing: 8) {
                         Capsule()
-                            .fill(Color.white.opacity(0.9))
+                            .fill(Theme.accent.opacity(0.9))
                             .frame(width: 2)
                         VStack(alignment: .leading, spacing: 3) {
                             ForEach(advisory.rows, id: \.category) { row in
                                 HStack(spacing: 6) {
                                     Text(row.category.title)
-                                        .font(.system(size: 12, weight: .semibold))
+                                        .font(PlayerKit.font(12, .semibold))
                                         .foregroundStyle(Color.white)
                                     Text(row.severity.title)
-                                        .font(.system(size: 11, weight: .medium))
+                                        .font(PlayerKit.font(11, .medium))
                                         .foregroundStyle(Theme.text2)
                                 }
                                 .lineLimit(1)
@@ -112,10 +112,10 @@ struct ContentAdvisoryCard: View {
                     .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
             .fixedSize()
-            .glassSurface(shape, style: .player) { PlayerChrome.glass(shape) }
+            .playerGlass(shape)
             .contentShape(shape)
         }
         .buttonStyle(.plain)

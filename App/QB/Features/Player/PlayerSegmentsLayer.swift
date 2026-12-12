@@ -85,7 +85,7 @@ struct PlayerSegmentsLayer: View {
         } label: {
             HStack(spacing: 8) {
                 Text(s.kind == .intro ? L("تخطي المقدمة") : L("تخطي الملخص"))
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(PlayerKit.font(15, .semibold))
                     .lineLimit(1)
                 Image(systemName: "forward.fill").font(.system(size: 11, weight: .bold))
             }
@@ -96,7 +96,7 @@ struct PlayerSegmentsLayer: View {
             .overlay(alignment: .bottom) {
                 GeometryReader { g in
                     Capsule()
-                        .fill(Color.white.opacity(0.55))
+                        .fill(Theme.accent.opacity(0.8))
                         .frame(width: g.size.width * CGFloat(player.segments?.skipProgress(at: clock.time) ?? 0), height: 2)
                         .animation(.linear(duration: 0.3), value: clock.time)
                 }
@@ -105,7 +105,7 @@ struct PlayerSegmentsLayer: View {
                 .padding(.bottom, 5)
                 .allowsHitTesting(false)
             }
-            .glassSurface(Capsule(), style: .player, interactive: true) { PlayerChrome.glass(Capsule()) }
+            .playerGlass(Capsule(), interactive: true)
             .contentShape(Capsule())
         }
         .buttonStyle(FlatPressStyle(haptic: false))
@@ -142,7 +142,7 @@ struct PlayerSegmentsLayer: View {
                     .font(.system(size: 11, weight: .bold))
                     .foregroundStyle(.white)
                     .frame(width: 40, height: 40)
-                    .glassSurface(Circle(), style: .player, interactive: true) { PlayerChrome.glass(Circle()) }
+                    .playerGlass(Circle(), interactive: true)
                     .contentShape(Circle())
             }
             .buttonStyle(FlatPressStyle(haptic: false))
@@ -154,10 +154,10 @@ struct PlayerSegmentsLayer: View {
             } label: {
                 HStack(spacing: 10) {
                     ZStack {
-                        Circle().stroke(Color.black.opacity(0.18), lineWidth: 3)
+                        Circle().stroke(Theme.onAccent.opacity(0.18), lineWidth: 3)
                         Circle()
                             .trim(from: 0, to: countdown)
-                            .stroke(Color.black, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                            .stroke(Theme.onAccent, style: StrokeStyle(lineWidth: 3, lineCap: .round))
                             .rotationEffect(.degrees(-90))
                             .animation(.linear(duration: 0.3), value: countdown)
                         Text(verbatim: "\(secondsLeft)")
@@ -168,23 +168,23 @@ struct PlayerSegmentsLayer: View {
                     // QBB2-22: which episode comes, as a small card (RTL text inside).
                     VStack(alignment: .leading, spacing: 1) {
                         Text(L("الحلقة الجاية"))
-                            .font(.system(size: 13, weight: .bold))
+                            .font(PlayerKit.font(14, .bold))
                             .lineLimit(1)
                         if let line = nextLine {
                             Text(line)
-                                .font(.system(size: 11, weight: .medium))
-                                .foregroundStyle(Color.black.opacity(0.6))
+                                .font(PlayerKit.font(11, .medium))
+                                .foregroundStyle(Theme.onAccent.opacity(0.62))
                                 .lineLimit(1)
                         }
                     }
                     .environment(\.layoutDirection, direction)
                     Image(systemName: "forward.end.fill").font(.system(size: 12, weight: .heavy))
                 }
-                .foregroundStyle(.black)
+                .foregroundStyle(Theme.onAccent)
                 .padding(.leading, 8)
                 .padding(.trailing, 14)
                 .frame(height: 46)
-                .background(Color.white, in: Capsule())
+                .background(Theme.accent, in: Capsule())
                 .contentShape(Capsule())
             }
             .buttonStyle(FlatPressStyle(haptic: false))

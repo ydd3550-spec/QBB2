@@ -121,7 +121,7 @@ private struct MiniPlayerView: View {
     }
 
     private func window(width w: CGFloat, height h: CGFloat) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: PlayerKit.rowRadius + 4, style: .continuous)
         return ZStack {
             Color.black
             EngineSurface(container: player.container)
@@ -159,7 +159,7 @@ private struct MiniPlayerView: View {
         }
         .frame(width: w, height: h)
         .clipShape(shape)
-        .overlay(shape.strokeBorder(Color.white.opacity(0.14), lineWidth: Theme.hair))
+        .overlay(shape.strokeBorder(Color.white.opacity(0.16), lineWidth: Theme.hair).allowsHitTesting(false))
         .shadow(color: .black.opacity(0.45), radius: 14, x: 0, y: 6)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("mini.player")
@@ -188,7 +188,7 @@ private struct MiniPlayerView: View {
                 .foregroundStyle(.white)
                 .contentTransition(.identity)
                 .frame(width: 30, height: 30)
-                .glassSurface(Circle(), style: .player, interactive: true) { PlayerChrome.glass(Circle()) }
+                .playerGlass(Circle(), interactive: true)
                 .contentShape(Circle())
         }
         .buttonStyle(FlatPressStyle(haptic: false))
