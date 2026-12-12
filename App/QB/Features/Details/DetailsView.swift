@@ -56,11 +56,18 @@ private struct DetailsContent: View {
     @Namespace private var tabNS
     /// QBB2-19: the tab line travels with a glass lens on iOS 26.
     @StateObject private var tabLens = LensTravel()
+    /// Redesign: the hero art's tone (ArtTone), fading from the bottom of the hero into the page.
+    @StateObject private var wash = HeroWash()
+    /// Redesign: the page scrolled past the hero - the title rides in a glass capsule between the floating buttons.
+    @State private var collapsed = false
 
     init(item: MediaItem, tmdb: TMDBClient) {
         _model = StateObject(wrappedValue: DetailsModel(item: item, tmdb: tmdb))
         _reveals = State(initialValue: DetailsMemory.get(tmdb, item.kind, item.tmdbID) == nil)
     }
+
+    /// Redesign (Pear / Apple TV): a tall full-bleed hero, a little taller than the screen is wide.
+    static func heroHeight(_ w: CGFloat) -> CGFloat { (w * 1.05).rounded() }
 
     /// Card data at once, richer data when it arrives.
     private var item: MediaItem { model.details?.item ?? model.item }
@@ -74,6 +81,7 @@ private struct DetailsContent: View {
     var body: some View {
         GeometryReader { geo in
             let w = geo.size.width
+            ZStack(alignment: .top) {
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: 0) {
                     header(w: w)
@@ -103,7 +111,7 @@ private struct DetailsContent: View {
                                     DetailsRatingsRow(item: item)
                                     if let cast = model.details?.cast, !cast.isEmpty {
                                         VStack(alignment: .leading, spacing: Theme.headerGap) {
-                                            Text(L("طاقم التمثيل")).font(Typo.section()).foregroundStyle(Theme.text)
+                                            Text(L("طاقم التمثيل")).typeStyle(.headline).foregroundStyle(Theme.text)
                                                 .padding(.horizontal, Theme.pad)
                                             castSection
                                         }
@@ -119,6 +127,12 @@ private struct DetailsContent: View {
                     }
                     .padding(.top, 12)
                     .frame(width: w, alignment: .leading)
+                    // Redesign: the hero's tone carries on under the title and fades into the black page (a plain
+                    // gradient, no blur); it starts where the hero ends (the 12 pt gap above included).
+                    .background(alignment: .top) {
+                        HeroWashView(wash: wash, height: 560)
+                            .offset(y: -12)
+                    }
                     // Mix (Infuse look): the poster and title rise over the bottom of the backdrop, so this stack
                     // draws above the header (whose buttons sit at its top, clear of them).
                     .zIndex(2)
@@ -130,9 +144,14 @@ private struct DetailsContent: View {
             .scrollIndicators(.hidden)
             .ignoresSafeArea(edges: .top)
             .onScrollGeometryChange(for: Bool.self) { g in
-                g.contentOffset.y + g.contentInsets.top < (w * 9 / 16) * 0.8
+                g.contentOffset.y + g.contentInsets.top < Self.heroHeight(w) * 0.8
             } action: { _, on in
                 if on != headerOnScreen { headerOnScreen = on }
+            }
+            .onScrollGeometryChange(for: Bool.self) { g in
+                g.contentOffset.y + g.contentInsets.top > Self.heroHeight(w) - 110
+            } action: { _, on in
+                if on != collapsed { withAnimation(Motion.fade) { collapsed = on } }
             }
             // QBB2-21: the backdrop stretches when the page goes past its top (a fling that bounces at the top; a
             // slow pull at the top is the card's own swipe-down-to-close, which holds the page at its top).
@@ -141,9 +160,16 @@ private struct DetailsContent: View {
             } action: { _, y in
                 pull.update(offsetY: y)
             }
+                floatingBar(w: w)
+            }
         }
-        // Mix (Infuse look): the page itself is the title's backdrop, blurred far down into black.
-        .background { DetailsBackdropWash(path: item.backdropPath ?? model.item.backdropPath).ignoresSafeArea() }
+        // Redesign: a plain black page; the colour comes from the hero's tone (no blur(60) backdrop any more).
+        .background { Theme.bg.ignoresSafeArea() }
+        .task(id: item.posterPath ?? model.item.posterPath ?? "") {
+            let path = item.posterPath ?? model.item.posterPath
+            if let hit = ArtTone.cached(path) { wash.set(hit); return }
+            wash.set(await ArtTone.tone(posterPath: path))
+        }
         .toolbarBackground(.hidden, for: .navigationBar)
         .navigationBarTitleDisplayMode(.inline)
         .task {
@@ -201,58 +227,80 @@ private struct DetailsContent: View {
     // MARK: header (backdrop, then the muted trailer over it)
 
     private func header(w: CGFloat) -> some View {
-        let h = (w * 9 / 16).rounded()
+        let h = Self.heroHeight(w)
+        // Read here (main actor), not inside the visual effect's closure.
+        let parallax: CGFloat = Motion.heavyAllowed ? 0.35 : 0
         return ZStack {
             // QBB2-21: the picture (backdrop, trailer, shade) is clipped to its box and stretches as one piece when the
-            // page is pulled past its top; the buttons over it keep their size.
+            // page is pulled past its top. Redesign: tall and full-bleed, the art drifting a little slower than the
+            // page while it scrolls up (parallax; still on Reduce Motion / Low Power).
             PullStretchView(pull, shape: AnyShape(Rectangle())) {
                 ZStack {
                     Theme.placeholder
-                    RemoteImage(path: item.backdropPath ?? model.item.backdropPath, kind: .backdrop, width: w, height: h,
-                                quality: .large(decodeScale: 1))
-                        .frame(width: w, height: h)
-                        .accessibilityHidden(true)
-                    if loading { Color.clear.shimmer() }
-                    if let key = trailerKey {
-                        TrailerLayer(key: key, engine: engine)
+                    ZStack {
+                        RemoteImage(path: item.backdropPath ?? model.item.backdropPath, kind: .backdrop, width: w, height: h,
+                                    quality: .large(decodeScale: 1))
                             .frame(width: w, height: h)
-                            .id(key)
+                            .accessibilityHidden(true)
+                        if loading { Color.clear.shimmer() }
+                        if let key = trailerKey {
+                            // TrailerLayer covers its box at 16:9 (aspect-fill), so the tall hero crops its sides.
+                            TrailerLayer(key: key, engine: engine)
+                                .frame(width: w, height: h)
+                                .id(key)
+                        }
                     }
-                    LinearGradient(stops: [.init(color: .black.opacity(0.45), location: 0),
-                                           .init(color: .clear, location: 0.35),
-                                           .init(color: .clear, location: 0.75),
-                                           .init(color: .black.opacity(0.6), location: 1)],
-                                   startPoint: .top, endPoint: .bottom)
+                    .visualEffect { content, proxy in
+                        let y = proxy.frame(in: .scrollView).minY
+                        return content.offset(y: max(0, -y) * parallax)
+                    }
+                    DetailsHeroFade(wash: wash)
                         .allowsHitTesting(false)
                 }
                 .frame(width: w, height: h)
                 .clipped()
             }
-            // Mix: ⤢ and the sound button on the leading side (right in Arabic), × on the trailing side, all at the
-            // top - the bottom of the picture belongs to the poster and title now.
-            VStack {
-                HStack(spacing: 4) {
-                    expandTrailerButton
-                    if engine.visible && trailerKey != nil {
-                        MuteButton(muted: engine.muted) { engine.muted.toggle() }
-                            .accessibilityIdentifier("details.mute")
-                            .transition(.opacity)
-                    }
-                    Spacer(minLength: 0)
-                    CircleButton(icon: "xmark", size: 36) { closeCard() }
-                        .accessibilityLabel(L("إغلاق"))
-                        .accessibilityIdentifier("details.close")
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 6)
-            .padding(.top, 14)
-            .padding(.bottom, 4)
         }
         .frame(width: w, height: h)
         // QBB2-21: not clipped here any more (the picture clips itself), so its stretch can grow up into the pull.
         .zIndex(1)
-        .overlay(alignment: .bottom) { Rectangle().fill(Theme.red).frame(height: 2).opacity(trailerKey != nil && engine.visible ? 1 : 0) }
+        .overlay(alignment: .bottom) { Rectangle().fill(Theme.accent).frame(height: 2).opacity(trailerKey != nil && engine.visible ? 1 : 0) }
+        .animation(Motion.fade, value: engine.visible)
+    }
+
+    /// Redesign: the page's buttons float over everything in glass (they no longer scroll away with the hero):
+    /// ⤢ trailer and the sound on the leading side (right in Arabic), × on the trailing side, and once the hero
+    /// has scrolled away the title in a glass capsule between them. Same ids and actions.
+    private func floatingBar(w: CGFloat) -> some View {
+        HStack(spacing: 4) {
+            expandTrailerButton
+            if engine.visible && trailerKey != nil {
+                MuteButton(muted: engine.muted) { engine.muted.toggle() }
+                    .accessibilityIdentifier("details.mute")
+                    .transition(.opacity)
+            }
+            Spacer(minLength: 0)
+            CircleButton(icon: "xmark", size: 36) { closeCard() }
+                .accessibilityLabel(L("إغلاق"))
+                .accessibilityIdentifier("details.close")
+        }
+        .overlay {
+            if collapsed {
+                Text(item.title)
+                    .typeStyle(.callout)
+                    .foregroundStyle(Theme.text)
+                    .lineLimit(1)
+                    .padding(.horizontal, 16)
+                    .frame(height: 36)
+                    .themedGlass(.chrome, in: Capsule())
+                    .frame(maxWidth: max(80, w - 2 * 104))
+                    .transition(.opacity.combined(with: .scale(scale: 0.92)))
+                    .accessibilityHidden(true)
+            }
+        }
+        .padding(.horizontal, 6)
+        .padding(.top, 14)
+        .ignoresSafeArea(edges: .top)
         .animation(Motion.fade, value: engine.visible)
     }
 
@@ -266,16 +314,22 @@ private struct DetailsContent: View {
                 Haptics.press()
                 engine.setPlaying(false)
                 app.trailer = TrailerRequest(key: trailerKey ?? key, title: item.title, fallbacks: model.details?.trailerKeys ?? [])
+                // Bug fix (stage 2): the page lets go of its own muted copy of the trailer before the window plays
+                // it (two players of one video at once made the window fail and close at once); not mounted again.
+                trailerKey = nil
+                trailerDone = true
             } else if none {
                 Haptics.error()
                 trailerShakes += 1
             }
         } label: {
-            Image(systemName: "arrow.up.left.and.arrow.down.right")
-                .font(.system(size: 13, weight: .bold))
+            // Redesign: a clear "trailer" glyph in the same 36 pt glass circle as × (the arrows read as "resize").
+            Image(systemName: "play.rectangle.fill")
+                .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(key == nil ? Theme.text3 : Color.white)
                 .frame(width: 36, height: 36)
-                .background(SiteGlass(shape: Circle(), dim: key == nil))
+                .themedGlass(.overArt, in: Circle(), interactive: key != nil)
+                .opacity(key == nil ? 0.6 : 1)
                 .frame(width: 44, height: 44)
                 .contentShape(Circle())
         }
@@ -301,47 +355,51 @@ private struct DetailsContent: View {
     static let posterOverlap: CGFloat = 68
     static let posterSize = CGSize(width: 104, height: 156)
 
-    /// The poster on the leading side (right in Arabic) rising over the backdrop, and beside it the title, the facts
-    /// line and the badges with ⓘ - the same title, facts, badges and button as build 53.
+    /// Redesign (Pear / Apple TV): the title's logo art (or its name when it has none) rising over the bottom of
+    /// the hero on the leading side, the facts line and the badges with ⓘ under it.
     private var titleRow: some View {
-        HStack(alignment: .bottom, spacing: 14) {
-            RemoteImage(path: item.posterPath ?? model.item.posterPath, kind: .poster,
-                        width: Self.posterSize.width, height: Self.posterSize.height)
-                .frame(width: Self.posterSize.width, height: Self.posterSize.height)
-                .background(Theme.placeholder)
-                .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.s, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: Theme.Radius.s, style: .continuous)
-                    .strokeBorder(Theme.hairline, lineWidth: Theme.hair))
-                .shadow(color: .black.opacity(0.45), radius: 14, x: 0, y: 8)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 8) {
-                titleBlock
-                metaLine
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+        VStack(alignment: .leading, spacing: 10) {
+            titleBlock
+            metaLine
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, Theme.pad)
         .padding(.top, -Self.posterOverlap)
     }
 
+    static let logoSize = CGSize(width: 260, height: 92)
+
     private var titleBlock: some View {
-        Text(item.title)
-            .font(.system(size: 24, weight: .heavy))
-            .foregroundStyle(Theme.text)
-            .lineLimit(3)
-            .lineSpacing(2)
-            .minimumScaleFactor(0.8)
-            .shadow(color: .black.opacity(0.5), radius: 8, x: 0, y: 2)
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("details.title")
-            .accessibilityValue(openMs.map { "open \($0) ms" } ?? "")
+        Group {
+            if let logo = model.details?.logoPath {
+                RemoteImage(path: logo, kind: .logo, width: Self.logoSize.width, height: Self.logoSize.height, mode: .fit)
+                    .frame(width: Self.logoSize.width, height: Self.logoSize.height, alignment: .bottomLeading)
+                    .shadow(color: .black.opacity(0.55), radius: 8, x: 0, y: 2)
+                    .transition(.opacity)
+            } else {
+                Text(item.title)
+                    .typeStyle(.title)
+                    .foregroundStyle(Theme.text)
+                    .lineLimit(3)
+                    .minimumScaleFactor(0.75)
+                    .shadow(color: .black.opacity(0.5), radius: 8, x: 0, y: 2)
+                    .frame(minHeight: Self.posterOverlap, alignment: .bottomLeading)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .animation(Motion.fade, value: model.details?.logoPath)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(item.title)
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityIdentifier("details.title")
+        .accessibilityValue(openMs.map { "open \($0) ms" } ?? "")
     }
 
     /// Mix: the facts on one line (year · ★ · runtime or seasons), then the badges and ⓘ on the next.
     private var metaLine: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(metaParts.joined(separator: " · "))
-                .font(Typo.secondary())
+                .typeStyle(.footnote)
                 .foregroundStyle(Theme.text2)
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)
@@ -354,11 +412,16 @@ private struct DetailsContent: View {
 
     private var badgesRow: some View {
         HStack(spacing: 8) {
-            MetaBadge(text: "HD")
-            if let c = model.details?.certification { MetaBadge(text: c) }
+            // Redesign: the Apple TV quality badges (4K only when a 4K source was really found; HD otherwise).
             if model.has4K {
-                UHDBadge().transition(.opacity)
+                QualityBadges(uhd: true)
+                    .accessibilityLabel(L("متوفر بدقة 4K"))
+                    .accessibilityIdentifier("details.uhd")
+                    .transition(.opacity)
+            } else {
+                QualityBadge(label: "HD")
             }
+            if let c = model.details?.certification { QualityBadge(label: c) }
             Spacer(minLength: 0)
             Button {
                 Haptics.press()
@@ -550,8 +613,9 @@ private struct DetailsContent: View {
                             withAnimation(Motion.open) { storyExpanded.toggle() }
                         } label: {
                             Text(storyExpanded ? L("أقل") : L("المزيد"))
-                                .font(.system(size: 13, weight: .bold))
-                                .foregroundStyle(Theme.text)
+                                .typeStyle(.footnote)
+                                .fontWeight(.bold)
+                                .foregroundStyle(Theme.accent)
                                 .frame(height: 28)
                         }
                         .buttonStyle(FlatPressStyle())
@@ -598,8 +662,8 @@ private struct DetailsContent: View {
                             present(.person(id: c.id, name: c.name, profilePath: c.profilePath))
                         } label: {
                             VStack(spacing: 4) {
-                                RemoteImage(path: c.profilePath, kind: .profile, width: 64, height: 64)
-                                    .frame(width: 64, height: 64)
+                                RemoteImage(path: c.profilePath, kind: .profile, width: 72, height: 72)
+                                    .frame(width: 72, height: 72)
                                     .background(Theme.cardHigh)
                                     .overlay {
                                         if c.profilePath == nil {
@@ -608,11 +672,11 @@ private struct DetailsContent: View {
                                     }
                                     .clipShape(Circle())
                                     .overlay(Circle().strokeBorder(Color.white.opacity(0.12), lineWidth: Theme.hair))
-                                Text(c.name).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.text)
+                                Text(c.name).typeStyle(.caption).foregroundStyle(Theme.text)
                                     .lineLimit(1)
                                     .padding(.top, 4)
                                 if !c.role.isEmpty {
-                                    Text(c.role).font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.text3)
+                                    Text(c.role).font(AppFont.font(11, .medium)).foregroundStyle(Theme.text3)
                                         .lineLimit(1)
                                 }
                             }
@@ -647,7 +711,7 @@ private struct DetailsContent: View {
                     // Mix: the label, then the 3 pt red line under it on the chosen tab, on one hairline.
                     VStack(spacing: 10) {
                         Text(t.title)
-                            .font(.system(size: 17, weight: on ? .bold : .semibold))
+                            .font(AppFont.font(17, on ? .bold : .semibold))
                             .foregroundStyle(on ? Theme.text : Theme.text3)
                             .lineLimit(1)
                             .fixedSize()
@@ -702,42 +766,57 @@ private struct DetailsContent: View {
             let n = model.season ?? firstSeason
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 8) {
-                Menu {
-                    ForEach(seasons) { s in
-                        Button {
-                            guard model.season != s.number else { return }
-                            Haptics.tick()
-                            withAnimation(Motion.control) { model.season = s.number }
-                            Task { await model.loadSeason(s.number) }
-                        } label: {
-                            if s.number == n {
-                                Label(seasonName(s.number), systemImage: "checkmark")
-                            } else {
-                                Text(seasonName(s.number))
+                // Redesign (Pear): the seasons as a row of pills, the chosen one in the accent colour (was a menu).
+                // Each pill keeps its season.N id.
+                ScrollViewReader { reader in
+                    ScrollView(.horizontal) {
+                        HStack(spacing: 8) {
+                            ForEach(seasons) { s in
+                                seasonPill(s.number, on: s.number == n)
+                                    .id(s.number)
                             }
                         }
-                        .accessibilityIdentifier("season.\(s.number)")
+                        .padding(.horizontal, Theme.pad)
                     }
-                } label: {
-                    HStack(spacing: 6) {
-                        Text(seasonName(n)).font(.system(size: 14, weight: .bold))
-                        Image(systemName: "chevron.down").font(.system(size: 11, weight: .bold))
-                    }
-                    .foregroundStyle(Theme.text)
-                    .padding(.horizontal, 14)
-                    .frame(height: 36)
-                    .background(Theme.control2, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.hairline, lineWidth: Theme.hair))
+                    .scrollIndicators(.hidden)
+                    .onAppear { reader.scrollTo(n, anchor: .center) }
                 }
-                .accessibilityIdentifier("season.\(n)")
                 Spacer(minLength: 0)
                 // QBB2-27 (item 69): mark the season as watched; the button itself becomes the undo.
                 SeasonWatchedButton(item: item, season: n, episodes: model.episodes[n] ?? [])
+                    .padding(.trailing, Theme.pad)
                 }
-                .padding(.horizontal, Theme.pad)
                 episodesList(n)
             }
         }
+    }
+
+    private func seasonPill(_ number: Int, on: Bool) -> some View {
+        Button {
+            guard model.season != number else { return }
+            Haptics.tick()
+            withAnimation(Motion.control) { model.season = number }
+            Task { await model.loadSeason(number) }
+        } label: {
+            Text(seasonName(number))
+                .typeStyle(.pill)
+                .foregroundStyle(on ? Theme.onAccent : Theme.text)
+                .lineLimit(1)
+                .padding(.horizontal, 16)
+                .frame(height: Theme.pillHeight)
+                .background {
+                    if on {
+                        Capsule().fill(Theme.accent)
+                    } else {
+                        Capsule().fill(Theme.control)
+                            .overlay(Capsule().strokeBorder(Theme.hairline, lineWidth: Theme.hair))
+                    }
+                }
+                .contentShape(Capsule())
+        }
+        .buttonStyle(FlatPressStyle(haptic: false))
+        .accessibilityIdentifier("season.\(number)")
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 
     private func seasonName(_ n: Int) -> String { n == 0 ? L("حلقات خاصة") : L("الموسم %@", "\(n)") }
@@ -846,10 +925,9 @@ private struct DetailsContent: View {
                                 .background(Theme.placeholder)
                             PlayCircle(size: 30)
                         }
-                        .frame(width: 128, height: 72)
-                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .imageFrame(width: 128, height: 72, radius: Theme.Radius.s)
                         Text(i == 0 ? L("الإعلان") : L("إعلان %@", "\(i + 1)"))
-                            .font(.system(size: 14, weight: .semibold))
+                            .typeStyle(.callout)
                             .foregroundStyle(Theme.text)
                         Spacer(minLength: 0)
                     }
@@ -868,10 +946,7 @@ private struct DetailsContent: View {
                                 app.gallery = GalleryRequest(images: gallery, start: i, kind: .backdrop, title: item.title)
                             } label: {
                                 RemoteImage(path: img.path, kind: .backdrop, width: 224, height: 126, quality: .row)
-                                    .frame(width: 224, height: 126)
-                                    .background(Theme.placeholder)
-                                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.hairline, lineWidth: Theme.hair))
+                                    .imageFrame(width: 224, height: 126, radius: Theme.Radius.m)
                             }
                             .buttonStyle(CardPressStyle(haptic: false))
                             .accessibilityIdentifier("gallery.\(i)")
@@ -886,8 +961,8 @@ private struct DetailsContent: View {
                                     .padding(14)
                                     .frame(width: 224, height: 126)
                                     .background(Theme.layer2)
-                                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.hairline, lineWidth: Theme.hair))
+                                    .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.m, style: .continuous))
+                                    .overlay(RoundedRectangle(cornerRadius: Theme.Radius.m, style: .continuous).strokeBorder(Theme.hairline, lineWidth: Theme.hair))
                             }
                             .buttonStyle(CardPressStyle(haptic: false))
                         }
@@ -921,23 +996,6 @@ private enum DetailsTab: String, CaseIterable, Identifiable {
     }
 }
 
-/// A small outlined badge in the facts line ("HD", "+15").
-private struct MetaBadge: View {
-    let text: String
-    var body: some View {
-        Text(verbatim: text)
-            .font(.system(size: 10, weight: .heavy))
-            .foregroundStyle(Theme.text2)
-            .padding(.horizontal, 5)
-            .frame(height: 17)
-            // QBB2-19 (Liquid Glass UI Badge): a small glass badge on iOS 26 (the outline stays).
-            .glassBadge(RoundedRectangle(cornerRadius: 3, style: .continuous)) { Color.clear }
-            .overlay(RoundedRectangle(cornerRadius: 3, style: .continuous).strokeBorder(Theme.text3, lineWidth: 1))
-            .environment(\.layoutDirection, .leftToRight)
-            .fixedSize()
-    }
-}
-
 /// An icon over a small label (the action row under Play).
 private struct ActionTileLabel: View {
     let icon: String
@@ -950,7 +1008,7 @@ private struct ActionTileLabel: View {
                 .contentTransition(.symbolEffect(.replace))
                 .frame(height: 24)
             Text(title)
-                .font(.system(size: 11, weight: .medium))
+                .font(AppFont.font(11, .medium))
                 .lineLimit(2)
                 .multilineTextAlignment(.center)
         }
@@ -1013,6 +1071,8 @@ private struct EpisodeRow: View {
     let onPlay: () -> Void
     let onDownload: () -> Void
     @StateObject private var text: TextTranslation
+    /// Redesign (Pear): the card is tinted with its still's tone (ArtTone; measured once per still, cached).
+    @State private var tone: Color?
 
     init(episode: Episode, item: MediaItem, backdrops: [String], downloadKey: PlaybackKey,
          onPlay: @escaping () -> Void, onDownload: @escaping () -> Void) {
@@ -1072,12 +1132,12 @@ private struct EpisodeRow: View {
                                     Text(r).font(Typo.secondary()).foregroundStyle(Theme.text3)
                                 }
                                 if isNew {
-                                    Text(L("جديد")).font(.system(size: 10, weight: .heavy)).foregroundStyle(.white)
+                                    Text(L("جديد")).font(AppFont.font(10, .heavy)).foregroundStyle(Theme.onAccent)
                                         .padding(.horizontal, 6).frame(height: 18)
-                                        .background(Theme.red, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                                        .background(Theme.accent, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
                                 }
                                 if upcoming, let d = Format.day(episode.airDate) {
-                                    Text(L("يُعرض %@", d)).font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.text2)
+                                    Text(L("يُعرض %@", d)).font(AppFont.font(11, .bold)).foregroundStyle(Theme.text2)
                                 }
                             }
                         }
@@ -1091,33 +1151,22 @@ private struct EpisodeRow: View {
                     .accessibilityIdentifier("episode.download.S\(downloadKey.season ?? 0)E\(episode.number)")
             }
             if !episode.overview.isEmpty {
-                TranslatedText(model: text, font: .system(size: 13), lineSpacing: 3, color: Theme.text3, lineLimit: 3)
+                TranslatedText(model: text, font: AppFont.font(13, .regular), lineSpacing: 3, color: Theme.text2, lineLimit: 3)
                 TranslateButton(model: text, compact: true)
             }
         }
-    }
-}
-
-/// The small 4K badge (as on Apple TV and Netflix): white letters in a thin white outline on black, continuous
-/// corners, as tall as the line's text. Black and white only.
-private struct UHDBadge: View {
-    var body: some View {
-        Text(verbatim: "4K")
-            .font(.system(size: 11, weight: .heavy))
-            .foregroundStyle(Color.white)
-            .padding(.horizontal, 6)
-            .frame(height: 18)
-            // QBB2-19 (Liquid Glass UI Badge): glass on iOS 26, the dark see-through face before.
-            .glassBadge(RoundedRectangle(cornerRadius: 4, style: .continuous)) {
-                RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Color.black.opacity(0.35))
-            }
-            .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(Color.white.opacity(0.9), lineWidth: 1))
-            .environment(\.layoutDirection, .leftToRight)
-            // Centred on the 28pt chips of the same line (the line places items at the top).
-            .frame(height: 28)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(L("متوفر بدقة 4K"))
-            .accessibilityIdentifier("details.uhd")
+        .padding(10)
+        .background {
+            let shape = RoundedRectangle(cornerRadius: Theme.Radius.m, style: .continuous)
+            shape.fill(LinearGradient(colors: [(tone ?? Theme.raised).opacity(0.75), (tone ?? Theme.raised).opacity(0.32)],
+                                      startPoint: .topLeading, endPoint: .bottomTrailing))
+                .overlay(shape.strokeBorder(Theme.hairline, lineWidth: Theme.hair))
+        }
+        .animation(Motion.fade, value: tone)
+        .task(id: episode.stillPath ?? "") {
+            if let hit = ArtTone.cached(episode.stillPath) { tone = hit; return }
+            tone = await ArtTone.tone(posterPath: episode.stillPath)
+        }
     }
 }
 
@@ -1177,17 +1226,17 @@ struct CinemaSoonLabel: View {
                 .frame(width: 22)
             VStack(alignment: .leading, spacing: 1) {
                 Text(L("ينزل بالسينما"))
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(AppFont.font(11, .semibold))
                     .foregroundStyle(Theme.text2)
                 Text(date)
-                    .font(.system(size: 15, weight: .bold))
+                    .font(AppFont.font(15, .bold))
                     .foregroundStyle(Theme.text)
                     .monospacedDigit()
             }
             .lineLimit(1)
             Spacer(minLength: 8)
             Text(Self.countdown(daysLeft))
-                .font(.system(size: 12, weight: .medium))
+                .font(AppFont.font(12, .medium))
                 .foregroundStyle(Theme.text3)
                 .monospacedDigit()
                 .lineLimit(1)
@@ -1321,28 +1370,19 @@ private struct EpisodeDownloadIcon: View {
     }
 }
 
-/// Mix (Infuse look): the title page's own background - its backdrop, tiny and blurred far, faint, fading into black
-/// lower down. Decorative; nothing on Low Power (a big blur redrawn while scrolling).
-private struct DetailsBackdropWash: View {
-    let path: String?
-    @ObservedObject private var policy = AutoplayPolicy.shared
+/// Redesign: the hero's shade - dark at the top for the floating buttons, the art's tone at the bottom where the
+/// page's wash takes over (HeroWash; black until the tone is measured).
+private struct DetailsHeroFade: View {
+    @ObservedObject var wash: HeroWash
 
     var body: some View {
-        ZStack {
-            Theme.bg
-            if let path, !policy.lowPower {
-                RemoteImage(path: path, kind: .backdrop, width: CGFloat(80))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .blur(radius: 60)
-                    .opacity(0.32)
-                    .clipped()
-                    .mask(LinearGradient(stops: [.init(color: .black, location: 0),
-                                                 .init(color: .black.opacity(0.7), location: 0.45),
-                                                 .init(color: .clear, location: 1)],
-                                         startPoint: .top, endPoint: .bottom))
-            }
-        }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
+        let tone = wash.tone ?? Color.black
+        LinearGradient(stops: [.init(color: .black.opacity(0.5), location: 0),
+                               .init(color: .clear, location: 0.26),
+                               .init(color: .clear, location: 0.52),
+                               .init(color: tone.opacity(0.7), location: 0.8),
+                               .init(color: tone, location: 1)],
+                       startPoint: .top, endPoint: .bottom)
+            .accessibilityHidden(true)
     }
 }

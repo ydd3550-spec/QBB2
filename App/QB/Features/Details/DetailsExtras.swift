@@ -57,7 +57,7 @@ struct DownloadButton: View {
             if wide {
                 HStack(spacing: 8) {
                     DownloadRing(state: state, fraction: record?.fraction ?? 0, size: 18)
-                    Text(wideTitle).font(.system(size: 15, weight: .semibold)).lineLimit(1).monospacedDigit()
+                    Text(wideTitle).font(AppFont.font(15, .semibold)).lineLimit(1).monospacedDigit()
                 }
                 .foregroundStyle(.white)
                 .frame(maxWidth: .infinity)
@@ -157,7 +157,7 @@ struct DetailsInfoSheet: View {
         VStack(spacing: 0) {
             ZStack {
                 Text(item.title)
-                    .font(.system(size: 17, weight: .bold))
+                    .typeStyle(.subheadline)
                     .foregroundStyle(Theme.text)
                     .lineLimit(1)
                     .padding(.horizontal, 56)
@@ -185,7 +185,7 @@ struct DetailsInfoSheet: View {
                     }
                     if let cast = details?.cast, !cast.isEmpty {
                         VStack(alignment: .leading, spacing: 12) {
-                            Text(L("طاقم التمثيل")).font(.system(size: 17, weight: .bold)).foregroundStyle(Theme.text)
+                            Text(L("طاقم التمثيل")).typeStyle(.subheadline).foregroundStyle(Theme.text)
                             ForEach(Array(cast.enumerated()), id: \.element.id) { i, c in
                                 Button { onPerson(c) } label: { castRow(c) }
                                     .buttonStyle(FlatPressStyle())
@@ -206,18 +206,23 @@ struct DetailsInfoSheet: View {
     }
 
     private var ratings: some View {
-        HStack(spacing: 14) {
-            if item.ratingText != nil { RatingRing(rating: item.shownRating, size: 44) }
+        // Redesign + bug fix: the 44 pt ring sat flush under the sheet's header and its stroke was cut at the top.
+        // Now the score is a pill of the same 30 pt family as the IMDb / TMDB badges, all on one centred line,
+        // with room above the row (the ring keeps its `rating` id).
+        HStack(alignment: .center, spacing: 8) {
             if let imdb {
-                RatingPill(label: "IMDb", value: imdb)
+                RatingBadgePill(source: .imdb, value: imdb)
                     .accessibilityIdentifier("info.imdb")
             }
             if item.rating > 0 {
-                RatingPill(label: "TMDB", value: "\(Int((item.rating * 10).rounded()))%")
+                RatingBadgePill(source: .tmdb, value: "\(Int((item.rating * 10).rounded()))%")
                     .accessibilityIdentifier("info.tmdb")
             }
+            if item.ratingText != nil { ScoreRingPill(rating: item.shownRating) }
             Spacer(minLength: 0)
         }
+        .frame(minHeight: RatingBrand.pillHeight + 4)
+        .padding(.top, 8)
     }
 
     private var factsLine: String? {
@@ -232,7 +237,7 @@ struct DetailsInfoSheet: View {
 
     private func block(_ title: String, _ text: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.text3)
+            Text(title).typeStyle(.caption).foregroundStyle(Theme.text3)
             Text(text).readingFont(15, weight: .semibold).foregroundStyle(Theme.text)
         }
     }
@@ -249,9 +254,9 @@ struct DetailsInfoSheet: View {
                 }
                 .clipShape(Circle())
             VStack(alignment: .leading, spacing: 2) {
-                Text(c.name).font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1)
+                Text(c.name).font(AppFont.font(15, .semibold)).foregroundStyle(Theme.text).lineLimit(1)
                 if !c.role.isEmpty {
-                    Text(c.role).font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.text3).lineLimit(1)
+                    Text(c.role).font(AppFont.font(12, .medium)).foregroundStyle(Theme.text3).lineLimit(1)
                 }
             }
             Spacer(minLength: 0)
@@ -277,17 +282,17 @@ struct DetailsRatingsRow: View {
     var body: some View {
         HStack(spacing: 8) {
             if let imdb {
-                RatingPill(label: "IMDb", value: imdb)
+                RatingBadgePill(source: .imdb, value: imdb)
                     .accessibilityIdentifier("details.imdb")
             }
             if item.rating > 0 {
-                RatingPill(label: "TMDB", value: "\(Int((item.rating * 10).rounded()))%")
+                RatingBadgePill(source: .tmdb, value: "\(Int((item.rating * 10).rounded()))%")
                     .accessibilityIdentifier("details.tmdb")
             }
             Spacer(minLength: 0)
         }
         .padding(.horizontal, Theme.pad)
-        .frame(height: item.rating > 0 || imdb != nil ? 30 : 0)
+        .frame(height: item.rating > 0 || imdb != nil ? RatingBrand.pillHeight : 0)
         .task(id: item.id) { imdb = await IMDbRating.load(item) }
     }
 }
@@ -343,27 +348,4 @@ enum CinemetaMeta {
     }
 }
 
-/// A small coloured label tag and its value ("IMDb 8.4", "TMDB 82%").
-/// Mix (black and white only): the score in bold white, the source's name after it in the third text level, on a
-/// glass capsule (build 53 had yellow / teal name tags).
-private struct RatingPill: View {
-    let label: String
-    let value: String
 
-    var body: some View {
-        HStack(spacing: 6) {
-            Text(verbatim: value)
-                .font(.system(size: 15, weight: .bold))
-                .foregroundStyle(Theme.text)
-                .monospacedDigit()
-            Text(verbatim: label)
-                .font(.system(size: 12, weight: .bold))
-                .foregroundStyle(Theme.text3)
-        }
-        .padding(.horizontal, 12)
-        .frame(height: 30)
-        .background(SiteGlass(shape: Capsule()))
-        .environment(\.layoutDirection, .leftToRight)
-        .accessibilityElement(children: .combine)
-    }
-}

@@ -322,13 +322,13 @@ struct LevelHUD: View {
                 .frame(width: 22)
             ZStack(alignment: .leading) {
                 Capsule().fill(Color.white.opacity(0.25)).frame(width: barWidth, height: 5)
-                Capsule().fill(Color.white).frame(width: filled, height: 5)
+                Capsule().fill(Theme.accent).frame(width: filled, height: 5)
             }
         }
         .foregroundStyle(.white)
-        .padding(.horizontal, 14)
-        .frame(height: 40)
-        .glassSurface(Capsule(), style: .player) { PlayerChrome.glass(Capsule()) }
+        .padding(.horizontal, 16)
+        .frame(height: 44)
+        .playerGlass(Capsule())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(reading.volume ? L("مستوى الصوت") : L("السطوع"))
         .accessibilityValue("\(Int((reading.level * 100).rounded()))")
@@ -359,20 +359,18 @@ struct ScrubBubble: View {
             }
             if let part {
                 Text(Self.name(part))
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(PlayerKit.font(11, .semibold))
                     .foregroundStyle(Theme.text2)
                     .lineLimit(1)
             }
             ZStack(alignment: .leading) {
                 Capsule().fill(Color.white.opacity(0.25)).frame(width: barWidth, height: 3)
-                Capsule().fill(Color.white).frame(width: barWidth * CGFloat(frac), height: 3)
+                Capsule().fill(Theme.accent).frame(width: barWidth * CGFloat(frac), height: 3)
             }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
-        .glassSurface(RoundedRectangle(cornerRadius: 18, style: .continuous), style: .player) {
-            PlayerChrome.glass(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        }
+        .playerGlass(RoundedRectangle(cornerRadius: 18, style: .continuous))
         .environment(\.layoutDirection, .leftToRight)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(PlaybackServices.clock(target))

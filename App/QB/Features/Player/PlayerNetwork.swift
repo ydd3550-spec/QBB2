@@ -72,14 +72,14 @@ struct NetworkPill: View {
                     .font(Typo.mono(12))
                 if let aheadText {
                     Text(L("محمّل %@", aheadText))
-                        .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                        .font(PlayerKit.font(12, .semibold).monospacedDigit())
                         .foregroundStyle(Theme.text2)
                 }
             }
             .foregroundStyle(.white)
             .padding(.horizontal, 12)
             .frame(height: 32)
-            .glassSurface(Capsule(), style: .player, interactive: true) { PlayerChrome.glass(Capsule()) }
+            .playerGlass(Capsule(), interactive: true)
             .environment(\.layoutDirection, .leftToRight)
             .contentShape(Capsule())
         }
@@ -136,12 +136,12 @@ struct NetworkCard: View {
     private func row(_ name: String, _ value: String, id: String) -> some View {
         HStack(spacing: 12) {
             Text(name)
-                .font(.system(size: 13, weight: .medium))
+                .font(PlayerKit.font(13, .medium))
                 .foregroundStyle(Theme.text2)
                 .lineLimit(1)
             Spacer(minLength: 8)
             Text(verbatim: value)
-                .font(.system(size: 13, weight: .semibold).monospacedDigit())
+                .font(PlayerKit.font(13, .semibold).monospacedDigit())
                 .foregroundStyle(Theme.text)
                 .lineLimit(1)
                 .environment(\.layoutDirection, .leftToRight)

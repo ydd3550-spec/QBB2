@@ -52,28 +52,19 @@ struct SourcesPanel: View {
         .screenID(mode == .download ? "player.downloadPanel" : "player.sourcesPanel")
     }
 
-    /// QBB2-19: dark Liquid Glass on iOS 26 - carrying the quality chip's id when opened from it, so the chip's glass
-    /// pours into the panel - and the frosted dark side before. Same width (42 %, 300-400 pt) and slide.
+    /// Redesign: the player's panel glass (dark tint, a fine rim; the solid stand-in when glass is off), carrying the
+    /// quality chip's id when opened from it so the chip's glass pours into the panel (glass on only).
     @ViewBuilder
     private var sideSurface: some View {
-        if #available(iOS 26.0, *) {
-            if let morph {
-                Color.clear
-                    .glassEffect(Glass.regular.tint(GlassSurfaceStyle.playerSide.tint), in: Rectangle())
-                    .glassEffectID("player.sources", in: morph)
-                    .ignoresSafeArea()
-            } else {
-                Color.clear
-                    .glassEffect(Glass.regular.tint(GlassSurfaceStyle.playerSide.tint), in: Rectangle())
-                    .ignoresSafeArea()
-            }
+        if Theme.glassOn, let morph {
+            Color.clear
+                .glassEffect(Glass.regular.tint(PlayerKit.panelTint), in: Rectangle())
+                .glassEffectID("player.sources", in: morph)
+                .ignoresSafeArea()
         } else {
-            ZStack {
-                Rectangle().fill(.ultraThinMaterial)
-                Theme.Site.playerSide
-            }
-            .environment(\.colorScheme, .dark)
-            .ignoresSafeArea()
+            Color.clear
+                .playerPanelGlass(Rectangle())
+                .ignoresSafeArea()
         }
     }
 
@@ -92,32 +83,22 @@ struct SourcesPanel: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .center, spacing: 8) {
                 Text(mode == .download ? L("اختر ملف التنزيل") : L("المصادر"))
-                    .font(.system(size: 14, weight: .bold))
+                    .font(PlayerKit.font(17, .bold))
                     .foregroundStyle(Theme.text)
                     .lineLimit(1)
-                Spacer()
+                    .minimumScaleFactor(0.8)
+                Spacer(minLength: 4)
                 if mode == .play { compareChip }
                 filterChip
                 // QBB2-57: a plain close (no glass button on the panel's glass).
-                Button {
-                    Haptics.press()
-                    onClose()
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(Theme.text)
-                        .frame(width: 26, height: 26)
-                        .background(Color.white.opacity(0.12), in: Circle())
-                        .frame(width: 32, height: 32)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(FlatPressStyle(haptic: false))
-                .accessibilityLabel(L("إغلاق"))
-                .accessibilityIdentifier("player.sourcesClose")
+                PlayerPanelIconButton(icon: "xmark", label: L("إغلاق")) { onClose() }
+                    .frame(width: 34, height: 34)
+                    .accessibilityIdentifier("player.sourcesClose")
             }
-            .padding(.horizontal, 14)
-            .padding(.top, 10)
-            .padding(.bottom, 8)
+            .padding(.leading, 16)
+            .padding(.trailing, 8)
+            .padding(.top, 12)
+            .padding(.bottom, 6)
 
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: 6) {
@@ -133,14 +114,14 @@ struct SourcesPanel: View {
                     }
                     if player.rows.isEmpty {
                         Text(player.phase == .noMatch ? L("لا توجد مصادر لهذا العنوان في إضافاتك") : L("جارٍ البحث..."))
-                            .font(Typo.secondary())
+                            .font(PlayerKit.font(13, .medium))
                             .foregroundStyle(Theme.text2)
                             .padding(.top, 8)
                             .padding(.horizontal, 4)
                             .accessibilityIdentifier("sources.none")
                     } else if groups.isEmpty && only4K {
                         Text(L("ما فيه مصدر 4K لهذا العنوان"))
-                            .font(Typo.secondary())
+                            .font(PlayerKit.font(13, .medium))
                             .foregroundStyle(Theme.text2)
                             .padding(.top, 8)
                             .padding(.horizontal, 4)
@@ -180,11 +161,11 @@ struct SourcesPanel: View {
             }
         } label: {
             Text(comparing ? L("إلغاء") : L("قارن"))
-                .font(.system(size: 12, weight: .bold))
-                .foregroundStyle(comparing ? Color.black : Color.white)
-                .padding(.horizontal, 10)
+                .font(PlayerKit.font(12, .bold))
+                .foregroundStyle(comparing ? Theme.onAccent : Theme.text)
+                .padding(.horizontal, 11)
                 .frame(height: 28)
-                .background(comparing ? Color.white : Color.white.opacity(0.1), in: Capsule())
+                .background(comparing ? Theme.accent : PlayerKit.rowFillOn, in: Capsule())
         }
         .buttonStyle(FlatPressStyle(haptic: false))
         .accessibilityIdentifier("sources.compare")
@@ -198,11 +179,11 @@ struct SourcesPanel: View {
             showCompare = true
         } label: {
             Text(n >= 2 ? L("قارن %@ مصادر", "\(n)") : L("اختر مصدرين أو ثلاثة"))
-                .font(.system(size: 14, weight: .bold))
-                .foregroundStyle(n >= 2 ? Color.black : Color.white)
+                .font(PlayerKit.font(15, .bold))
+                .foregroundStyle(n >= 2 ? Theme.onAccent : Theme.text2)
                 .frame(maxWidth: .infinity)
                 .frame(height: 44)
-                .background(n >= 2 ? Color.white : Color.white.opacity(0.1), in: Capsule())
+                .background(n >= 2 ? Theme.accent : PlayerKit.rowFillOn, in: Capsule())
         }
         .buttonStyle(FlatPressStyle(haptic: false))
         .disabled(n < 2)
@@ -227,11 +208,11 @@ struct SourcesPanel: View {
             withAnimation(Motion.fade) { only4K.toggle() }
         } label: {
             Text(L("4K فقط"))
-                .font(.system(size: 12, weight: .bold))
-                .foregroundStyle(only4K ? Color.black : Color.white)
-                .padding(.horizontal, 10)
+                .font(PlayerKit.font(12, .bold))
+                .foregroundStyle(only4K ? Theme.onAccent : Theme.text)
+                .padding(.horizontal, 11)
                 .frame(height: 28)
-                .background(only4K ? Color.white : Color.white.opacity(0.1), in: Capsule())
+                .background(only4K ? Theme.accent : PlayerKit.rowFillOn, in: Capsule())
         }
         .buttonStyle(FlatPressStyle(haptic: false))
         .accessibilityIdentifier("sources.only4K")
@@ -239,11 +220,8 @@ struct SourcesPanel: View {
     }
 
     private func header(_ text: String) -> some View {
-        Text(text)
-            .font(.system(size: 12, weight: .semibold))
-            .foregroundStyle(Theme.text3)
-            .padding(.top, 8)
-            .padding(.horizontal, 4)
+        PlayerSectionTitle(title: text)
+            .padding(.top, 10)
     }
 
     private func audioText(_ r: SourceRow) -> String? {
@@ -285,49 +263,62 @@ struct SourcesPanel: View {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 6) {
                         Text(r.qualityLabel ?? L("جودة غير معروفة"))
-                            .font(.system(size: 13, weight: .bold))
+                            .font(PlayerKit.font(14, .bold))
                         if r.best && !isCurrent {
                             Text(L("الأفضل"))
-                                .font(.system(size: 10, weight: .bold))
-                                .foregroundStyle(isCurrent ? Color.white : Color.black)
-                                .padding(.horizontal, 6)
+                                .font(PlayerKit.font(10, .bold))
+                                .foregroundStyle(Theme.onAccent)
+                                .padding(.horizontal, 7)
                                 .frame(height: 18)
-                                .background(isCurrent ? Color.black : Color.white, in: Capsule())
+                                .background(Theme.accent, in: Capsule())
                         }
                         if let hdrTag {
                             Text(hdrTag)
-                                .font(.system(size: 10, weight: .bold))
+                                .font(PlayerKit.font(10, .bold))
                                 .padding(.horizontal, 6)
                                 .frame(height: 18)
                                 // QBB2-19 (Liquid Glass UI Badge): HDR / DV as a small glass badge on iOS 26.
                                 .glassBadge(Capsule()) { Color.clear }
-                                .overlay(Capsule().strokeBorder(isCurrent ? Color.black.opacity(0.4) : Color.white.opacity(0.4), lineWidth: 1))
+                                .overlay(Capsule().strokeBorder(Color.white.opacity(0.4), lineWidth: 1))
                                 .opacity(nameOnly ? 0.55 : 1)
                                 .accessibilityLabel(L("%@ حسب اسم المصدر", hdrTag))
                         }
                     }
                     Text(failure.map { reason($0) } ?? parts.joined(separator: " · "))
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(isCurrent ? Color.black.opacity(0.6) : Theme.text3)
+                        .font(PlayerKit.font(11, .medium))
+                        .foregroundStyle(Theme.text3)
                         .lineLimit(1)
                 }
                 Spacer(minLength: 6)
                 if comparing {
                     Image(systemName: picked ? "checkmark.circle.fill" : "circle")
                         .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(picked ? Theme.accent : Theme.text2)
                 } else if busy {
-                    RingSpinner(dark: isCurrent, size: 18)
+                    RingSpinner(size: 18)
                 } else if isCurrent {
-                    Text(L("يعمل الآن")).font(.system(size: 11, weight: .bold))
+                    HStack(spacing: 4) {
+                        Image(systemName: "waveform").font(.system(size: 11, weight: .bold))
+                        Text(L("يعمل الآن")).font(PlayerKit.font(11, .bold))
+                    }
+                    .foregroundStyle(Theme.accent)
                 } else if mode == .download {
                     Image(systemName: "arrow.down.circle").font(.system(size: 16, weight: .semibold))
                 }
             }
-            .foregroundStyle(isCurrent ? Color.black : Color.white)
+            .foregroundStyle(Theme.text)
             .padding(.horizontal, 12)
             .frame(maxWidth: .infinity)
-            .frame(height: 46)
-            .background(isCurrent ? Color.white : Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .frame(height: 50)
+            .playerRowSurface(on: isCurrent || picked, radius: 14)
+            .overlay {
+                // The source playing: a fine accent rim on the brighter surface (Apple TV's selected row).
+                if isCurrent {
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .strokeBorder(Theme.accent.opacity(0.55), lineWidth: 1)
+                        .allowsHitTesting(false)
+                }
+            }
             .opacity(failure != nil ? 0.45 : 1)
             .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }

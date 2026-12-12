@@ -5,15 +5,17 @@ import Network
 
 /// Audit 9: part of `PlayerScreen`, moved here unchanged from PlayerScreen.swift (pure move).
 extension PlayerScreen {
-    // MARK: settings (QBB2-18, TryBox's الإعدادات): picture size, playback, the subtitle look
+    // MARK: settings (QBB2-18, TryBox's الإعدادات): picture size, playback, the subtitle size and style
 
     /// QBB2-57: the settings' height (an estimate from the fixed rows below; only sizes the list, never measured).
-    static let settingsHeight: CGFloat = 382  // 3×20 + 2×10 + 30 + 30 + (44 + 28 + 4×30 + 5×8) + 10 (one literal: QBB2-71, type-check time)
+    /// Redesign: the subtitle look (preview, colours, position, background) moved to الصوت والترجمة's المظهر; the
+    /// list keeps the quick size and style. 3 × (18 + 6) + 32 + 38 + (32 + 6 + 32) + 2 × 14 + 10 + 30 (one literal).
+    static let settingsHeight: CGFloat = 290
 
     static let subtitleColors: [SubtitleSettings.TextColor] = [.white, .yellow, .cyan, .green]
 
     var settingsControls: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 14) {
             controlGroup(L("أبعاد الفيديو")) {
                 HStack(spacing: 4) {
                     choice(title: L("ملاءمة"), on: !prefs.fillScreen, id: "settings.fit", group: "fill") { player.setFill(false) }
@@ -23,28 +25,20 @@ extension PlayerScreen {
             controlGroup(L("التشغيل")) {
                 Toggle(isOn: $prefs.autoSkipIntro) {
                     Text(L("تخطي المقدمة تلقائيًا"))
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(PlayerKit.font(13, .semibold))
                         .foregroundStyle(Theme.text)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                 }
                 .tint(Theme.switchTint)
                 .controlSize(.mini)
-                .padding(.horizontal, 10)
+                .padding(.horizontal, 12)
                 .frame(height: Self.rowHeight)
-                .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .playerRowSurface(on: false)
                 .accessibilityIdentifier("settings.autoSkipIntro")
             }
             controlGroup(L("مظهر الترجمة")) {
-                VStack(alignment: .leading, spacing: 8) {
-                    subtitlePreview
-                    HStack(spacing: 10) {
-                        ForEach(Array(Self.subtitleColors.enumerated()), id: \.element) { i, c in
-                            colorDot(c, index: i)
-                        }
-                        Spacer(minLength: 0)
-                    }
-                    .frame(height: 28)
+                VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 4) {
                         ForEach(SubtitleSettings.Size.allCases, id: \.self) { size in
                             choice(title: sizeTitle(size), on: subtitlePrefs.settings.size == size, id: "settings.subSize.\(size.rawValue)", group: "settings.size") {
@@ -59,26 +53,20 @@ extension PlayerScreen {
                             }
                         }
                     }
-                    slider(L("الموضع"), value: Binding(get: { subtitlePrefs.settings.lift },
-                                                        set: { subtitlePrefs.settings.lift = $0 }),
-                           range: 0...1, id: "settings.subLift")
-                    slider(L("الخلفية"), value: Binding(get: { subtitlePrefs.settings.boxOpacity },
-                                                         set: { subtitlePrefs.settings.boxOpacity = $0 }),
-                           range: 0.2...1, id: "settings.subBox")
-                        .opacity(subtitlePrefs.settings.style == .box ? 1 : 0.45)
-                        .disabled(subtitlePrefs.settings.style != .box)
                 }
             }
         }
     }
 
-    /// "هكذا ستظهر الترجمة" in his look, on a dark card (TryBox's preview).
+    /// "هكذا ستظهر الترجمة" in his look, over a soft dark scene (TryBox's preview; Infuse's sample line).
     var subtitlePreview: some View {
         let c = subtitlePrefs.settings.color.rgb
+        let shape = RoundedRectangle(cornerRadius: PlayerKit.rowRadius, style: .continuous)
         let text = Text(L("هكذا ستظهر الترجمة"))
-            .font(.system(size: 14, weight: .semibold))
+            .font(.system(size: 15 * CGFloat(min(1.3, subtitlePrefs.settings.textScale)), weight: .semibold))
             .foregroundStyle(Color(red: c.r, green: c.g, blue: c.b))
             .lineLimit(1)
+            .minimumScaleFactor(0.6)
         return Group {
             switch subtitlePrefs.settings.style {
             case .outline:
@@ -96,9 +84,15 @@ extension PlayerScreen {
                 text.shadow(color: .black.opacity(0.9), radius: 4, x: 0, y: 1)
             }
         }
+        .padding(.horizontal, 12)
         .frame(maxWidth: .infinity)
-        .frame(height: 44)
-        .background(Color(white: 0.32), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .frame(height: 56)
+        .background {
+            // A dusk-like scene (light at the top, dark below) so every style and colour reads as it would on film.
+            shape.fill(LinearGradient(colors: [Color(white: 0.42), Color(white: 0.2)], startPoint: .top, endPoint: .bottom))
+        }
+        .overlay(shape.strokeBorder(Color.white.opacity(0.10), lineWidth: Theme.hair).allowsHitTesting(false))
+        .animation(Motion.snappy, value: subtitlePrefs.settings.style)
         .accessibilityIdentifier("settings.subPreview")
     }
 
@@ -107,15 +101,16 @@ extension PlayerScreen {
         let v = c.rgb
         return Button {
             Haptics.tick()
-            subtitlePrefs.settings.color = c
+            withAnimation(Motion.snappy) { subtitlePrefs.settings.color = c }
         } label: {
             Circle()
                 .fill(Color(red: v.r, green: v.g, blue: v.b))
-                .frame(width: 20, height: 20)
+                .frame(width: 22, height: 22)
                 .overlay(Circle().strokeBorder(Color.black.opacity(0.35), lineWidth: Theme.hair))
                 .padding(3)
-                .overlay(Circle().strokeBorder(Color.white, lineWidth: on ? 2 : 0))
-                .frame(width: 28, height: 28)
+                .overlay(Circle().strokeBorder(Theme.accent, lineWidth: on ? 2 : 0))
+                .frame(width: 32, height: 32)
+                .frame(minWidth: 36, minHeight: 36)
                 .contentShape(Circle())
         }
         .buttonStyle(FlatPressStyle(haptic: false))
@@ -124,45 +119,72 @@ extension PlayerScreen {
         .accessibilityIdentifier("settings.subColor.\(index)")
     }
 
+    /// A labelled slider row on the panel's row surface (the label on the leading side, the track filling the rest).
     func slider(_ title: String, value: Binding<Double>, range: ClosedRange<Double>, id: String) -> some View {
         HStack(spacing: 10) {
             Text(title)
-                .font(.system(size: 12, weight: .semibold))
+                .font(PlayerKit.font(12, .semibold))
                 .foregroundStyle(Theme.text2)
-                .frame(width: 52, alignment: .leading)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .frame(width: 58, alignment: .leading)
             Slider(value: value, in: range)
                 .tint(Theme.accent)
                 .controlSize(.small)
                 .accessibilityIdentifier(id)
         }
-        .frame(height: 30)
+        .padding(.horizontal, 12)
+        .frame(height: Self.rowHeight)
+        .playerRowSurface(on: false)
     }
 
-    // MARK: subtitle sync, size, style and timing
-
-    /// QBB2-57: five groups (gap 8 + header 20 + row 30) + the hairline + the sync line (an estimate, never measured).
-    static let subtitleControlsHeight: CGFloat = 336  // 5 × (8 + 20 + 30) + 8 + 38
+    // MARK: الترجمة column (redesign): sync and timing, then the look (المظهر)
 
     var subtitleControls: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Rectangle().fill(Theme.hairline).frame(height: Theme.hair).padding(.top, 4)
-            controlGroup(L("مزامنة تلقائية")) {
+            Rectangle().fill(Theme.hairline).frame(height: Theme.hair).padding(.vertical, 6)
+            PlayerSectionTitle(title: L("المزامنة والتوقيت"), icon: "waveform")
+            labeledRow(L("مزامنة تلقائية")) {
                 HStack(spacing: 4) {
                     choice(title: L("تشغيل"), on: prefs.autoSync, id: "subs.autoOn", group: "sync") { player.setAutoSync(true) }
                     choice(title: L("إيقاف"), on: !prefs.autoSync, id: "subs.autoOff", group: "sync") { player.setAutoSync(false) }
-                    timingButton(icon: "arrow.triangle.2.circlepath", title: L("أعد المزامنة"), id: "subs.resync",
-                                 busy: player.syncState == .listening) { player.resync() }
-                        .disabled(!prefs.autoSync)
-                        .opacity(prefs.autoSync ? 1 : 0.5)
                 }
             }
-            Text(syncLine)
-                .font(.system(size: 10, weight: .medium))
-                .foregroundStyle(Theme.text3)
-                .lineLimit(2)
-                .frame(height: 30, alignment: .topLeading)
-                .accessibilityIdentifier("subs.syncState")
-            controlGroup(L("الحجم")) {
+            HStack(alignment: .top, spacing: 8) {
+                Text(syncLine)
+                    .font(PlayerKit.font(11, .medium))
+                    .foregroundStyle(Theme.text3)
+                    .lineLimit(2)
+                    .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+                    .accessibilityIdentifier("subs.syncState")
+                timingButton(icon: "arrow.triangle.2.circlepath", title: L("أعد المزامنة"), id: "subs.resync",
+                             busy: player.syncState == .listening) { player.resync() }
+                    .frame(width: 128)
+                    .disabled(!prefs.autoSync)
+                    .opacity(prefs.autoSync ? 1 : 0.5)
+            }
+            .padding(.horizontal, 2)
+            labeledRow(L("التوقيت")) {
+                HStack(spacing: 4) {
+                    timingButton(icon: "minus", title: L("أبكر"), id: "subs.earlier") { player.subtitlesEarlier() }
+                    Text(L("%@ ث", player.subtitleTiming.offsetLabel))
+                        .font(Typo.mono(13))
+                        .foregroundStyle(Theme.text)
+                        // QBB2-22: the number rolls to its new value right beside the button (no toast).
+                        .contentTransition(.numericText())
+                        .animation(Motion.snappy, value: player.subtitleTiming.offset)
+                        .environment(\.layoutDirection, .leftToRight)
+                        .frame(width: 60, height: PlayerKit.choiceHeight)
+                        .accessibilityIdentifier("subs.offset")
+                        .accessibilityValue(player.subtitleTiming.offsetLabel)
+                    timingButton(icon: "plus", title: L("أخّر"), id: "subs.later") { player.subtitlesLater() }
+                }
+            }
+
+            PlayerSectionTitle(title: L("المظهر"), icon: "textformat")
+                .padding(.top, 10)
+            subtitlePreview
+            labeledRow(L("الحجم")) {
                 HStack(spacing: 4) {
                     ForEach(SubtitleSettings.Size.allCases, id: \.self) { size in
                         choice(title: sizeTitle(size), on: subtitlePrefs.settings.size == size, id: "subs.size.\(size.rawValue)", group: "subs.size") {
@@ -172,19 +194,19 @@ extension PlayerScreen {
                 }
             }
             // QBB2-22: finer text size (saved), on top of صغير / وسط / كبير.
-            controlGroup(L("حجم الخط")) {
+            labeledRow(L("حجم الخط")) {
                 HStack(spacing: 4) {
                     timingButton(icon: "textformat.size.smaller", title: L("أصغر"), id: "subs.font.smaller") {
                         subtitlePrefs.settings.smallerText()
                     }
                     .disabled(subtitlePrefs.settings.textScale <= SubtitleSettings.scaleRange.lowerBound)
                     Text(verbatim: "\(Int((subtitlePrefs.settings.textScale * 100).rounded()))%")
-                        .font(Typo.mono(12))
+                        .font(Typo.mono(13))
                         .foregroundStyle(Theme.text)
                         .contentTransition(.numericText())
                         .animation(Motion.snappy, value: subtitlePrefs.settings.textScale)
                         .environment(\.layoutDirection, .leftToRight)
-                        .frame(width: 52, height: 30)
+                        .frame(width: 60, height: PlayerKit.choiceHeight)
                         .accessibilityIdentifier("subs.font.scale")
                     timingButton(icon: "textformat.size.larger", title: L("أكبر"), id: "subs.font.larger") {
                         subtitlePrefs.settings.biggerText()
@@ -192,7 +214,7 @@ extension PlayerScreen {
                     .disabled(subtitlePrefs.settings.textScale >= SubtitleSettings.scaleRange.upperBound)
                 }
             }
-            controlGroup(L("الشكل")) {
+            labeledRow(L("الشكل")) {
                 HStack(spacing: 4) {
                     ForEach(SubtitleSettings.Style.allCases, id: \.self) { style in
                         choice(title: styleTitle(style), on: subtitlePrefs.settings.style == style, id: "subs.style.\(style.rawValue)", group: "subs.style") {
@@ -201,22 +223,22 @@ extension PlayerScreen {
                     }
                 }
             }
-            controlGroup(L("التوقيت")) {
-                HStack(spacing: 4) {
-                    timingButton(icon: "minus", title: L("أبكر"), id: "subs.earlier") { player.subtitlesEarlier() }
-                    Text(L("%@ ث", player.subtitleTiming.offsetLabel))
-                        .font(Typo.mono(12))
-                        .foregroundStyle(Theme.text)
-                        // QBB2-22: the number rolls to its new value right beside the button (no toast).
-                        .contentTransition(.numericText())
-                        .animation(Motion.snappy, value: player.subtitleTiming.offset)
-                        .environment(\.layoutDirection, .leftToRight)
-                        .frame(width: 52, height: 30)
-                        .accessibilityIdentifier("subs.offset")
-                        .accessibilityValue(player.subtitleTiming.offsetLabel)
-                    timingButton(icon: "plus", title: L("أخّر"), id: "subs.later") { player.subtitlesLater() }
+            labeledRow(L("اللون")) {
+                HStack(spacing: 6) {
+                    ForEach(Array(Self.subtitleColors.enumerated()), id: \.element) { i, c in
+                        colorDot(c, index: i)
+                    }
+                    Spacer(minLength: 0)
                 }
             }
+            slider(L("الموضع"), value: Binding(get: { subtitlePrefs.settings.lift },
+                                                set: { subtitlePrefs.settings.lift = $0 }),
+                   range: 0...1, id: "settings.subLift")
+            slider(L("الخلفية"), value: Binding(get: { subtitlePrefs.settings.boxOpacity },
+                                                 set: { subtitlePrefs.settings.boxOpacity = $0 }),
+                   range: 0.2...1, id: "settings.subBox")
+                .opacity(subtitlePrefs.settings.style == .box ? 1 : 0.45)
+                .disabled(subtitlePrefs.settings.style != .box)
         }
     }
 
@@ -236,17 +258,28 @@ extension PlayerScreen {
         }
     }
 
+    /// A group in the small settings list: a quiet title above its control (PlayerSectionTitle's look).
     func controlGroup<C: View>(_ title: String, @ViewBuilder content: () -> C) -> some View {
-        // QBB2-57: one header look for every group in every list: small, quiet, with a little room above.
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Theme.text3)
-                .lineLimit(1)
-                .frame(height: 16)
-                .padding(.horizontal, 2)
+        VStack(alignment: .leading, spacing: 6) {
+            PlayerSectionTitle(title: title)
             content()
         }
+    }
+
+    /// Apple TV / Infuse: a setting's name on the leading side, its options filling the rest of the row.
+    func labeledRow<C: View>(_ title: String, @ViewBuilder content: () -> C) -> some View {
+        HStack(spacing: 10) {
+            Text(title)
+                .font(PlayerKit.font(12, .semibold))
+                .foregroundStyle(Theme.text2)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .frame(width: 78, alignment: .leading)
+            content()
+                .frame(maxWidth: .infinity)
+        }
+        .frame(minHeight: Self.rowHeight)
+        .padding(.horizontal, 2)
     }
 
     func sizeTitle(_ s: SubtitleSettings.Size) -> String {
@@ -265,26 +298,27 @@ extension PlayerScreen {
         }
     }
 
-    /// One option of a small set (`group` names the set): the white face slides to the new option. QBB2-57: no glass
-    /// lens any more (it was glass on the list's glass).
+    /// One option of a small set (`group` names the set): the accent face slides to the new option. QBB2-57: no glass
+    /// lens (it was glass on the list's glass).
     func choice(title: String, on: Bool, id: String, group: String, action: @escaping () -> Void) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: PlayerKit.choiceRadius, style: .continuous)
         return Button {
             Haptics.tick()
             withAnimation(Motion.snappy) { action() }
         } label: {
             Text(title)
-                .font(.system(size: 12, weight: .semibold))
+                .font(PlayerKit.font(13, on ? .bold : .semibold))
                 .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                .foregroundStyle(on ? Color.black : Color.white)
+                .minimumScaleFactor(0.75)
+                .foregroundStyle(on ? Theme.onAccent : Theme.text)
+                .padding(.horizontal, 6)
                 .frame(maxWidth: .infinity)
-                .frame(height: 30)
+                .frame(height: PlayerKit.choiceHeight)
                 .background {
                     ZStack {
-                        shape.fill(Color.white.opacity(0.08))
+                        shape.fill(PlayerKit.rowFill)
                         if on {
-                            shape.fill(Color.white).matchedGeometryEffect(id: "choice.\(group)", in: choiceNS)
+                            shape.fill(Theme.accent).matchedGeometryEffect(id: "choice.\(group)", in: choiceNS)
                         }
                     }
                 }
@@ -296,28 +330,32 @@ extension PlayerScreen {
     }
 
     func timingButton(icon: String, title: String, id: String, busy: Bool = false,
-                              action: @escaping () -> Void) -> some View {
-        Button {
+                      action: @escaping () -> Void) -> some View {
+        let shape = RoundedRectangle(cornerRadius: PlayerKit.choiceRadius, style: .continuous)
+        return Button {
             Haptics.tick()
             action()
         } label: {
-            HStack(spacing: 4) {
+            HStack(spacing: 5) {
                 ZStack {
                     Image(systemName: icon).font(.system(size: 11, weight: .bold)).opacity(busy ? 0 : 1)
                     if busy { RingSpinner(size: 11) }
                 }
-                Text(title).font(.system(size: 12, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                Text(title).font(PlayerKit.font(12, .semibold)).lineLimit(1).minimumScaleFactor(0.75)
             }
-            .foregroundStyle(.white)
+            .foregroundStyle(Theme.text)
+            .padding(.horizontal, 6)
             .frame(maxWidth: .infinity)
-            .frame(height: 30)
-            .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .frame(height: PlayerKit.choiceHeight)
+            .background(PlayerKit.rowFill, in: shape)
+            .contentShape(shape)
         }
         .buttonStyle(FlatPressStyle(haptic: false))
         .accessibilityIdentifier(id)
     }
 
+    /// A track (a sound, a subtitle file): the name and a small line; the one playing gets the brighter surface
+    /// and an accent check (Apple TV), never a white or red fill.
     func trackRow(name: String, caption: String?, on: Bool, action: @escaping () -> Void) -> some View {
         Button {
             Haptics.tick()
@@ -326,28 +364,27 @@ extension PlayerScreen {
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(name)
-                        .font(.system(size: 12, weight: on ? .semibold : .medium))
+                        .font(PlayerKit.font(13, on ? .bold : .medium))
+                        .foregroundStyle(Theme.text)
                         .lineLimit(1)
                     if let caption {
                         Text(caption)
-                            .font(.system(size: 10, weight: .medium))
-                            .foregroundStyle(on ? Color.black.opacity(0.6) : Theme.text3)
+                            .font(PlayerKit.font(10, .medium))
+                            .foregroundStyle(Theme.text3)
                             .lineLimit(1)
                     }
                 }
                 Spacer(minLength: 4)
-                // QBB2-19 (Liquid Glass UI Checkbox): the mark under a clear glass cap on iOS 26.
-                // QBB2-57: a plain check (no glass cap on the list's glass).
-                if on { Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)) }
+                if on { PlayerCheck() }
             }
-            .foregroundStyle(on ? Color.black : Color.white)
             .padding(.horizontal, 12)
             .frame(maxWidth: .infinity)
             .frame(height: Self.rowHeight)
-            .background(on ? Color.white : Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .playerRowSurface(on: on)
+            .contentShape(RoundedRectangle(cornerRadius: PlayerKit.rowRadius, style: .continuous))
         }
         .buttonStyle(FlatPressStyle(haptic: false))
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 
     // MARK: stopped after the start
