@@ -285,3 +285,22 @@ struct PillButtonFace: View {
         }
     }
 }
+
+// MARK: - Page glow
+
+/// A soft accent glow at the top of a settings-like page (Pear's tinted backdrop), so the glass groups have colour to
+/// bend. Drawn once behind the page, under everything; it never moves and takes no taps.
+struct PageGlow: View {
+    var body: some View {
+        GeometryReader { g in
+            RadialGradient(colors: [Theme.accent.opacity(0.20), Theme.accent.opacity(0.06), Color.clear],
+                           center: UnitPoint(x: 0.5, y: -0.05),
+                           startRadius: 0, endRadius: max(g.size.width, 1) * 0.95)
+                .frame(height: min(g.size.height, 460))
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}

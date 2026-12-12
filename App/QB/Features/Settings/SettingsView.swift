@@ -24,6 +24,7 @@ struct SettingsScreen: View {
     var body: some View {
         ZStack {
             Theme.layer1.ignoresSafeArea()
+            PageGlow()
             SettingsView(onClose: { close() },
                          dragHandle: AnyGesture(FlickDown.gesture(drag: $drag, onClose: { close() }).map { _ in () }),
                          onPullDown: { close() })
@@ -58,10 +59,28 @@ struct SettingsScreen: View {
     }
 }
 
-/// The panel's content: language and version.
+/// The settings page (redesign stage 2): one scrolling page of Pear-style glass groups, ordered from who he is to how
+/// it looks, how it plays, what it plays from, and what it keeps:
+///
+/// 1. Profile card (the app, everything kept on the phone) and Trakt (opens إضافاتي at its card).
+/// 2. عام: the language.
+/// 3. المظهر: accent colour, typeface, reduce glass.
+/// 4. التشغيل: the player app, streaming quality, HDR first, skip intros, age rating at start, night colours.
+/// 5. الصوت: audio language, Arabic dub first.
+/// 6. الترجمة: subtitle language, auto-sync, subtitle services (opens إضافاتي at their card).
+/// 7. المصادر والإضافات: إضافاتي, debrid services (opens إضافاتي at their card), source choice, hide torrents.
+/// 8. التخزين والسجل: what the downloads take (read only), clear history.
+/// 9. حول: the version.
+///
+/// Every setting and every way out it had before is still here, with the same identifiers (UI tests); only the
+/// order, the grouping and the look changed. Nothing new is stored.
 struct SettingsView: View {
     @EnvironmentObject private var app: AppState
     @ObservedObject private var subtitles = SubtitlePrefs.shared
+    @ObservedObject private var trakt = TraktStore.shared
+    @ObservedObject private var debrid = DebridStore.shared
+    @ObservedObject private var subtitleServices = SubtitleProviderStore.shared
+    @ObservedObject private var downloads = DownloadManager.shared
     let onClose: () -> Void
     /// QBB2-17: the drag that pulls the sheet down (on its header).
     var dragHandle: AnyGesture<Void>? = nil
@@ -108,208 +127,29 @@ struct SettingsView: View {
         })
     }
 
+    /// Trakt is offered on the main profile only (QBB2-28), never in Kids.
+    private var traktShown: Bool { TraktStore.profileAllowed && !ProfileManager.shared.isKids }
+
     var body: some View {
         VStack(spacing: 0) {
-            // QBB2-17 (TryBox): the title and a × on the sheet's header; pulling the header down closes it.
-            HStack(spacing: 8) {
-                // Mix: the sheet title is title (28/700); the × a 36 pt circle.
-                Text(L("الإعدادات")).font(Typo.title()).foregroundStyle(Theme.text)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer()
-                CircleButton(icon: "xmark", size: 36, solid: true) { onClose() }
-                    .accessibilityLabel(L("إغلاق"))
-                    .accessibilityIdentifier("settings.close")
-            }
-            .padding(.horizontal, Theme.pad - 4)
-            .padding(.top, 14)
-            .frame(maxWidth: .infinity)
-            .frame(height: 64)
-            .contentShape(Rectangle())
-            .gesture(dragHandle ?? AnyGesture(DragGesture(minimumDistance: 1000).map { _ in () }))
+            header
             ScrollView(.vertical) {
-                VStack(alignment: .leading, spacing: 18) {
-                    profileCard
-                    card {
-                        VStack(alignment: .leading, spacing: 12) {
-                            HStack(spacing: 10) {
-                                badge("globe")
-                                Text(L("اللغة")).readingFont(15, weight: .semibold, relativeTo: .body).foregroundStyle(Theme.text)
-                                Spacer(minLength: 0)
-                            }
-                            Segmented(options: AppLanguage.allCases, title: { $0.nativeName }, selection: languageChoice, idPrefix: "settings.lang")
-                        }
-                        .padding(16)
-                    }
-                    // Redesign: appearance - the accent colour, the typeface and the glass switch.
-                    group(L("المظهر")) {
-                        stackedRow(icon: "paintpalette", title: L("لون التطبيق"), detail: nil) {
-                            AccentPicker(selection: $accentRaw)
-                        }
-                        divider
-                        stackedRow(icon: "textformat", title: L("الخط"), detail: AppFont.bundledAvailable ? nil : L("خط mov غير متوفر، يُستخدم خط النظام.")) {
-                            Segmented(options: FontChoice.allCases, title: { $0.title }, selection: fontChoice, idPrefix: "settings.font")
-                        }
-                        divider
-                        VStack(alignment: .leading, spacing: 0) {
-                            row(icon: "drop", title: L("تقليل الزجاج")) {
-                                QSwitch(on: reduceGlass) { reduceGlass.toggle() }
-                                    .accessibilityIdentifier("settings.reduceGlass")
-                            }
-                            Text(L("أسطح ثابتة بدل الزجاج الشفاف."))
-                                .readingFont(12, weight: .semibold, relativeTo: .caption)
-                                .foregroundStyle(Theme.text3)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .padding(.horizontal, 16)
-                                .padding(.bottom, 12)
-                        }
-                    }
-                    card {
-                        Button { app.showSources = true } label: {
-                            HStack(spacing: 12) {
-                                badge("puzzlepiece.extension.fill")
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(L("إضافاتي")).readingFont(15, weight: .semibold, relativeTo: .body).foregroundStyle(Theme.text)
-                                    // Mix: meta in the third text level (it was red).
-                                    Text(sourcesCount).font(Typo.secondary()).foregroundStyle(Theme.text3)
-                                }
-                                Spacer(minLength: 8)
-                                Image(systemName: "chevron.forward").font(.system(size: 13, weight: .bold)).foregroundStyle(Theme.text3)
-                            }
-                            .padding(.horizontal, 16)
-                            .frame(height: 68)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(FlatPressStyle())
-                        .accessibilityIdentifier("settings.sources")
-                    }
-                    // QBB2-39: settings grouped by what they change (sources, audio, subtitles, player) instead of
-                    // one long "التشغيل" card mixing everything.
-                    group(L("المصادر")) {
-                        // QBB2-32: how the first source is chosen. Automatic stays the default (the pick as before).
-                        stackedRow(icon: "hand.tap", title: L("اختيار المصدر"), detail: sourceChoiceDetail) {
-                            VStack(alignment: .leading, spacing: 10) {
-                                Segmented(options: SourceChoiceMode.allCases, title: { Self.sourceChoiceTitle($0) },
-                                          selection: $prefs.sourceChoice, idPrefix: "settings.sourceChoice")
-                                if prefs.sourceChoice == .keyword {
-                                    TextField("", text: $prefs.sourceWord,
-                                              prompt: Text(L("مثلاً: 4K أو -CAM")).foregroundColor(Theme.text3))
-                                        .font(.system(size: 14, weight: .medium))
-                                        .foregroundStyle(Theme.text)
-                                        .textInputAutocapitalization(.never)
-                                        .autocorrectionDisabled()
-                                        .submitLabel(.done)
-                                        .padding(.horizontal, 12)
-                                        .frame(height: 44)
-                                        .background(Theme.Site.field, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                                        .accessibilityIdentifier("settings.sourceWord")
-                                }
-                            }
-                        }
-                        divider
-                        stackedRow(icon: "antenna.radiowaves.left.and.right", title: L("جودة البث"), detail: dataDetail) {
-                            Segmented(options: DataProfile.allCases, title: { Self.dataTitle($0) }, selection: $prefs.data, idPrefix: "settings.data")
-                        }
-                        divider
-                        // QBB2-30: real HDR / Dolby Vision first (off by default). Only MP4 / HLS sources can show it
-                        // (MKV plays through VLC, which shows HDR as SDR), and only on a phone that shows HDR now.
-                        VStack(alignment: .leading, spacing: 0) {
-                            row(icon: "sun.max", title: L("HDR / Dolby أولاً")) {
-                                QSwitch(on: prefs.hdrFirst) { prefs.hdrFirst.toggle() }
-                                    .accessibilityIdentifier("settings.hdrFirst")
-                            }
-                            Text(HDRSupport.eligible
-                                 ? L("يقدّم مصادر HDR. ملفات MKV تبقى عادية.")
-                                 : L("جوالك ما يعرض HDR الحين."))
-                                .readingFont(12, weight: .semibold, relativeTo: .caption)
-                                .foregroundStyle(Theme.text3)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .padding(.horizontal, 16)
-                                .padding(.bottom, 12)
-                        }
-                        divider
-                        row(icon: "eye.slash", title: L("إخفاء روابط التورنت")) {
-                            QSwitch(on: prefs.hideTorrent) { prefs.hideTorrent.toggle() }
-                                .accessibilityIdentifier("settings.hideTorrent")
-                        }
-                    }
-                    group(L("الصوت")) {
-                        stackedRow(icon: "speaker.wave.2", title: L("لغة الصوت"), detail: L("الأصلي = لغة العمل نفسه.")) {
-                            Segmented(options: AudioPreference.allCases, title: { Self.audioTitle($0) }, selection: $prefs.audio, idPrefix: "settings.audio")
-                        }
-                        divider
-                        row(icon: "person.wave.2", title: L("شغّل المدبلج العربي أول")) {
-                            QSwitch(on: prefs.arabicDubFirst) { prefs.arabicDubFirst.toggle() }
-                                .accessibilityIdentifier("settings.arabicDubFirst")
-                        }
-                    }
-                    group(L("الترجمة")) {
-                        stackedRow(icon: "captions.bubble", title: L("لغة الترجمة"), detail: nil) {
-                            Segmented(options: Self.subtitleLanguages, title: { Self.languageTitle($0) }, selection: subtitleLanguage,
-                                      idPrefix: "settings.subLang")
-                        }
-                        divider
-                        row(icon: "waveform", title: L("مزامنة الترجمة تلقائيًا دائمًا")) {
-                            QSwitch(on: prefs.autoSync) { prefs.autoSync.toggle() }
-                                .accessibilityIdentifier("settings.autoSync")
-                        }
-                    
-                    }
-                    group(L("المشغّل")) {
-                        Button { app.showPlayers = true } label: {
-                            row(icon: "play.rectangle", title: L("تطبيق التشغيل")) {
-                                HStack(spacing: 8) {
-                                    Text(ExternalPlayers.name(prefs.externalPlayer))
-                                        .font(.system(size: 14, weight: .semibold))
-                                        .foregroundStyle(Theme.text2)
-                                        .lineLimit(1)
-                                    Image(systemName: "chevron.forward")
-                                        .font(.system(size: 13, weight: .bold))
-                                        .foregroundStyle(Color.white)
-                                }
-                            }
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(FlatPressStyle())
-                        .accessibilityIdentifier("settings.player")
-                        divider
-                        row(icon: "forward.end", title: L("تخطي المقدمة تلقائياً")) {
-                            QSwitch(on: prefs.autoSkipIntro) { prefs.autoSkipIntro.toggle() }
-                                .accessibilityIdentifier("settings.autoSkipIntro")
-                        }
-                        divider
-                        // QBB2-31: the content-advisory card when a film first plays (on by default).
-                        row(icon: "exclamationmark.shield", title: L("التصنيف العمري عند البداية")) {
-                            QSwitch(on: prefs.startAdvisory) { prefs.startAdvisory.toggle() }
-                                .accessibilityIdentifier("settings.startAdvisory")
-                        }
-                        divider
-                        // QBB2-27 (item 94): a warm tint and a slight dim over the picture for a dark room.
-                        row(icon: "moon.stars", title: L("تعديل الألوان الليلي")) {
-                            QSwitch(on: cinemaCalibration) { cinemaCalibration.toggle() }
-                                .accessibilityIdentifier("settings.cinemaCalibration")
-                        }
-                    
-                    }
-                    group(L("السجل")) {
-                        clearHistoryRow
-                        divider
-                        row(icon: "info.circle", title: L("الإصدار")) {
-                            // TryBox: the version in monospace on a small dark pill.
-                            Text(Services.version)
-                                .font(.system(size: 13, weight: .semibold, design: .monospaced))
-                                .foregroundStyle(Theme.text)
-                                .padding(.horizontal, 10)
-                                .frame(height: 28)
-                                .background(Theme.control2, in: Capsule())
-                                .environment(\.layoutDirection, .leftToRight)
-                        }
-                    }
+                VStack(alignment: .leading, spacing: Theme.Space.s3) {
+                    accountSection
+                    generalSection
+                    appearanceSection
+                    playbackSection
+                    audioSection
+                    subtitleSection
+                    sourcesSection
+                    storageSection
+                    aboutSection
                     // QBB2-20: the "بيانات الأعمال من TMDB" footer line and its icon are gone (his request); only
                     // the breathing room under the last card stays.
-                    Color.clear.frame(height: 24)
+                    Color.clear.frame(height: Theme.Space.s3)
                 }
                 .padding(.horizontal, Theme.pad)
-                .padding(.top, 8)
+                .padding(.top, Theme.Space.s1)
             }
             .scrollIndicators(.hidden)
             // QBB2-20: pulling the list down well past its top closes the page (like a sheet); it never moves or
@@ -326,59 +166,309 @@ struct SettingsView: View {
         .screenID("settings.sheet")
     }
 
-    private var divider: some View {
-        Rectangle().fill(Theme.hairline).frame(height: Theme.hair)
-    }
+    // MARK: header
 
-    private func group<C: View>(_ title: String, @ViewBuilder content: () -> C) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Theme.text3)
-                .padding(.horizontal, 4)
-            card { VStack(spacing: 0) { content() } }
+    /// QBB2-17 (TryBox): the title and a × on the sheet's header; pulling the header down closes it.
+    private var header: some View {
+        HStack(spacing: Theme.Space.s1) {
+            Text(L("الإعدادات"))
+                .typeStyle(.title)
+                .foregroundStyle(Theme.text)
+                .accessibilityAddTraits(.isHeader)
+            Spacer()
+            CircleButton(icon: "xmark", size: Theme.headerIcon, solid: true) { onClose() }
+                .accessibilityLabel(L("إغلاق"))
+                .accessibilityIdentifier("settings.close")
         }
+        .padding(.horizontal, Theme.pad - 4)
+        .padding(.top, 14)
+        .frame(maxWidth: .infinity)
+        .frame(height: 64)
+        .contentShape(Rectangle())
+        .gesture(dragHandle ?? AnyGesture(DragGesture(minimumDistance: 1000).map { _ in () }))
     }
 
-    /// Mix: one grouped list (Infuse look) - the near-black surface, radius l (22), a hairline edge.
-    private func card<C: View>(@ViewBuilder _ content: () -> C) -> some View {
-        content()
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .oledSurface(Theme.Radius.l)
-    }
+    // MARK: 1. profile and account
 
-    /// Mix (settings.png): a white icon on a small dark tile (s2, 8 pt corners) - black and white; it was a red icon
-    /// on a red wash.
-    private func badge(_ icon: String) -> some View {
-        Image(systemName: icon)
-            .font(.system(size: 14, weight: .semibold))
-            .foregroundStyle(Theme.text)
-            .frame(width: 32, height: 32)
-            .background(Theme.control2, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .accessibilityHidden(true)
-    }
-
-    /// The app's card at the top (TryBox has a profile here; the app has no accounts, so it shows the app and says
-    /// that everything stays on the phone).
-    private var profileCard: some View {
-        card {
-            HStack(spacing: 12) {
-                // Mix: black and white - the black mark on a white tile (it was on red).
-                QLogoMark(progress: 1, color: .black, size: 32)
-                    .frame(width: 56, height: 56)
-                    .background(Color.white, in: Squircle.shape(56))
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(verbatim: "mov").font(.system(size: 20, weight: .heavy)).foregroundStyle(Theme.text)
-                    Text(L("صندوقك وسجلك محفوظة على جهازك")).readingFont(13, weight: .medium, relativeTo: .subheadline).foregroundStyle(Theme.text3)
+    @ViewBuilder
+    private var accountSection: some View {
+        VStack(spacing: Theme.Space.s1h) {
+            profileCard
+            if traktShown {
+                GlassGroup {
+                    Button { openSources(.trakt) } label: {
+                        ListRow(icon: "arrow.triangle.2.circlepath", title: L("مزامنة Trakt"), subtitle: traktStatus.text) {
+                            HStack(spacing: Theme.Space.s1) {
+                                if traktStatus.on {
+                                    Image(systemName: "checkmark.circle.fill")
+                                        .font(.system(size: 16, weight: .semibold))
+                                        .foregroundStyle(Theme.accent)
+                                        .accessibilityHidden(true)
+                                }
+                                ListDisclosure()
+                            }
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(FlatPressStyle())
+                    .accessibilityIdentifier("settings.trakt")
                 }
-                Spacer(minLength: 0)
             }
-            .padding(16)
         }
+    }
+
+    /// The app's card at the top (the app has no accounts, so it shows the app and says that everything stays on the
+    /// phone). Pear's "View profile" card: a large mark, the name, one quiet line.
+    private var profileCard: some View {
+        HStack(spacing: Theme.Space.s2) {
+            QLogoMark(progress: 1, color: Theme.onAccent, size: 34)
+                .frame(width: 60, height: 60)
+                .background(Theme.accent, in: Circle())
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(verbatim: "mov")
+                    .typeStyle(.title2)
+                    .foregroundStyle(Theme.text)
+                Text(L("صندوقك وسجلك محفوظة على جهازك"))
+                    .readingFont(13, weight: .medium, relativeTo: .subheadline)
+                    .foregroundStyle(Theme.text2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(Theme.Space.s2)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .groupSurface()
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("settings.profile")
     }
+
+    private var traktStatus: (text: String, on: Bool) {
+        switch trakt.status {
+        case .connected: return (L("متصل"), true)
+        case .waiting: return (L("بانتظار التفعيل"), false)
+        case .off: return (L("غير متصل"), false)
+        }
+    }
+
+    // MARK: 2. general
+
+    private var generalSection: some View {
+        GlassGroup(title: L("عام"), icon: "gearshape") {
+            StackedListRow(icon: "globe", title: L("اللغة")) {
+                Segmented(options: AppLanguage.allCases, title: { $0.nativeName }, selection: languageChoice, idPrefix: "settings.lang")
+            }
+        }
+    }
+
+    // MARK: 3. appearance (stage 1)
+
+    private var appearanceSection: some View {
+        GlassGroup(title: L("المظهر"), icon: "paintbrush") {
+            StackedListRow(icon: "paintpalette", title: L("لون التطبيق")) {
+                AccentPicker(selection: $accentRaw)
+            }
+            ListDivider()
+            StackedListRow(icon: "textformat", title: L("الخط"),
+                           detail: AppFont.bundledAvailable ? nil : L("خط mov غير متوفر، يُستخدم خط النظام.")) {
+                Segmented(options: FontChoice.allCases, title: { $0.title }, selection: fontChoice, idPrefix: "settings.font")
+            }
+            ListDivider()
+            ListRow(icon: "drop", title: L("تقليل الزجاج"), subtitle: L("أسطح ثابتة بدل الزجاج الشفاف.")) {
+                QSwitch(on: reduceGlass) { reduceGlass.toggle() }
+                    .accessibilityIdentifier("settings.reduceGlass")
+            }
+        }
+    }
+
+    // MARK: 4. playback
+
+    private var playbackSection: some View {
+        GlassGroup(title: L("التشغيل"), icon: "play.rectangle") {
+            Button { app.showPlayers = true } label: {
+                ListRow(icon: "play.rectangle.on.rectangle", title: L("تطبيق التشغيل")) {
+                    ListDisclosure(value: ExternalPlayers.name(prefs.externalPlayer))
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(FlatPressStyle())
+            .accessibilityIdentifier("settings.player")
+            ListDivider()
+            StackedListRow(icon: "antenna.radiowaves.left.and.right", title: L("جودة البث"), detail: dataDetail) {
+                Segmented(options: DataProfile.allCases, title: { Self.dataTitle($0) }, selection: $prefs.data, idPrefix: "settings.data")
+            }
+            ListDivider()
+            // QBB2-30: real HDR / Dolby Vision first (off by default). Only MP4 / HLS sources can show it (MKV plays
+            // through VLC, which shows HDR as SDR), and only on a phone that shows HDR now.
+            ListRow(icon: "sun.max", title: L("HDR / Dolby أولاً"),
+                    subtitle: HDRSupport.eligible ? L("يقدّم مصادر HDR. ملفات MKV تبقى عادية.") : L("جوالك ما يعرض HDR الحين.")) {
+                QSwitch(on: prefs.hdrFirst) { prefs.hdrFirst.toggle() }
+                    .accessibilityIdentifier("settings.hdrFirst")
+            }
+            ListDivider()
+            ListRow(icon: "forward.end", title: L("تخطي المقدمة تلقائياً")) {
+                QSwitch(on: prefs.autoSkipIntro) { prefs.autoSkipIntro.toggle() }
+                    .accessibilityIdentifier("settings.autoSkipIntro")
+            }
+            ListDivider()
+            // QBB2-31: the content-advisory card when a film first plays (on by default).
+            ListRow(icon: "exclamationmark.shield", title: L("التصنيف العمري عند البداية")) {
+                QSwitch(on: prefs.startAdvisory) { prefs.startAdvisory.toggle() }
+                    .accessibilityIdentifier("settings.startAdvisory")
+            }
+            ListDivider()
+            // QBB2-27 (item 94): a warm tint and a slight dim over the picture for a dark room.
+            ListRow(icon: "moon.stars", title: L("تعديل الألوان الليلي")) {
+                QSwitch(on: cinemaCalibration) { cinemaCalibration.toggle() }
+                    .accessibilityIdentifier("settings.cinemaCalibration")
+            }
+        }
+    }
+
+    // MARK: 5. audio
+
+    private var audioSection: some View {
+        GlassGroup(title: L("الصوت"), icon: "speaker.wave.2") {
+            StackedListRow(icon: "waveform.circle", title: L("لغة الصوت"), detail: L("الأصلي = لغة العمل نفسه.")) {
+                Segmented(options: AudioPreference.allCases, title: { Self.audioTitle($0) }, selection: $prefs.audio, idPrefix: "settings.audio")
+            }
+            ListDivider()
+            ListRow(icon: "person.wave.2", title: L("شغّل المدبلج العربي أول")) {
+                QSwitch(on: prefs.arabicDubFirst) { prefs.arabicDubFirst.toggle() }
+                    .accessibilityIdentifier("settings.arabicDubFirst")
+            }
+        }
+    }
+
+    // MARK: 6. subtitles
+
+    private var subtitleSection: some View {
+        GlassGroup(title: L("الترجمة"), icon: "captions.bubble") {
+            StackedListRow(icon: "character.bubble", title: L("لغة الترجمة")) {
+                Segmented(options: Self.subtitleLanguages, title: { Self.languageTitle($0) }, selection: subtitleLanguage,
+                          idPrefix: "settings.subLang")
+            }
+            ListDivider()
+            ListRow(icon: "waveform", title: L("مزامنة الترجمة تلقائيًا دائمًا")) {
+                QSwitch(on: prefs.autoSync) { prefs.autoSync.toggle() }
+                    .accessibilityIdentifier("settings.autoSync")
+            }
+            ListDivider()
+            Button { openSources(.subtitles) } label: {
+                ListRow(icon: "text.bubble", title: L("خدمات الترجمة"), subtitle: subtitleServicesDetail) {
+                    ListDisclosure()
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(FlatPressStyle())
+            .accessibilityIdentifier("settings.subtitleServices")
+        }
+    }
+
+    private var subtitleServicesDetail: String {
+        subtitleServices.subsourceConnected ? L("SubSource متصل") : L("SubSource و OpenSubtitles")
+    }
+
+    // MARK: 7. sources and add-ons
+
+    private var sourcesSection: some View {
+        GlassGroup(title: L("المصادر والإضافات"), icon: "puzzlepiece.extension") {
+            Button { openSources(nil) } label: {
+                ListRow(icon: "puzzlepiece.extension.fill", title: L("إضافاتي"), subtitle: sourcesCount) {
+                    ListDisclosure()
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(FlatPressStyle())
+            .accessibilityIdentifier("settings.sources")
+            ListDivider()
+            Button { openSources(.debrid) } label: {
+                ListRow(icon: "bolt.horizontal.circle", title: L("خدمات التورنت"), subtitle: debridDetail) {
+                    ListDisclosure()
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(FlatPressStyle())
+            .accessibilityIdentifier("settings.debrid")
+            ListDivider()
+            // QBB2-32: how the first source is chosen. Automatic stays the default (the pick as before).
+            StackedListRow(icon: "hand.tap", title: L("اختيار المصدر"), detail: sourceChoiceDetail) {
+                VStack(alignment: .leading, spacing: 10) {
+                    Segmented(options: SourceChoiceMode.allCases, title: { Self.sourceChoiceTitle($0) },
+                              selection: $prefs.sourceChoice, idPrefix: "settings.sourceChoice")
+                    if prefs.sourceChoice == .keyword {
+                        TextField("", text: $prefs.sourceWord,
+                                  prompt: Text(L("مثلاً: 4K أو -CAM")).foregroundColor(Theme.text3))
+                            .typeStyle(.pill)
+                            .foregroundStyle(Theme.text)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .submitLabel(.done)
+                            .padding(.horizontal, Theme.Space.md)
+                            .frame(height: Theme.tapMin)
+                            .background(Theme.Site.field, in: RoundedRectangle(cornerRadius: Theme.Radius.m, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.m, style: .continuous)
+                                .strokeBorder(Theme.hairline2, lineWidth: Theme.hair))
+                            .accessibilityIdentifier("settings.sourceWord")
+                    }
+                }
+            }
+            ListDivider()
+            ListRow(icon: "eye.slash", title: L("إخفاء روابط التورنت")) {
+                QSwitch(on: prefs.hideTorrent) { prefs.hideTorrent.toggle() }
+                    .accessibilityIdentifier("settings.hideTorrent")
+            }
+        }
+    }
+
+    private var debridDetail: String {
+        let names: [String] = DebridStore.order.filter { debrid.connected[$0] != nil }.map(\.name)
+        return names.isEmpty ? L("غير متصل") : names.joined(separator: "، ")
+    }
+
+    /// Opens إضافاتي (presented by SettingsScreen) at one of its cards.
+    private func openSources(_ focus: SourcesFocus.Target?) {
+        SourcesFocus.pending = focus
+        app.showSources = true
+    }
+
+    // MARK: 8. storage and history
+
+    private var storageSection: some View {
+        GlassGroup(title: L("التخزين والسجل"), icon: "internaldrive") {
+            ListRow(icon: "arrow.down.circle", title: L("التنزيلات")) {
+                Text(ByteSize.text(downloads.usedBytes))
+                    .typeStyle(.footnote)
+                    .foregroundStyle(Theme.text2)
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .environment(\.layoutDirection, .leftToRight)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("settings.downloadsUsage")
+            ListDivider()
+            clearHistoryRow
+        }
+    }
+
+    // MARK: 9. about
+
+    private var aboutSection: some View {
+        GlassGroup(title: L("حول"), icon: "info.circle") {
+            ListRow(icon: "number", title: L("الإصدار")) {
+                // The version in monospace on a small glass pill.
+                Text(Services.version)
+                    .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(Theme.text)
+                    .padding(.horizontal, 10)
+                    .frame(height: 28)
+                    .background(Theme.control, in: Capsule())
+                    .environment(\.layoutDirection, .leftToRight)
+            }
+        }
+    }
+
+    // MARK: texts
 
     private var dataDetail: String {
         L("%@ بالساعة", prefs.data.perHour)
@@ -417,24 +507,6 @@ struct SettingsView: View {
         }
     }
 
-    /// A title over a full-width control, with a short line under it.
-    private func stackedRow<C: View>(icon: String, title: String, detail: String?, @ViewBuilder control: () -> C) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 12) {
-                badge(icon)
-                Text(title).readingFont(15, weight: .semibold, relativeTo: .body).foregroundStyle(Theme.text).lineLimit(1)
-                Spacer(minLength: 0)
-            }
-            control()
-            if let detail {
-                Text(detail).readingFont(12, weight: .semibold, relativeTo: .caption).foregroundStyle(Theme.text3)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
     private static func languageTitle(_ code: String) -> String {
         switch code {
         case "ar": return L("عربي")
@@ -442,6 +514,14 @@ struct SettingsView: View {
         default: return L("بدون")
         }
     }
+
+    /// "N مفعّلة من M" when he has add-ons, "لا يوجد" when none.
+    private var sourcesCount: String {
+        let n = app.addons.items.count
+        return n == 0 ? L("لا يوجد") : L("%@ مفعّلة من %@", "\(app.addons.enabled.count)", "\(n)")
+    }
+
+    // MARK: clear history
 
     /// Clears what he watched (متابعة المشاهدة, شاهدته مؤخرًا and every saved position). Downloads and قائمتك stay.
     private var clearHistoryRow: some View {
@@ -460,19 +540,19 @@ struct SettingsView: View {
                 break
             }
         } label: {
-            row(icon: "clock.arrow.circlepath", title: L("مسح السجل")) {
+            ListRow(icon: "clock.arrow.circlepath", title: L("مسح السجل"), iconTint: Theme.red) {
                 ZStack(alignment: .trailing) {
                     Text(L("اضغط مرة ثانية للمسح"))
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Theme.text2)
+                        .typeStyle(.footnote)
+                        .foregroundStyle(Theme.red)
                         .opacity(clearStep == .confirm && !GlassMotion.hasGlass ? 1 : 0)
                     Image(systemName: "checkmark")
                         .font(.system(size: 14, weight: .bold))
-                        .foregroundStyle(Color.white)
+                        .foregroundStyle(Theme.accent)
                         .opacity(clearStep == .done ? 1 : 0)
                     Image(systemName: "chevron.forward")
                         .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(Color.white)
+                        .foregroundStyle(Theme.text3)
                         .opacity(clearStep == .idle ? 1 : 0)
                 }
                 .lineLimit(1)
@@ -504,29 +584,6 @@ struct SettingsView: View {
             guard !Task.isCancelled else { return }
             withAnimation(Motion.fade) { clearStep = .idle }
         }
-    }
-
-    /// "N مفعّلة من M" when he has add-ons, "لا يوجد" when none.
-    private var sourcesCount: String {
-        let n = app.addons.items.count
-        return n == 0 ? L("لا يوجد") : L("%@ مفعّلة من %@", "\(app.addons.enabled.count)", "\(n)")
-    }
-
-    private func row<Trailing: View>(icon: String, title: String, @ViewBuilder trailing: () -> Trailing) -> some View {
-        HStack(spacing: 12) {
-            badge(icon)
-            // Never wider than the card (QBB2-11 item 2: a fixed-width title in English made a row wider than the
-            // screen, so the whole page was pushed off both edges). Long titles shrink a little, then end with "…".
-            Text(title).readingFont(15, weight: .semibold, relativeTo: .body).foregroundStyle(Theme.text)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                .layoutPriority(1)
-            Spacer(minLength: 8)
-            trailing()
-        }
-        .padding(.horizontal, 16)
-        .frame(maxWidth: .infinity)
-        .frame(minHeight: 60)
     }
 }
 
