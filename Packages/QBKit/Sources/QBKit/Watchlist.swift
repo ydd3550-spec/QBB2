@@ -94,6 +94,17 @@ public final class OrderedFileWriter: @unchecked Sendable {
         }
     }
 
+    /// Audit fix 4: the add-on list, encoded on the writer's queue and written with AddonListStorage's protection
+    /// (data protection until first unlock, no backup). `file` is this writer's own file.
+    public func write(protected list: AddonList, to file: URL) {
+        lock.lock(); generation += 1; let mine = generation; lock.unlock()
+        queue.async { [self] in
+            lock.lock(); let newest = generation; lock.unlock()
+            guard mine == newest, let data = try? JSONEncoder().encode(list) else { return }
+            try? AddonListStorage.write(data, to: file)
+        }
+    }
+
     /// Waits until every write asked for so far is on disk (app going to background, tests).
     public func flush() { queue.sync {} }
 }

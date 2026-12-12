@@ -22,16 +22,18 @@ enum PlaybackServices {
 @MainActor
 final class AddonsStore: ObservableObject {
     @Published private(set) var list: AddonList
-    private static let key = "addons.v1"
     /// The app's one store (for work that runs outside a view, like saving a download's subtitle).
     static weak var current: AddonsStore?
+    /// Audit fix 4: a protected file (no longer UserDefaults: the links can carry his debrid key), moved once.
+    private let storage: AddonListStorage?
+    private let writer: OrderedFileWriter?
 
     init() {
-        if let data = UserDefaults.standard.data(forKey: Self.key), let saved = try? JSONDecoder().decode(AddonList.self, from: data) {
-            list = saved
-        } else {
-            list = AddonList()
-        }
+        let file = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            .map { AddonListStorage.appFile(appSupport: $0) }
+        storage = file.map { AddonListStorage(file: $0) }
+        writer = file.map { OrderedFileWriter(url: $0, label: "qb.addons") }
+        list = storage?.load().list ?? AddonList()
         AddonsStore.current = self
     }
 
@@ -109,11 +111,16 @@ final class AddonsStore: ObservableObject {
 
     func removeAll() {
         list = AddonList()
-        UserDefaults.standard.removeObject(forKey: Self.key)
+        writer?.flush()
+        storage?.clear()
     }
 
+    /// Written off the main thread, in order, with the file's protection (AddonListStorage.write).
     private func save() {
-        if let data = try? JSONEncoder().encode(list) { UserDefaults.standard.set(data, forKey: Self.key) }
+        guard let storage, let writer else { return }
+        let snapshot = list
+        let file = storage.file
+        writer.write(protected: snapshot, to: file)
     }
 
     /// Catalog rows from the add-ons that are on (lists that need nothing typed), in the order he added them.
