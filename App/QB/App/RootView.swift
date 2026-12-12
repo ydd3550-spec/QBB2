@@ -98,13 +98,12 @@ struct RootView: View {
             Theme.bg.ignoresSafeArea()
             // The system order follows the layout direction, so in Arabic the first tab (الرئيسية) sits on the right,
             // as before. A Kids profile has no search tab (ProfileManager.tabs).
-            // Redesign (iOS 26 Liquid Glass tab style, as in Pear and the Apple TV app): the search tab takes the
-            // system search role, so iOS draws it as its own round glass button at the end of the bar; the other
-            // tabs keep their order in the glass pill. The bar shrinks to its icons while scrolling down and comes
-            // back on the way up. It is tinted with the accent (AppAppearance), nothing custom is drawn on it.
+            // Redesign: the bar is tinted with the accent (AppAppearance), nothing custom is drawn on it.
+            // The search-role tab and the shrink-on-scroll bar are off for now: with them on, the app quit on the
+            // CI simulator right after search results showed (UI test 1, both redesign builds).
             TabView(selection: tabSelection) {
                 ForEach(ProfileManager.shared.tabs) { tab in
-                    Tab(value: tab, role: tab == .search ? TabRole.search : nil) {
+                    Tab(value: tab) {
                         TabRoot(tab: tab)
                     } label: {
                         Label(tab.title, systemImage: tab.icon)
@@ -112,7 +111,6 @@ struct RootView: View {
                     }
                 }
             }
-            .tabBarMinimizeBehavior(.onScrollDown)
             // Behind a card the screen stays exactly as it is (full size, still); the card slides over it (and over
             // the system tab bar). It is hidden from VoiceOver and UI queries while covered (the card is modal).
             .allowsHitTesting(!covered)

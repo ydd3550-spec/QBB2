@@ -72,6 +72,16 @@ jobs:
             2>&1 | tee build/test.log | grep -E "error:|Test Case .*(passed|failed)|XCTAssert|TEST (SUCCEEDED|FAILED)|\*\* " || true
           grep -q "TEST SUCCEEDED" build/test.log || { echo "---- failures ----"; grep -E "error:|failed" build/test.log | sort -u | head -150; exit 1; }
 
+      - name: Crash reports (app quits in UI tests)
+        if: always()
+        run: |
+          D=~/Library/Logs/DiagnosticReports
+          ls -t $D 2>/dev/null | head -20 || true
+          for f in $(ls -t $D/QB*.ips $D/QB*.crash 2>/dev/null | head -4); do
+            echo "==== $f"; head -c 9000 "$f"; echo
+          done
+          grep -nE "crash|Crash|terminated|hang|Hang|watchdog" build/test.log | head -60 || true
+
       - name: Export screenshots
         if: always()
         run: |
