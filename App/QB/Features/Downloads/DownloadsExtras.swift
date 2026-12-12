@@ -11,7 +11,7 @@ struct DownloadsBanner: View {
     var body: some View {
         if let c = content {
             HStack(spacing: 10) {
-                Image(systemName: c.icon).font(.system(size: 14, weight: .semibold))
+                Image(systemName: c.icon).font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.accent)
                 Text(c.text)
                     .readingFont(13, weight: .medium, relativeTo: .subheadline)
                     .fixedSize(horizontal: false, vertical: true)
@@ -20,8 +20,8 @@ struct DownloadsBanner: View {
             .foregroundStyle(Theme.text)
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
-            .background(Theme.raised, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.hairline, lineWidth: Theme.hair))
+            // Stage 2: a small glass group.
+            .groupSurface(Theme.Radius.m)
             .padding(.horizontal, Theme.pad)
             .transition(.opacity)
             .accessibilityElement(children: .combine)
@@ -64,9 +64,10 @@ struct FreeSpaceButton: View {
                         .readingFont(13, weight: .medium, relativeTo: .subheadline).foregroundStyle(Theme.text2)
                         .lineLimit(2)
                     Spacer(minLength: 4)
-                    pill(L("إلغاء"), strong: false) { withAnimation(Motion.fade) { confirming = false } }
+                    pill(L("إلغاء"), kind: .quiet) { withAnimation(Motion.fade) { confirming = false } }
                         .accessibilityIdentifier("downloads.freeSpace.cancel")
-                    pill(L("احذف"), strong: true) {
+                    // Deleting files: the one destructive pill keeps the brand red.
+                    pill(L("احذف"), kind: .destructive) {
                         Haptics.confirm()
                         withAnimation(Motion.open) {
                             for id in w.ids { downloads.remove(id) }
@@ -75,7 +76,7 @@ struct FreeSpaceButton: View {
                     }
                     .accessibilityIdentifier("downloads.freeSpace.confirm")
                 } else {
-                    pill(L("تحرير المساحة · %@", ByteSize.text(w.bytes)), strong: false) {
+                    pill(L("تحرير المساحة · %@", ByteSize.text(w.bytes)), kind: .accent, icon: "sparkles") {
                         withAnimation(Motion.fade) { confirming = true }
                     }
                     .accessibilityIdentifier("downloads.freeSpace")
@@ -87,19 +88,23 @@ struct FreeSpaceButton: View {
         }
     }
 
-    private func pill(_ text: String, strong: Bool, action: @escaping () -> Void) -> some View {
+    /// Stage 2: the accent pill for the offer, a quiet one for cancel, the brand red only for the delete.
+    private func pill(_ text: String, kind: PillButtonFace.Kind, icon: String? = nil, action: @escaping () -> Void) -> some View {
         Button {
             Haptics.press()
             action()
         } label: {
-            Text(text)
-                .font(.system(size: 13, weight: .bold))
-                .foregroundStyle(strong ? Color.white : Theme.text)
-                .monospacedDigit()
-                .padding(.horizontal, 14)
-                .frame(height: 34)
-                .background(strong ? Theme.red : Color.white.opacity(0.1), in: Capsule())
-                .contentShape(Capsule())
+            HStack(spacing: 5) {
+                if let icon { Image(systemName: icon).font(.system(size: 11, weight: .bold)) }
+                Text(text)
+                    .font(AppFont.font(13, .bold))
+                    .monospacedDigit()
+            }
+            .foregroundStyle(PillButtonFace.foreground(kind))
+            .padding(.horizontal, 14)
+            .frame(height: 34)
+            .background(PillButtonFace(kind: kind, height: 34))
+            .contentShape(Capsule())
         }
         .buttonStyle(FlatPressStyle(haptic: false))
     }

@@ -50,15 +50,18 @@ struct SmartCollectionsRow: View {
                         } label: {
                             HStack(spacing: 6) {
                                 Image(systemName: c.symbol).font(.system(size: 13, weight: .semibold))
-                                Text(Self.title(c)).font(.system(size: 13, weight: .bold)).lineLimit(1)
+                                    .foregroundStyle(on ? Theme.onAccent : Theme.accent)
+                                Text(Self.title(c)).font(AppFont.font(13, .bold)).lineLimit(1)
                                 Text(verbatim: "\(count)")
-                                    .font(.system(size: 11, weight: .bold))
-                                    .foregroundStyle(on ? Color.white.opacity(0.85) : Theme.text3)
+                                    .font(AppFont.font(11, .bold))
+                                    .foregroundStyle(on ? Theme.onAccent.opacity(0.8) : Theme.text3)
                             }
-                            .foregroundStyle(Theme.text)
+                            .foregroundStyle(on ? Theme.onAccent : Theme.text)
                             .padding(.horizontal, 14)
                             .frame(height: 36)
-                            .background(on ? Theme.red : Theme.control2, in: Capsule())
+                            // Stage 2: the open collection is an accent pill; the others glass capsules.
+                            .background { if on { Capsule().fill(Theme.accent) } }
+                            .themedGlass(.chrome, in: Capsule())
                             .overlay(Capsule().strokeBorder(Theme.hairline, lineWidth: Theme.hair))
                             .contentShape(Capsule())
                         }
@@ -93,11 +96,11 @@ struct SmartCollectionsRow: View {
         VStack(alignment: .leading, spacing: 8) {
             if c.isManual {
                 Text(L("اختر من قائمتك"))
-                    .font(Typo.caption()).foregroundStyle(Theme.text3)
+                    .typeStyle(.caption).foregroundStyle(Theme.text3)
                     .padding(.horizontal, Theme.pad)
             } else {
                 Text(L("من قائمتك، ما شفتها"))
-                    .font(Typo.caption()).foregroundStyle(Theme.text3)
+                    .typeStyle(.caption).foregroundStyle(Theme.text3)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, Theme.pad)
             }
@@ -109,14 +112,15 @@ struct SmartCollectionsRow: View {
                             editing = c
                         } label: {
                             VStack(spacing: 6) {
-                                Image(systemName: "plus").font(.system(size: 20, weight: .bold))
-                                Text(L("أضف من قائمتك")).font(.system(size: 11, weight: .bold)).multilineTextAlignment(.center)
+                                Image(systemName: "plus").font(.system(size: 20, weight: .bold)).foregroundStyle(Theme.accent)
+                                Text(L("أضف من قائمتك")).font(AppFont.font(11, .bold)).multilineTextAlignment(.center)
                             }
                             .foregroundStyle(Theme.text)
                             .frame(width: 96, height: 144)
-                            .background(Theme.control2, in: RoundedRectangle(cornerRadius: Theme.Radius.poster, style: .continuous))
+                            // Stage 2: a glass tile in the poster frame, a faint accent edge.
+                            .groupSurface(Theme.Radius.poster)
                             .overlay(RoundedRectangle(cornerRadius: Theme.Radius.poster, style: .continuous)
-                                .strokeBorder(Theme.hairline, lineWidth: Theme.hair))
+                                .strokeBorder(Theme.accent.opacity(0.35), lineWidth: 1))
                         }
                         .buttonStyle(CardPressStyle(haptic: false))
                         .accessibilityIdentifier("mybox.collection.add")
@@ -133,7 +137,7 @@ struct SmartCollectionsRow: View {
             .frame(height: CGFloat(144))
             if list.isEmpty && !c.isManual {
                 Text(L("ما فيه أفلام مناسبة في قائمتك."))
-                    .font(Typo.caption()).foregroundStyle(Theme.text3)
+                    .typeStyle(.caption).foregroundStyle(Theme.text3)
                     .padding(.horizontal, Theme.pad)
             }
         }
@@ -152,11 +156,11 @@ private struct CollectionPicker: View {
         let c = store.data.collections.first { $0.id == collectionID }
         VStack(spacing: 0) {
             HStack {
-                Text(title).font(.system(size: 20, weight: .heavy)).foregroundStyle(Theme.text)
+                Text(title).typeStyle(.headline).foregroundStyle(Theme.text)
                 Spacer()
                 Button(L("تم")) { dismiss() }
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(Theme.text)
+                    .font(AppFont.font(15, .bold))
+                    .foregroundStyle(Theme.accent)
                     .buttonStyle(FlatPressStyle())
                     .accessibilityIdentifier("collection.done")
             }
@@ -181,13 +185,13 @@ private struct CollectionPicker: View {
                                 HStack(spacing: 12) {
                                     PosterCard(item: it, width: CGFloat(44))
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text(it.title).font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1)
-                                        if let y = it.year { Text(verbatim: y).font(Typo.caption()).foregroundStyle(Theme.text3) }
+                                        Text(it.title).readingFont(14, weight: .semibold, relativeTo: .body).foregroundStyle(Theme.text).lineLimit(1)
+                                        if let y = it.year { Text(verbatim: y).typeStyle(.caption).foregroundStyle(Theme.text3) }
                                     }
                                     Spacer(minLength: 0)
                                     Image(systemName: inside ? "checkmark.circle.fill" : "circle")
                                         .font(.system(size: 20, weight: .semibold))
-                                        .foregroundStyle(inside ? Theme.red : Theme.text3)
+                                        .foregroundStyle(inside ? Theme.accent : Theme.text3)
                                 }
                                 .contentShape(Rectangle())
                             }
@@ -245,24 +249,24 @@ struct UpcomingEpisodesRow: View {
                                     HStack(spacing: 10) {
                                         PosterCard(item: r.item, width: CGFloat(60))
                                         VStack(alignment: .leading, spacing: 4) {
-                                            Text(r.item.title).font(.system(size: 14, weight: .bold)).foregroundStyle(Theme.text).lineLimit(1)
+                                            Text(r.item.title).font(AppFont.font(14, .bold)).foregroundStyle(Theme.text).lineLimit(1)
                                             Text(L("م%@ ح%@", "\(r.next.season)", "\(r.next.episode)"))
-                                                .font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.text2)
+                                                .typeStyle(.caption).foregroundStyle(Theme.text2)
+                                            // Stage 2: today / tomorrow in the accent pill (it is not live).
                                             Text(Self.countdown(r.days))
-                                                .font(.system(size: 11, weight: .heavy))
-                                                .foregroundStyle(.white)
+                                                .font(AppFont.font(11, .heavy))
+                                                .foregroundStyle(r.days <= 1 ? Theme.onAccent : Theme.text)
                                                 .padding(.horizontal, 8)
                                                 .frame(height: 20)
-                                                .background(r.days <= 1 ? Theme.red : Theme.control2, in: Capsule())
+                                                .background(r.days <= 1 ? Theme.accent : Theme.control, in: Capsule())
                                             if let day = Format.longDate(r.next.airDate) {
-                                                Text(day).font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.text3)
+                                                Text(day).font(AppFont.font(11, .medium)).foregroundStyle(Theme.text3)
                                             }
                                         }
                                         .frame(width: 140, alignment: .leading)
                                     }
                                     .padding(10)
-                                    .background(Theme.raised, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.hairline, lineWidth: Theme.hair))
+                                    .groupSurface(Theme.Radius.m)
                                 }
                             }
                         }
@@ -343,7 +347,7 @@ struct WeeklyStatsCard: View {
         let week = store.watchLog.week()
         VStack(spacing: 0) {
             HStack {
-                Text(L("إحصائياتك")).font(.system(size: 22, weight: .heavy)).foregroundStyle(Theme.text)
+                Text(L("إحصائياتك")).typeStyle(.title2).foregroundStyle(Theme.text)
                 Spacer()
                 CircleButton(icon: "xmark", size: 32, solid: true) { dismiss() }
                     .accessibilityLabel(L("إغلاق"))
@@ -368,27 +372,26 @@ struct WeeklyStatsCard: View {
         content()
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.raised, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.hairline, lineWidth: Theme.hair))
+            .groupSurface()
     }
 
     private func weekCard(_ week: WatchTimeLog.Week) -> some View {
         let top = max(week.perDay.max() ?? 0, 1)
         return card {
             VStack(alignment: .leading, spacing: 12) {
-                Text(L("هالأسبوع")).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.text3)
+                Text(L("هالأسبوع")).typeStyle(.footnote).foregroundStyle(Theme.text3)
                 Text(Self.hours(week.seconds))
-                    .font(.system(size: 30, weight: .heavy))
+                    .font(AppFont.font(30, .heavy))
                     .foregroundStyle(Theme.text)
                     .accessibilityIdentifier("stats.weekHours")
                 HStack(alignment: .bottom, spacing: 8) {
                     ForEach(Array(week.perDay.enumerated()), id: \.offset) { i, s in
                         VStack(spacing: 4) {
                             Capsule()
-                                .fill(i == week.perDay.count - 1 ? Theme.red : Color.white.opacity(0.22))
+                                .fill(i == week.perDay.count - 1 ? Theme.accent : Theme.control)
                                 .frame(height: max(CGFloat(4), CGFloat(70) * CGFloat(s / top)))
                             Text(i == week.perDay.count - 1 ? L("اليوم") : " ")
-                                .font(.system(size: 9, weight: .bold))
+                                .font(AppFont.font(9, .bold))
                                 .foregroundStyle(Theme.text3)
                                 .lineLimit(1)
                         }
@@ -399,14 +402,14 @@ struct WeeklyStatsCard: View {
                 .environment(\.layoutDirection, .leftToRight)
                 .accessibilityHidden(true)
                 HStack(spacing: 6) {
-                    Image(systemName: "heart.fill").font(.system(size: 12)).foregroundStyle(Theme.red)
+                    Image(systemName: "heart.fill").font(.system(size: 12)).foregroundStyle(Theme.accent)
                     if let g = week.favoriteGenre, let name = genreNames[g] {
                         Text(L("تصنيفك المفضل: %@", GenreName.display(name)))
                     } else {
                         Text(L("شغّل شي هالأسبوع وبنعرف تصنيفك المفضل"))
                     }
                 }
-                .font(.system(size: 13, weight: .semibold))
+                .font(AppFont.font(13, .semibold))
                 .foregroundStyle(Theme.text2)
             }
         }
@@ -419,30 +422,30 @@ struct WeeklyStatsCard: View {
         let goal: AnnualGoal? = store.data.goal.flatMap { g -> AnnualGoal? in g.year == year ? g : nil }
         card {
             VStack(alignment: .leading, spacing: 12) {
-                Text(L("تحدي %@", "\(year)")).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.text3)
+                Text(L("تحدي %@", "\(year)")).typeStyle(.footnote).foregroundStyle(Theme.text3)
                 if let goal {
                     let done = AnnualGoal.count(history.history, year: year)
                     let reached = goal.reached(done: done)
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(verbatim: "\(done)").font(.system(size: 30, weight: .heavy)).foregroundStyle(Theme.text)
-                        Text(L("من %@ فيلم وحلقة", "\(goal.target)")).font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.text2)
+                        Text(verbatim: "\(done)").font(AppFont.font(30, .heavy)).foregroundStyle(Theme.text)
+                        Text(L("من %@ فيلم وحلقة", "\(goal.target)")).font(AppFont.font(14, .semibold)).foregroundStyle(Theme.text2)
                         Spacer(minLength: 0)
                         stepButton("minus", id: "stats.goal.minus") { changeTarget(-5) }
                         stepButton("plus", id: "stats.goal.plus") { changeTarget(5) }
                     }
                     .accessibilityIdentifier("stats.goal")
-                    DrawBar(fraction: goal.fraction(done: done), color: Theme.red, height: 6)
+                    DrawBar(fraction: goal.fraction(done: done), color: Theme.accent, height: 6)
                     HStack(spacing: 10) {
                         ForEach(AnnualGoal.milestones, id: \.self) { m in
                             let on = reached.contains(m)
                             VStack(spacing: 4) {
                                 Image(systemName: m == 100 ? "trophy.fill" : "medal.fill")
                                     .font(.system(size: 16, weight: .semibold))
-                                    .foregroundStyle(on ? Color.white : Theme.text3)
+                                    .foregroundStyle(on ? Theme.onAccent : Theme.text3)
                                     .frame(width: 40, height: 40)
-                                    .background(on ? Theme.red : Theme.control2, in: Circle())
+                                    .background(on ? Theme.accent : Theme.control2, in: Circle())
                                     .overlay(Circle().strokeBorder(Theme.hairline, lineWidth: Theme.hair))
-                                Text(verbatim: "\(m)%").font(.system(size: 11, weight: .bold)).foregroundStyle(on ? Theme.text : Theme.text3)
+                                Text(verbatim: "\(m)%").font(AppFont.font(11, .bold)).foregroundStyle(on ? Theme.text : Theme.text3)
                             }
                             .frame(maxWidth: .infinity)
                             .accessibilityElement(children: .combine)
@@ -453,18 +456,18 @@ struct WeeklyStatsCard: View {
                     .environment(\.layoutDirection, .leftToRight)
                 } else {
                     Text(L("حدد هدفك لهالسنة."))
-                        .font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.text2)
+                        .typeStyle(.footnote).foregroundStyle(Theme.text2)
                         .fixedSize(horizontal: false, vertical: true)
                     Button {
                         Haptics.success()
                         store.update(now: true) { $0.goal = AnnualGoal(year: year, target: 50) }
                     } label: {
                         Text(L("ابدأ التحدي (50)"))
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundStyle(.white)
+                            .typeStyle(.button)
+                            .foregroundStyle(Theme.onAccent)
                             .frame(maxWidth: .infinity)
                             .frame(height: 44)
-                            .background(Theme.red, in: Capsule())
+                            .background(Theme.accent, in: Capsule())
                     }
                     .buttonStyle(FlatPressStyle())
                     .accessibilityIdentifier("stats.goal.start")

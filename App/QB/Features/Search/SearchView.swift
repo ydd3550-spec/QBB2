@@ -59,7 +59,7 @@ struct SearchView: View {
                 if voice.denied || voice.unavailable {
                     Text(voice.denied ? L("فعّل المايك من إعدادات الجوال للبحث بالصوت.")
                                       : L("البحث بالصوت مو متاح بهاللغة على جهازك."))
-                        .font(.system(size: 12, weight: .medium))
+                        .typeStyle(.caption)
                         .foregroundStyle(Theme.text3)
                         .padding(.horizontal, Theme.pad)
                         .accessibilityIdentifier("search.mic.note")
@@ -111,17 +111,11 @@ struct SearchView: View {
         HStack(spacing: 6) {
             PageTitle(text: L("بحث"))
             Spacer(minLength: 0)
-            Button {
+            // Stage 2: the shortcut is a glass circle like the other header controls (Home's profile button).
+            GlassButton(icon: "arrow.down.to.line", size: Theme.headerIcon, style: .chrome) {
                 Haptics.tick()
                 app.tab = .downloads
-            } label: {
-                Image(systemName: "arrow.down.to.line")
-                    .font(.system(size: 19, weight: .semibold))
-                    .foregroundStyle(Theme.text)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
             }
-            .buttonStyle(FlatPressStyle(haptic: false))
             .accessibilityLabel(L("التنزيلات"))
             .accessibilityIdentifier("search.downloads")
             QLogoMark(progress: 1, size: 28).accessibilityHidden(true)
@@ -135,9 +129,11 @@ struct SearchView: View {
     private var field: some View {
         HStack(spacing: 6) {
             HStack(spacing: 12) {
-                Image(systemName: "magnifyingglass").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.text3)
+                Image(systemName: "magnifyingglass").font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(focused ? Theme.accent : Theme.text3)
                 TextField("", text: $query, prompt: Text(L("ابحث عن أفلام ومسلسلات وممثلين…")).foregroundStyle(Theme.text3))
-                    .font(.system(size: 16, weight: .medium))
+                    .font(AppFont.font(16, .medium))
+                    .tint(Theme.accent)
                     .foregroundStyle(Theme.text)
                     .focused($focused)
                     .submitLabel(.search)
@@ -186,8 +182,9 @@ struct SearchView: View {
             .glassSurface(Capsule(), style: .field) {
                 Capsule().fill(Theme.Site.surface2)
             }
+            // Stage 2: the focus ring is the accent (a hairline at rest).
             .overlay(Capsule()
-                .strokeBorder(focused ? Color.white.opacity(0.35) : Color.white.opacity(0.10), lineWidth: Theme.hair))
+                .strokeBorder(focused ? Theme.accent.opacity(0.9) : Theme.hairline, lineWidth: focused ? 1.5 : Theme.hair))
             if GlassMotion.hasGlass {
                 ClearDroplet(visible: !query.isEmpty, tint: Theme.text2, iconSize: CGFloat(17), hitWidth: CGFloat(36),
                              id: "search.clear", ns: fieldNS, label: L("مسح")) {
@@ -208,11 +205,11 @@ struct SearchView: View {
         if !memory.recent.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
-                    Text(L("عمليات البحث الأخيرة")).font(Typo.section()).foregroundStyle(Theme.text)
+                    Text(L("عمليات البحث الأخيرة")).typeStyle(.headline).foregroundStyle(Theme.text)
                     Spacer()
                     Button(L("مسح")) { withAnimation(Motion.quickFade) { memory.clearRecent() } }
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(Theme.text)
+                        .typeStyle(.pill)
+                        .foregroundStyle(Theme.accent)
                         .buttonStyle(FlatPressStyle())
                         .accessibilityIdentifier("search.recent.clear")
                 }
@@ -302,15 +299,15 @@ struct SearchView: View {
                     Text(SearchIntentSummary.text(smart.intent, reference: smart.reference, genreNames: app.genreNames))
                         .lineLimit(2)
                 } icon: {
-                    Image(systemName: "sparkles")
+                    Image(systemName: "sparkles").foregroundStyle(Theme.accent)
                 }
-                .font(.system(size: 12, weight: .semibold))
+                .typeStyle(.caption)
                 .foregroundStyle(Theme.text3)
                 .padding(.horizontal, Theme.pad)
                 .accessibilityIdentifier("search.understood")
                 if items.isEmpty {
                     Text(L("ما لقينا شي يطابق كل الشروط، جرّب تخفف منها."))
-                        .font(.system(size: 13, weight: .medium))
+                        .typeStyle(.footnote)
                         .foregroundStyle(Theme.text2)
                         .padding(.horizontal, Theme.pad)
                         .accessibilityIdentifier("search.smart.none")
@@ -322,7 +319,7 @@ struct SearchView: View {
         } else if smartLoading {
             HStack(spacing: 8) {
                 RingSpinner(size: CGFloat(14))
-                Text(L("نفهم طلبك…")).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.text3)
+                Text(L("نفهم طلبك…")).typeStyle(.caption).foregroundStyle(Theme.text3)
             }
             .padding(.horizontal, Theme.pad)
             .accessibilityIdentifier("search.smart.loading")
@@ -404,7 +401,10 @@ struct SearchView: View {
         } else if list.isEmpty && !smartRanked.isEmpty {
             EmptyView()
         } else if list.isEmpty {
-            EmptyStateCard(icon: "magnifyingglass", title: L("ما لقينا نتائج"), message: L("جرّب اسمًا آخر أو اكتبه بالإنجليزي"))
+            // Stage 2: the shared empty panel of the tab pages, on a glass group.
+            EmptyPanel(icon: "magnifyingglass", title: L("ما لقينا نتائج"), message: L("جرّب اسمًا آخر أو اكتبه بالإنجليزي"))
+                .groupSurface()
+                .padding(.horizontal, Theme.pad)
                 .accessibilityIdentifier("search.noresults")
                 .padding(.top, 8)
         } else {
@@ -488,8 +488,8 @@ private struct PersonChip: View {
                         }
                     }
                     .clipShape(Circle())
-                    .overlay(Circle().strokeBorder(Color.white.opacity(0.18), lineWidth: 1))
-                Text(person.name).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1)
+                    .overlay(Circle().strokeBorder(Theme.hairline2, lineWidth: 1))
+                Text(person.name).typeStyle(.caption).foregroundStyle(Theme.text).lineLimit(1)
             }
             .frame(width: 84)
             .contentShape(Rectangle())
@@ -520,7 +520,6 @@ struct ResultRow: View {
                 RemoteImage(path: item.backdropPath ?? item.posterPath, kind: item.backdropPath == nil ? .poster : .backdrop,
                             width: Self.thumbW, height: Self.thumbH)
                     .frame(width: Self.thumbW, height: Self.thumbH)
-                    .background(Theme.placeholder)
                     .overlay {
                         if item.backdropPath == nil && item.posterPath == nil {
                             TitleFallback(title: item.title, year: item.year)
@@ -529,11 +528,10 @@ struct ResultRow: View {
                                 .padding(6)
                         }
                     }
-                    // Mix: content radius s (10) with the hairline edge.
-                    .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.s, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: Theme.Radius.s, style: .continuous).strokeBorder(Theme.hairline, lineWidth: Theme.hair))
+                    // Stage 2: the one image frame (radius s, hairline edge, placeholder under it).
+                    .imageFrame(width: Self.thumbW, height: Self.thumbH, radius: Theme.Radius.s)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(item.title).font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(2)
+                    Text(item.title).readingFont(16, weight: .semibold, relativeTo: .body).foregroundStyle(Theme.text).lineLimit(2)
                         .multilineTextAlignment(.leading)
                     if showsMeta {
                         Text(MetaLine.short(item)).readingFont(13, weight: .medium, relativeTo: .footnote)
@@ -541,13 +539,15 @@ struct ResultRow: View {
                     }
                 }
                 Spacer(minLength: 8)
-                // Mix: a solid white 36 pt circle with a black play mark (the row's one primary hint).
+                // Stage 2: an accent 36 pt circle with the play mark in the accent's own text colour (the row's
+                // one primary hint). The mark always points right, as on every player.
                 Image(systemName: "play.fill")
                     .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(Color.black)
+                    .foregroundStyle(Theme.onAccent)
                     .offset(x: 1)
                     .frame(width: 36, height: 36)
-                    .background(Color.white, in: Circle())
+                    .background(Theme.accent, in: Circle())
+                    .environment(\.layoutDirection, .leftToRight)
                     .accessibilityHidden(true)
             }
             .contentShape(Rectangle())
@@ -566,13 +566,14 @@ struct FlowChips: View {
                 Button { tap(q) } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "clock.arrow.circlepath").font(.system(size: 12, weight: .semibold))
-                        Text(q).font(.system(size: 14, weight: .medium)).lineLimit(1)
+                            .foregroundStyle(Theme.accent)
+                        Text(q).font(AppFont.font(14, .medium)).lineLimit(1)
                     }
                     .foregroundStyle(Theme.text)
                     .padding(.horizontal, 14)
                     .frame(height: 36)
-                    // Mix: chips are capsules.
-                    .background(Theme.layer2, in: Capsule())
+                    // Stage 2: glass capsules (solid when glass is off), a hairline edge.
+                    .themedGlass(.chrome, in: Capsule())
                     .overlay(Capsule().strokeBorder(Theme.hairline, lineWidth: Theme.hair))
                     .contentShape(Capsule())
                 }

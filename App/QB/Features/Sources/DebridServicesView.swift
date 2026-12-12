@@ -10,37 +10,23 @@ struct DebridServicesSection: View {
     @State private var open: DebridService?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.headerGap) {
-            Text(L("خدمات البث"))
-                .font(Typo.section())
-                .foregroundStyle(Theme.text)
-                .padding(.horizontal, Theme.pad)
-            VStack(spacing: 0) {
-                ForEach(Array(DebridStore.order.enumerated()), id: \.element) { i, s in
-                    VStack(spacing: 0) {
-                        if i > 0 { Rectangle().fill(Theme.hairline).frame(height: Theme.hair).padding(.leading, 66) }
-                        DebridRow(service: s, connected: store.connected[s], expanded: open == s) {
-                            // QBB2-19 (Liquid Glass UI Accordion): the row grows into a glass card on a spring.
-                            withAnimation(open == s ? GlassMotion.fold : GlassMotion.pour) { open = open == s ? nil : s }
-                        }
+        // Redesign stage 2: one Pear glass group - the accent icon and the title inside the card, the note under it.
+        GlassGroup(title: L("خدمات البث"), icon: "bolt.horizontal.circle", footer: L("تشغّل روابط التورنت الجاهزة عبر خدمتك.")) {
+            ForEach(Array(DebridStore.order.enumerated()), id: \.element) { i, s in
+                VStack(spacing: 0) {
+                    if i > 0 { ListDivider(inset: 60) }
+                    DebridRow(service: s, connected: store.connected[s], expanded: open == s) {
+                        // QBB2-19 (Liquid Glass UI Accordion): the row grows into a glass card on a spring.
+                        withAnimation(open == s ? GlassMotion.fold : GlassMotion.pour) { open = open == s ? nil : s }
                     }
                 }
             }
-            .oledSurface(18)
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .padding(.horizontal, Theme.pad)
-            Text(L("تشغّل روابط التورنت الجاهزة عبر خدمتك."))
-                .font(Typo.caption())
-                .foregroundStyle(Theme.text3)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, Theme.pad)
+            Color.clear.frame(height: Theme.Space.xs)
         }
+        .padding(.horizontal, Theme.pad)
         .screenID("sources.debrid")
     }
 }
-
-/// The red of the reference screen's "اتصال" (the only red on the page).
-private let connectRed = Color(red: 0.89, green: 0.11, blue: 0.16)
 
 private struct DebridRow: View {
     let service: DebridService
@@ -83,9 +69,8 @@ private struct DebridRow: View {
                         .foregroundStyle(Theme.text3)
                         .rotationEffect(.degrees(expanded ? 180 : 0))
                 }
-                .padding(.leading, 14)
-                .padding(.trailing, 14)
-                .frame(minHeight: 54)
+                .padding(.horizontal, Theme.Space.s2)
+                .frame(minHeight: 58)
                 .contentShape(Rectangle())
             }
             .buttonStyle(FlatPressStyle())
@@ -94,8 +79,8 @@ private struct DebridRow: View {
 
             if expanded {
                 details
-                    .padding(.horizontal, 14)
-                    .padding(.bottom, 10)
+                    .padding(.horizontal, Theme.Space.s2)
+                    .padding(.bottom, Theme.Space.md)
                     .transition(.accordionContent)
             }
         }
@@ -104,11 +89,12 @@ private struct DebridRow: View {
 
     private var statusChip: some View {
         Text(isOn ? L("متصل") : L("غير متصل"))
-            .font(.system(size: 12, weight: .bold))
-            .foregroundStyle(isOn ? Color.black : Theme.text2)
+            .typeStyle(.caption)
+            .foregroundStyle(isOn ? Theme.onAccent : Theme.text2)
             .padding(.horizontal, 10)
             .frame(height: 24)
-            .background(isOn ? Color.white : Color.clear, in: Capsule())
+            // Redesign: "connected" is the accent (it was white), the rest a quiet glass badge.
+            .background(isOn ? Theme.accent : Color.clear, in: Capsule())
             // QBB2-19 (Liquid Glass UI Badge): the "not connected" chip is a small glass badge on iOS 26.
             .glassBadge(Capsule()) { Capsule().fill(Color.white.opacity(isOn ? 0 : 0.10)) }
             .lineLimit(1)
@@ -125,7 +111,7 @@ private struct DebridRow: View {
                 HStack(spacing: 6) {
                     HStack(spacing: 8) {
                         SecureField("", text: $key, prompt: Text(L("الصق مفتاح الـ API هنا")).foregroundColor(Theme.text3))
-                            .font(.system(size: 15, weight: .medium))
+                            .font(AppFont.font(15, .medium))
                             .foregroundStyle(Theme.text)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
@@ -172,9 +158,9 @@ private struct DebridRow: View {
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "questionmark.circle").font(.system(size: 13, weight: .semibold))
-                    Text(L("أين أجد مفتاحي؟")).font(.system(size: 13, weight: .semibold))
+                    Text(L("أين أجد مفتاحي؟")).typeStyle(.footnote)
                 }
-                .foregroundStyle(Theme.text2)
+                .foregroundStyle(Theme.accent)
                 .frame(minHeight: 32)
                 .contentShape(Rectangle())
             }
@@ -187,7 +173,7 @@ private struct DebridRow: View {
         return Button { connect() } label: {
             ZStack {
                 if busy {
-                    RingSpinner(dark: false)
+                    RingSpinner(dark: ThemeStore.shared.accent.onColor == .black)
                 } else if let answer {
                     Text(answer == .wrongKey ? L("المفتاح غير صحيح") : L("ما وصلنا للخدمة، جرّب بعد شوي"))
                         .font(Typo.button())
@@ -197,10 +183,11 @@ private struct DebridRow: View {
                     Text(L("اتصال")).font(Typo.button())
                 }
             }
-            .foregroundStyle(Color.white)
+            // Redesign: the accent capsule (it was a fixed red; red now means errors and destructive only).
+            .foregroundStyle(Theme.onAccent)
             .frame(maxWidth: .infinity)
-            .frame(height: 40)
-            .background(connectRed, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+            .frame(height: Theme.tapMin)
+            .background(Theme.accent, in: Capsule())
             .animation(Motion.fade, value: busy)
         }
         .buttonStyle(FlatPressStyle())
@@ -227,11 +214,11 @@ private struct DebridRow: View {
         } label: {
             Text(confirmingDisconnect ? L("اضغط مرة ثانية لقطع الاتصال") : L("قطع الاتصال"))
                 .font(Typo.button())
-                .foregroundStyle(confirmingDisconnect ? Color.black : Color.white)
+                .foregroundStyle(Color.white)
                 .frame(maxWidth: .infinity)
-                .frame(height: 40)
-                .background(confirmingDisconnect ? Color.white : Color.white.opacity(0.12),
-                            in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                .frame(height: Theme.tapMin)
+                // Destructive: the brand red once it asks; a quiet capsule before.
+                .background(confirmingDisconnect ? Theme.red : Theme.control, in: Capsule())
         }
         .buttonStyle(FlatPressStyle(haptic: false))
         .accessibilityIdentifier("debrid.disconnect.\(service.rawValue)")

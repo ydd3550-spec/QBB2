@@ -18,12 +18,8 @@ struct TraktSection: View {
     @Environment(\.openURL) private var openURL
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.headerGap) {
-            Text(verbatim: "Trakt")
-                .font(Typo.section())
-                .foregroundStyle(Theme.text)
-                .padding(.horizontal, Theme.pad)
-            VStack(alignment: .leading, spacing: 0) {
+        // Redesign stage 2: one Pear glass group (the accent icon and the title inside the card).
+        GlassGroup(title: "Trakt", icon: "arrow.triangle.2.circlepath") {
                 // QBB2-38: one compact row like the streaming services; the form opens under it.
                 Button {
                     Haptics.tick()
@@ -38,19 +34,19 @@ struct TraktSection: View {
                         Text(verbatim: "Trakt").readingFont(15, weight: .semibold, relativeTo: .body).foregroundStyle(Theme.text)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         Text(isConnected ? L("متصل") : L("غير متصل"))
-                            .font(.system(size: 12, weight: .bold))
-                            .foregroundStyle(isConnected ? Color.black : Theme.text2)
+                            .typeStyle(.caption)
+                            .foregroundStyle(isConnected ? Theme.onAccent : Theme.text2)
                             .padding(.horizontal, 10)
                             .frame(height: 24)
-                            .background(isConnected ? Color.white : Color.white.opacity(0.10), in: Capsule())
+                            .background(isConnected ? Theme.accent : Theme.control, in: Capsule())
                             .fixedSize()
                         Image(systemName: "chevron.down")
                             .font(.system(size: 12, weight: .bold))
                             .foregroundStyle(Theme.text3)
                             .rotationEffect(.degrees(open ? 180 : 0))
                     }
-                    .padding(.horizontal, 14)
-                    .frame(minHeight: 54)
+                    .padding(.horizontal, Theme.Space.s2)
+                    .frame(minHeight: 58)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(FlatPressStyle(haptic: false))
@@ -70,15 +66,12 @@ struct TraktSection: View {
                                 .accessibilityIdentifier("trakt.problem")
                         }
                     }
-                    .padding(.horizontal, 14)
-                    .padding(.bottom, 12)
+                    .padding(.horizontal, Theme.Space.s2)
+                    .padding(.bottom, Theme.Space.md)
                     .transition(.accordionContent)
                 }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.Site.panel, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .padding(.horizontal, Theme.pad)
         }
+        .padding(.horizontal, Theme.pad)
         .screenID("sources.trakt")
     }
 
@@ -90,13 +83,14 @@ struct TraktSection: View {
                 TextField("", text: text, prompt: Text(title).foregroundColor(Theme.text3))
             }
         }
-        .font(.system(size: 14, weight: .medium))
+        .font(AppFont.font(14, .medium))
         .foregroundStyle(Theme.text)
         .textInputAutocapitalization(.never)
         .autocorrectionDisabled()
         .padding(.horizontal, 12)
-        .frame(height: 40)
-        .background(Theme.Site.field, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .frame(height: Theme.tapMin)
+        .background(Theme.Site.field, in: RoundedRectangle(cornerRadius: Theme.Radius.m, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.m, style: .continuous).strokeBorder(Theme.hairline2, lineWidth: Theme.hair))
         .environment(\.layoutDirection, .leftToRight)
         .accessibilityIdentifier(id)
     }
@@ -104,7 +98,7 @@ struct TraktSection: View {
     private var signInForm: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(L("زامن مشاهداتك مع Trakt. أنشئ تطبيقك هناك والصق المفتاحين."))
-                .font(.system(size: 13, weight: .medium))
+                .readingFont(13, weight: .medium, relativeTo: .subheadline)
                 .foregroundStyle(Theme.text2)
                 .fixedSize(horizontal: false, vertical: true)
             field(trakt.hasClient ? L("محفوظ (اتركه فاضي)") : "Client ID", text: $clientID, secure: false, id: "trakt.clientID")
@@ -117,10 +111,10 @@ struct TraktSection: View {
                     secret = ""
                 } label: {
                     Text(L("ربط"))
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundStyle(.white)
+                        .typeStyle(.pill)
+                        .foregroundStyle(Theme.onAccent)
                         .frame(width: 96, height: 44)
-                        .background(Theme.red, in: Capsule())
+                        .background(Theme.accent, in: Capsule())
                 }
                 .buttonStyle(FlatPressStyle())
                 .accessibilityIdentifier("trakt.connect")
@@ -128,8 +122,8 @@ struct TraktSection: View {
                     if let u = URL(string: "https://trakt.tv/oauth/applications/new") { openURL(u) }
                 } label: {
                     Text(L("أنشئ تطبيقك"))
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Theme.text2)
+                        .typeStyle(.footnote)
+                        .foregroundStyle(Theme.accent)
                         .frame(height: 44)
                 }
                 .buttonStyle(FlatPressStyle())
@@ -141,7 +135,7 @@ struct TraktSection: View {
     private func waiting(code: String, url: String) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(L("افتح الرابط واكتب هذا الرمز:"))
-                .font(.system(size: 13, weight: .medium))
+                .typeStyle(.footnote)
                 .foregroundStyle(Theme.text2)
             HStack(spacing: 10) {
                 Text(verbatim: code)
@@ -169,18 +163,18 @@ struct TraktSection: View {
                     if let u = URL(string: url) { openURL(u) }
                 } label: {
                     HStack(spacing: 6) {
-                        RingSpinner(size: 14)
-                        Text(L("افتح Trakt")).font(.system(size: 14, weight: .bold))
+                        RingSpinner(dark: spinnerDark, size: 14)
+                        Text(L("افتح Trakt")).typeStyle(.pill)
                     }
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Theme.onAccent)
                     .padding(.horizontal, 16)
                     .frame(height: 44)
-                    .background(Theme.red, in: Capsule())
+                    .background(Theme.accent, in: Capsule())
                 }
                 .buttonStyle(FlatPressStyle())
                 .accessibilityIdentifier("trakt.open")
                 Button(L("إلغاء")) { trakt.cancelSignIn() }
-                    .font(.system(size: 13, weight: .semibold))
+                    .typeStyle(.footnote)
                     .foregroundStyle(Theme.text2)
                     .buttonStyle(FlatPressStyle())
                     .accessibilityIdentifier("trakt.cancel")
@@ -191,8 +185,8 @@ struct TraktSection: View {
     private var connected: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                Circle().fill(Color.green).frame(width: 8, height: 8)
-                Text(L("متصل")).font(.system(size: 14, weight: .bold)).foregroundStyle(Theme.text)
+                Circle().fill(Theme.accent).frame(width: 8, height: 8)
+                Text(L("متصل")).typeStyle(.pill).foregroundStyle(Theme.text)
                 Spacer(minLength: 0)
                 if let last = extras.data.traktLastSync {
                     Text(L("آخر مزامنة %@", Self.relative(last)))
@@ -208,25 +202,28 @@ struct TraktSection: View {
                     Task { await trakt.sync() }
                 } label: {
                     HStack(spacing: 6) {
-                        if trakt.syncing { RingSpinner(size: 14) }
-                        Text(L("زامن الحين")).font(.system(size: 14, weight: .bold))
+                        if trakt.syncing { RingSpinner(dark: spinnerDark, size: 14) }
+                        Text(L("زامن الحين")).typeStyle(.pill)
                     }
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Theme.onAccent)
                     .padding(.horizontal, 16)
                     .frame(height: 44)
-                    .background(Theme.red, in: Capsule())
+                    .background(Theme.accent, in: Capsule())
                 }
                 .buttonStyle(FlatPressStyle())
                 .disabled(trakt.syncing)
                 .accessibilityIdentifier("trakt.sync")
                 Button(L("قطع الاتصال")) { trakt.disconnect() }
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Theme.text2)
+                    .typeStyle(.footnote)
+                    .foregroundStyle(Theme.red)
                     .buttonStyle(FlatPressStyle())
                     .accessibilityIdentifier("trakt.disconnect")
             }
         }
     }
+
+    /// A spinner on the accent: dark on the light accents, white on the darker ones.
+    private var spinnerDark: Bool { ThemeStore.shared.accent.onColor == .black }
 
     static func relative(_ d: Date) -> String {
         let f = RelativeDateTimeFormatter()

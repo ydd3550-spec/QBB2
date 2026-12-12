@@ -23,23 +23,22 @@ struct SourcesScreen: View {
     var body: some View {
         ZStack(alignment: .top) {
             Theme.bg.ignoresSafeArea()
+            ScrollViewReader { proxy in
             ScrollView(.vertical) {
-                VStack(alignment: .leading, spacing: 20) {
-                    // QBB2-19 (TryBox): the note sits in a yellow info card with an ⓘ.
+                VStack(alignment: .leading, spacing: Theme.Space.s3) {
+                    // Redesign stage 2: the note is a quiet glass line with the accent ⓘ (it was a yellow card).
                     HStack(alignment: .top, spacing: 10) {
                         Image(systemName: "info.circle.fill")
                             .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(Color(red: 0.98, green: 0.80, blue: 0.20))
+                            .foregroundStyle(Theme.accent)
                         Text(L("أضف أي إضافة برابطها."))
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(Color(red: 0.98, green: 0.88, blue: 0.55))
+                            .readingFont(13, weight: .medium, relativeTo: .subheadline)
+                            .foregroundStyle(Theme.text2)
                             .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 0)
                     }
                     .padding(14)
-                    .background(Color(red: 42 / 255, green: 34 / 255, blue: 10 / 255), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .strokeBorder(Color(red: 0.98, green: 0.80, blue: 0.20).opacity(0.25), lineWidth: Theme.hair))
+                    .groupSurface(Theme.Radius.m)
                     .padding(.horizontal, Theme.pad)
                     Segmented(options: [0, 1], title: { $0 == 0 ? L("المثبتة (%@)", "\(store.items.count)") : L("استكشاف") },
                               selection: $tab, idPrefix: "sources.tab")
@@ -53,11 +52,14 @@ struct SourcesScreen: View {
                         }
                         // QBB2-14: his debrid services (torrents played through them).
                         DebridServicesSection()
+                            .id(SourcesFocus.Target.debrid.anchor)
                         // QBB2-16: subtitle services (SubSource with his own key).
                         SubtitleServicesSection()
+                            .id(SourcesFocus.Target.subtitles.anchor)
                         // QBB2-27 (item 68): his own Trakt app, two-way watched sync (default profile only, QBB2-28).
                         if TraktStore.profileAllowed && !ProfileManager.shared.isKids {
                             TraktSection()
+                                .id(SourcesFocus.Target.trakt.anchor)
                         }
                         suggestedSection
                     } else {
@@ -79,6 +81,16 @@ struct SourcesScreen: View {
                 if pulled && pulling { close() }
             }
             .onScrollPhaseChange { _, p in pulling = p == .interacting }
+            // Redesign stage 2: opened from a Settings row (debrid, subtitles, Trakt), the page opens at that card.
+            .onAppear {
+                guard let target = SourcesFocus.take() else { return }
+                tab = 0
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 350_000_000)
+                    withAnimation(Motion.reduceMotion ? nil : Motion.open) { proxy.scrollTo(target.anchor, anchor: .top) }
+                }
+            }
+            }
             header
         }
         // QBB2-21: a drag on the title bar moves the page 1:1 and closes it on a flick or a long pull.
@@ -90,10 +102,10 @@ struct SourcesScreen: View {
 
     private var header: some View {
         HStack {
-            Text(L("إضافاتي")).font(.system(size: 24, weight: .heavy)).foregroundStyle(Theme.text)
+            Text(L("إضافاتي")).typeStyle(.title).foregroundStyle(Theme.text)
                 .accessibilityAddTraits(.isHeader)
             Spacer()
-            CircleButton(icon: "xmark", size: 32, solid: true) { close() }
+            CircleButton(icon: "xmark", size: Theme.headerIcon, solid: true) { close() }
                 .accessibilityLabel(L("إغلاق"))
                 .accessibilityIdentifier("sources.back")
         }
@@ -114,7 +126,11 @@ struct SourcesScreen: View {
 
     private var addCard: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(L("إضافة أي إضافة")).font(.system(size: 15, weight: .bold)).foregroundStyle(Theme.text)
+            HStack(spacing: 10) {
+                Image(systemName: "link").font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.accent)
+                    .accessibilityHidden(true)
+                Text(L("إضافة أي إضافة")).typeStyle(.subheadline).foregroundStyle(Theme.text)
+            }
             HStack(spacing: 8) {
                 HStack(spacing: 8) {
                     // Paste at the left end: one tap pastes the link and adds it (the system paste button, so iOS
@@ -132,7 +148,7 @@ struct SourcesScreen: View {
                     .controlSize(.small)
                     .accessibilityIdentifier("sources.paste")
                     TextField("", text: $text, prompt: Text(verbatim: "https://…/manifest.json · stremio://…").foregroundColor(Theme.text3))
-                        .font(.system(size: 14, weight: .medium))
+                        .font(AppFont.font(14, .medium))
                         .foregroundStyle(Theme.text)
                         .keyboardType(.URL)
                         .textInputAutocapitalization(.never)
@@ -177,8 +193,8 @@ struct SourcesScreen: View {
             .animation(Motion.reduceMotion ? Motion.quickFade : GlassMotion.pour, value: text.isEmpty)
             .environment(\.layoutDirection, .leftToRight)
         }
-        .padding(16)
-        .oledSurface(18)
+        .padding(Theme.Space.s2)
+        .groupSurface()
         .padding(.horizontal, Theme.pad)
     }
 
@@ -191,7 +207,7 @@ struct SourcesScreen: View {
         return Button { add() } label: {
             ZStack {
                 if busy {
-                    RingSpinner()
+                    RingSpinner(dark: !(empty && !justAdded) && ThemeStore.shared.accent.onColor == .black)
                         .transition(.opacity)
                 } else if justAdded {
                     Image(systemName: "checkmark")
@@ -203,14 +219,15 @@ struct SourcesScreen: View {
                         .accessibilityLabel(L("تأكد من الرابط"))
                         .transition(.opacity)
                 } else {
-                    Text(L("إضافة")).font(.system(size: 14, weight: .bold))
+                    Text(L("إضافة")).typeStyle(.pill)
                         .transition(.opacity)
                 }
             }
-            // QBB2-17 (TryBox): a red pill beside the field, always the same size and place.
-            .foregroundStyle(Color.white)
+            // QBB2-17 (TryBox): a pill beside the field, always the same size and place. Redesign: the accent (dimmed
+            // while the field is empty); red is kept for errors and destructive actions.
+            .foregroundStyle(empty && !justAdded ? Theme.text : Theme.onAccent)
             .frame(width: 76, height: 44)
-            .background((empty && !justAdded ? Theme.redWash : Theme.red), in: Capsule())
+            .background(PillButtonFace(kind: empty && !justAdded ? .dim : .accent, height: 44))
             .animation(Motion.fade, value: state)
         }
         .buttonStyle(FlatPressStyle())
@@ -251,40 +268,12 @@ struct SourcesScreen: View {
     // MARK: empty
 
     private var emptyState: some View {
-        VStack(spacing: 12) {
-            Image(systemName: "puzzlepiece.extension.fill")
-                .font(.system(size: 22, weight: .semibold))
-                .foregroundStyle(Theme.red)
-                .frame(width: 56, height: 56)
-                .background(Theme.redWash, in: Squircle.shape(56))
-            Text(L("ما أضفت أي مصدر بعد"))
-                .font(.system(size: 17, weight: .bold))
-                .foregroundStyle(Theme.text)
-            Text(L("أضف إضافة تشغيل برابطها."))
-                .readingFont(13, weight: .medium, relativeTo: .subheadline)
-                .foregroundStyle(Theme.text2)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-            Button { fieldFocused = true } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "plus").font(.system(size: 13, weight: .bold))
-                    Text(L("أضف مصدر")).font(.system(size: 15, weight: .semibold))
-                }
-                .foregroundStyle(Color.white)
-                .padding(.horizontal, 18)
-                .frame(height: 40)
-                .background(Theme.red, in: Capsule())
-            }
-            .buttonStyle(PressStyle())
-            .padding(.top, 4)
-            .accessibilityIdentifier("sources.emptyAdd")
-        }
-        .padding(.vertical, 28)
-        .padding(.horizontal, 24)
-        .frame(maxWidth: .infinity)
-        .oledSurface(24)
-        .padding(.horizontal, Theme.pad)
-        .screenID("sources.empty")
+        // Redesign stage 2: the shared empty panel (accent icon in glass, title2, one line, one accent action).
+        EmptyPanel(icon: "puzzlepiece.extension.fill", title: L("ما أضفت أي مصدر بعد"), message: L("أضف إضافة تشغيل برابطها."),
+                   actionTitle: L("أضف مصدر"), actionIcon: "plus", actionID: "sources.emptyAdd") { fieldFocused = true }
+            .groupSurface()
+            .padding(.horizontal, Theme.pad)
+            .screenID("sources.empty")
     }
 
     // MARK: suggested (official lists and subtitles only)
@@ -293,23 +282,15 @@ struct SourcesScreen: View {
     private var suggestedSection: some View {
         let missing = SuggestedAddons.missing(in: store.items)
         if !missing.isEmpty {
-            VStack(alignment: .leading, spacing: Theme.headerGap) {
-                Text(L("إضافات مقترحة"))
-                    .font(Typo.section())
-                    .foregroundStyle(Theme.text)
-                    .padding(.horizontal, Theme.pad)
-                VStack(spacing: 0) {
-                    ForEach(Array(missing.enumerated()), id: \.element) { i, e in
-                        VStack(spacing: 0) {
-                            if i > 0 { Rectangle().fill(Theme.hairline).frame(height: Theme.hair).padding(.leading, 66) }
-                            SuggestedRow(entry: e, index: i) { await store.install(e) }
-                        }
+            GlassGroup(title: L("إضافات مقترحة"), icon: "sparkles") {
+                ForEach(Array(missing.enumerated()), id: \.element) { i, e in
+                    VStack(spacing: 0) {
+                        if i > 0 { ListDivider(inset: 66) }
+                        SuggestedRow(entry: e, index: i) { await store.install(e) }
                     }
                 }
-                .oledSurface(18)
-                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .padding(.horizontal, Theme.pad)
             }
+            .padding(.horizontal, Theme.pad)
         }
     }
 
@@ -320,10 +301,10 @@ struct SourcesScreen: View {
         VStack(spacing: 10) {
             ForEach(Array(SuggestedAddons.all.enumerated()), id: \.element) { i, e in
                 ExploreRow(entry: e, installed: SuggestedAddons.isInstalled(e, in: store.items), index: i) { await store.install(e) }
-                    .oledSurface(16)
+                    .groupSurface(Theme.Radius.m + 4)
             }
             Text(L("ما فيه إضافات تشغيل. أضفها برابطها."))
-                .font(Typo.caption())
+                .typeStyle(.caption)
                 .foregroundStyle(Theme.text3)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -335,23 +316,27 @@ struct SourcesScreen: View {
 
     private var listSection: some View {
         VStack(alignment: .leading, spacing: Theme.headerGap) {
-            Text(L("إضافاتك"))
-                .font(Typo.section())
-                .foregroundStyle(Theme.text)
-                .padding(.horizontal, Theme.pad)
+            HStack(spacing: 10) {
+                Image(systemName: "puzzlepiece.extension").font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.accent)
+                    .accessibilityHidden(true)
+                Text(L("إضافاتك")).typeStyle(.headline).foregroundStyle(Theme.text)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+            .padding(.horizontal, Theme.pad)
             // QBB2-17 (TryBox): each add-on in its own card.
             VStack(spacing: 10) {
                 ForEach(Array(store.items.enumerated()), id: \.element.id) { i, addon in
                     AddonRow(addon: addon, index: i, stale: store.refreshFailed.contains(addon.id),
                              toggle: { on in store.setEnabled(addon.id, on) },
                              remove: { withAnimation(Motion.fade) { store.remove(addon.id) } })
-                        .oledSurface(16)
+                        .groupSurface(Theme.Radius.m + 4)
                         .transition(.opacity)
                 }
             }
             .padding(.horizontal, Theme.pad)
             Text(L("يختار التطبيق أنسب مصدر تلقائيًا."))
-                .font(Typo.caption())
+                .typeStyle(.caption)
                 .foregroundStyle(Theme.text3)
                 .padding(.horizontal, Theme.pad)
             // QBB2-16: one tap reads every add-on again (after he reconfigured one on its site).
@@ -375,7 +360,7 @@ private struct SuggestedRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(entry.name).readingFont(15, weight: .semibold, relativeTo: .body).foregroundStyle(Theme.text).lineLimit(1)
                 Text(entry.gives == "subtitles" ? L("ترجمة") : L("قوائم"))
-                    .font(Typo.caption()).foregroundStyle(Theme.text3)
+                    .typeStyle(.caption).foregroundStyle(Theme.text3)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             Button {
@@ -393,13 +378,14 @@ private struct SuggestedRow: View {
                 }
             } label: {
                 ZStack {
-                    if busy { RingSpinner() } else {
-                        Text(failed ? L("ما اشتغل") : L("إضافة")).font(.system(size: 13, weight: .bold))
+                    if busy { RingSpinner(dark: ThemeStore.shared.accent.onColor == .black) } else {
+                        Text(failed ? L("ما اشتغل") : L("إضافة")).typeStyle(.caption)
                     }
                 }
-                .foregroundStyle(.white)
+                // Redesign: the accent pill; the brand red only says it failed.
+                .foregroundStyle(failed ? Color.white : Theme.onAccent)
                 .frame(width: 76, height: 32)
-                .background(failed ? Theme.redWash : Theme.red, in: Capsule())
+                .background(PillButtonFace(kind: failed ? .destructive : .accent))
             }
             .buttonStyle(FlatPressStyle())
             .accessibilityIdentifier("sources.suggested.\(index)")
@@ -432,7 +418,7 @@ private struct AddonRow: View {
                     .foregroundStyle(addon.enabled ? Theme.text : Theme.text2)
                     .lineLimit(1)
                 Text(detail)
-                    .font(Typo.caption())
+                    .typeStyle(.caption)
                     .foregroundStyle(Theme.text3)
                     .lineLimit(2)
             }
@@ -455,18 +441,19 @@ private struct AddonRow: View {
                 ZStack {
                     if confirming {
                         Text(L("حذف"))
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundStyle(Color.black)
+                            .typeStyle(.caption)
+                            .foregroundStyle(Color.white)
                             .padding(.horizontal, 12)
                             .frame(height: 32)
-                            .background(Color.white, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            // Destructive: the brand red.
+                            .background(Theme.red, in: Capsule())
                             .transition(.opacity)
                     } else {
                         Image(systemName: "trash")
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(Theme.text2)
                             .frame(width: 32, height: 32)
-                            .background(Color.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .background(Theme.control, in: Circle())
                             .transition(.opacity)
                     }
                 }
@@ -544,16 +531,16 @@ private struct RefreshAddonsButton: View {
                 } else if let r = result {
                     Image(systemName: r == 0 ? "checkmark" : "exclamationmark.circle").font(.system(size: 13, weight: .bold))
                 } else {
-                    Image(systemName: "arrow.clockwise").font(.system(size: 13, weight: .bold))
+                    Image(systemName: "arrow.clockwise").font(.system(size: 13, weight: .bold)).foregroundStyle(Theme.accent)
                 }
                 Text(result.map { $0 == 0 ? L("تم تحديث الإضافات") : L("ما تحدّث %@", "\($0)") } ?? L("حدّث الإضافات"))
-                    .font(.system(size: 14, weight: .semibold))
+                    .typeStyle(.pill)
                     .lineLimit(1)
             }
             .foregroundStyle(Color.white)
             .padding(.horizontal, 16)
-            .frame(height: 40)
-            .background(Theme.control2, in: Capsule())
+            .frame(height: Theme.tapMin)
+            .themedGlass(.chrome, in: Capsule())
             .contentShape(Capsule())
         }
         .buttonStyle(JellyPressStyle(haptic: false))
@@ -579,21 +566,21 @@ private struct ExploreRow: View {
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             Text(verbatim: monogram)
-                .font(.system(size: 13, weight: .heavy))
-                .foregroundStyle(Theme.text)
+                .font(AppFont.font(13, .bold))
+                .foregroundStyle(Theme.accent)
                 .frame(width: 40, height: 40)
-                .background(Theme.control2, in: Squircle.shape(40))
+                .background(Theme.accentWash, in: Squircle.shape(40))
                 .environment(\.layoutDirection, .leftToRight)
             VStack(alignment: .leading, spacing: 4) {
                 Text(entry.name).readingFont(15, weight: .semibold, relativeTo: .body).foregroundStyle(Theme.text).lineLimit(1)
                 Text(entry.gives == "subtitles" ? L("ترجمات مجانية بلغات كثيرة") : L("قوائم ومعلومات الأفلام والمسلسلات الرسمية"))
-                    .font(.system(size: 12)).foregroundStyle(Theme.text3).lineLimit(2)
+                    .typeStyle(.caption).foregroundStyle(Theme.text3).lineLimit(2)
                 Text(entry.gives == "subtitles" ? L("ترجمة") : L("قوائم"))
-                    .font(.system(size: 10, weight: .bold))
+                    .typeStyle(.badge)
                     .foregroundStyle(Theme.text2)
                     .padding(.horizontal, 8)
                     .frame(height: 20)
-                    .background(Theme.control2, in: Capsule())
+                    .background(Theme.control, in: Capsule())
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             Button {
@@ -611,15 +598,16 @@ private struct ExploreRow: View {
                 }
             } label: {
                 ZStack {
-                    if busy { RingSpinner() } else if installed {
+                    if busy { RingSpinner(dark: ThemeStore.shared.accent.onColor == .black) } else if installed {
                         Image(systemName: "checkmark").font(.system(size: 13, weight: .bold))
                     } else {
-                        Text(failed ? L("ما اشتغل") : L("إضافة")).font(.system(size: 13, weight: .bold))
+                        Text(failed ? L("ما اشتغل") : L("إضافة")).typeStyle(.caption)
                     }
                 }
-                .foregroundStyle(.white)
+                // Redesign: the accent pill (a quiet one once installed); the brand red only says it failed.
+                .foregroundStyle(installed ? Theme.accent : (failed ? Color.white : Theme.onAccent))
                 .frame(width: 76, height: 32)
-                .background(installed ? AnyShapeStyle(Theme.control2) : AnyShapeStyle(failed ? Theme.redWash : Theme.red), in: Capsule())
+                .background(PillButtonFace(kind: installed ? .quiet : (failed ? .destructive : .accent)))
             }
             .buttonStyle(FlatPressStyle())
             .accessibilityValue(installed ? "installed" : "none")

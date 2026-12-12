@@ -68,11 +68,11 @@ struct MyBoxView: View {
                     }
                     // Mix: the shelf header size (20/700), the count at the far side in the third text level.
                     HStack(spacing: 8) {
-                        Text(L("قائمتك")).font(Typo.section()).foregroundStyle(Theme.text)
+                        Text(L("قائمتك")).typeStyle(.headline).foregroundStyle(Theme.text)
                             .accessibilityAddTraits(.isHeader)
                         Spacer(minLength: 0)
                         Text("\(items.count)")
-                            .font(.system(size: 15, weight: .semibold))
+                            .font(AppFont.font(15, .semibold))
                             .monospacedDigit()
                             .foregroundStyle(Theme.text3)
                             .contentTransition(.numericText(value: Double(items.count)))
@@ -81,26 +81,11 @@ struct MyBoxView: View {
                     .padding(.horizontal, Theme.pad)
                     .padding(.bottom, -6)
                     if items.isEmpty {
-                        // Mix (library-empty.png): black and white - a white bookmark in a 48 pt dark circle, "قائمتك"
-                        // and one line, on the near-black grouped surface (radius 22, hairline). It had a red cast.
-                        HStack(spacing: 14) {
-                            Image(systemName: "bookmark")
-                                .font(.system(size: 18, weight: .semibold))
-                                .foregroundStyle(Theme.text)
-                                .frame(width: 48, height: 48)
-                                .background(Theme.control2, in: Circle())
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(L("قائمتك")).font(Typo.rowTitle()).foregroundStyle(Theme.text)
-                                Text(L("صندوقك فارغ. أضف أعمالًا من صفحة أي عمل.")).readingFont(13, weight: .medium, relativeTo: .subheadline)
-                                    .foregroundStyle(Theme.text3)
-                                    .lineLimit(2)
-                            }
-                            Spacer(minLength: 0)
-                        }
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 16)
-                        .oledSurface(Theme.Radius.l)
-                        .padding(.horizontal, Theme.pad)
+                        // Stage 2: the shared empty panel of the tab pages, on a glass group.
+                        EmptyPanel(icon: "bookmark", title: L("قائمتك"),
+                                   message: L("صندوقك فارغ. أضف أعمالًا من صفحة أي عمل."))
+                            .groupSurface()
+                            .padding(.horizontal, Theme.pad)
                         .transition(.opacity)
                         .accessibilityElement(children: .combine)
                         .accessibilityIdentifier("mybox.empty")
@@ -130,7 +115,14 @@ struct MyBoxView: View {
             .scrollIndicators(.hidden)
             .scrollsToTopOnReselect(.mybox)
         }
-        .background(Theme.bg.ignoresSafeArea())
+        // Stage 2 (Pear): a soft accent glow at the top of the page for the glass to bend.
+        .background {
+            ZStack {
+                Theme.bg
+                PageGlow()
+            }
+            .ignoresSafeArea()
+        }
         .toolbar(.hidden, for: .navigationBar)
         .screenID("mybox")
         .task { await loadSuggested() }
@@ -344,7 +336,7 @@ struct ContinueCard: View {
                     }
                     // The time left, top corner (leading: the right in Arabic), away from the notch.
                     Text(timeLeft)
-                        .font(.system(size: 13, weight: .bold))
+                        .font(AppFont.font(13, .bold))
                         .foregroundStyle(.white)
                         .shadow(color: .black.opacity(0.7), radius: 3, x: 0, y: 1)
                         .padding(.horizontal, 14)
@@ -396,7 +388,7 @@ struct ContinueCard: View {
                 .accessibilityLabel(L("المزيد"))
                 .accessibilityIdentifier("\(idPrefix)Remove.\(index)")
             }
-            Text(subtitle).font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.text3).lineLimit(1)
+            Text(subtitle).font(AppFont.font(12, .medium)).foregroundStyle(Theme.text3).lineLimit(1)
                 .frame(width: Self.width, alignment: .leading)
         }
     }

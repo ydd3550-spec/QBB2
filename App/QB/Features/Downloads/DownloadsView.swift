@@ -26,29 +26,11 @@ struct DownloadsView: View {
                 DownloadsBanner()
                 // QBB2-24: only this profile's downloads (kids see their own).
                 if shown.isEmpty {
-                    // QBB2-19 (TryBox): one raised card - a ringed download icon, the title and one line.
-                    VStack(spacing: 10) {
-                        Image(systemName: "arrow.down")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(Theme.text2)
-                            .frame(width: 44, height: 44)
-                            .overlay(Circle().strokeBorder(Color.white.opacity(0.18), lineWidth: 1))
-                            .background(Circle().fill(Color.white.opacity(0.04)))
-                            .padding(.bottom, 4)
-                        // Mix: empty-state titles are title2 (22/700).
-                        Text(L("لا توجد تنزيلات بعد")).font(Typo.title2()).foregroundStyle(Theme.text)
-                            .multilineTextAlignment(.center)
-                        Text(L("نزّل من صفحة أي فيلم أو حلقة."))
-                            .readingFont(13, weight: .medium, relativeTo: .subheadline).foregroundStyle(Theme.text3)
-                            .multilineTextAlignment(.center)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 26)
-                    .padding(.horizontal, 20)
-                    // Mix: the near-black grouped surface, radius 22, hairline.
-                    .oledSurface(Theme.Radius.l)
-                    .padding(.horizontal, Theme.pad)
+                    // Stage 2: the shared empty panel of the tab pages, on a glass group.
+                    EmptyPanel(icon: "arrow.down.to.line", title: L("لا توجد تنزيلات بعد"),
+                               message: L("نزّل من صفحة أي فيلم أو حلقة."))
+                        .groupSurface()
+                        .padding(.horizontal, Theme.pad)
                     .padding(.top, 20)
                     .riseIn(0)
                     .accessibilityElement(children: .combine)
@@ -57,15 +39,22 @@ struct DownloadsView: View {
                     storage
                     FreeSpaceButton()
                     // QBB2-25: rows are built as they come on screen (long lists of episodes).
-                    // Mix (downloads.png): a calm flat list - no tiles, rows 12 pt apart.
-                    LazyVStack(spacing: Theme.Space.s1h) {
+                    // Stage 2 (Pear / Apple TV): the rows sit in one glass group, hairlines between them.
+                    LazyVStack(spacing: 0) {
                         ForEach(Array(shown.enumerated()), id: \.element.id) { i, r in
-                            DownloadRow(record: r, index: i, shakes: shakes[r.id] ?? 0,
-                                        onPlay: { play(r) }, onAction: { act(r) },
-                                        onCancel: { withAnimation(Motion.open) { downloads.cancel(r.id) } })
-                                .transition(.opacity)
+                            VStack(spacing: 0) {
+                                if i > 0 { ListDivider(inset: Theme.Space.s1h + 128 + 12) }
+                                DownloadRow(record: r, index: i, shakes: shakes[r.id] ?? 0,
+                                            onPlay: { play(r) }, onAction: { act(r) },
+                                            onCancel: { withAnimation(Motion.open) { downloads.cancel(r.id) } })
+                                    .padding(.horizontal, Theme.Space.s1h)
+                                    .padding(.vertical, Theme.Space.xs)
+                            }
+                            .transition(.opacity)
                         }
                     }
+                    .padding(.vertical, Theme.Space.xs)
+                    .groupSurface()
                     .padding(.horizontal, Theme.pad)
                     .animation(Motion.open, value: shown.map(\.id))
                 }
@@ -94,19 +83,19 @@ struct DownloadsView: View {
             .readingFont(13, weight: .medium, relativeTo: .subheadline)
             .foregroundStyle(Theme.text2)
             .monospacedDigit()
-            // Mix: the app's share of the space is the red accent on a white 14 % track.
+            // The app's share of the space is the accent on a quiet track.
             GeometryReader { g in
                 ZStack(alignment: .leading) {
-                    Capsule().fill(Color.white.opacity(0.14))
+                    Capsule().fill(Theme.control)
                     Capsule().fill(Theme.accent).frame(width: max(4, g.size.width * min(1, fraction)))
                 }
             }
             .frame(height: 6)
             .environment(\.layoutDirection, .leftToRight)
         }
-        // Mix: the storage line sits in one near-black card (radius 22, hairline).
+        // Stage 2: the storage line sits in one glass group.
         .padding(Theme.Space.s2h)
-        .oledSurface(Theme.Radius.l)
+        .groupSurface()
         .padding(.horizontal, Theme.pad)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("downloads.storage")
@@ -208,7 +197,6 @@ struct DownloadRow: View {
                         RemoteImage(path: record.item.backdropPath ?? record.item.posterPath,
                                     kind: record.item.backdropPath == nil ? .poster : .backdrop, width: CGFloat(128), height: CGFloat(72))
                             .frame(width: 128, height: 72)
-                            .background(Theme.placeholder)
                         if record.item.backdropPath != nil {
                             TitleLogo(item: record.item, width: CGFloat(76), height: CGFloat(26)).padding(5)
                         }
@@ -223,25 +211,23 @@ struct DownloadRow: View {
                                 .overlay(Circle().strokeBorder(Color.white, lineWidth: 1.5))
                         }
                     }
-                    .frame(width: 128, height: 72)
-                    // Mix: content radius s (10) with the hairline edge.
-                    .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.s, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: Theme.Radius.s, style: .continuous).strokeBorder(Theme.hairline, lineWidth: Theme.hair))
+                    // Stage 2: the one image frame (radius s, hairline edge, placeholder under it).
+                    .imageFrame(width: 128, height: 72, radius: Theme.Radius.s)
                     VStack(alignment: .leading, spacing: 4) {
                         Text(record.item.title).readingFont(15, weight: .semibold, relativeTo: .body).foregroundStyle(Theme.text).lineLimit(1)
                         if !detail.isEmpty {
                             Text(detail).readingFont(13, weight: .medium, relativeTo: .subheadline).foregroundStyle(Theme.text2).lineLimit(1)
                         }
                         Text(status)
-                            .font(Typo.secondary())
-                            .foregroundStyle(Theme.text3)
+                            .typeStyle(.footnote)
+                            .foregroundStyle(record.state == .stopped ? Theme.red : Theme.text3)
                             .monospacedDigit()
                             .lineLimit(1)
                             .contentTransition(.numericText())
                         // Same height in every state so the row never grows or shrinks.
                         GeometryReader { g in
                             ZStack(alignment: .leading) {
-                                Capsule().fill(Color.white.opacity(0.18))
+                                Capsule().fill(Theme.control)
                                 Capsule().fill(Theme.accent).frame(width: max(3, g.size.width * record.fraction))
                                     .animation(.linear(duration: 0.5), value: record.fraction)
                             }
@@ -268,7 +254,7 @@ struct DownloadRow: View {
                         DownloadRing(state: record.state, fraction: record.fraction, size: 22)
                     }
                 }
-                    .foregroundStyle(.white)
+                    .foregroundStyle(record.state == .done ? Theme.text : Theme.accent)
                     .frame(width: 40, height: 40)
                     .liquidGlass(Circle())
                     .frame(width: 44, height: 44)
@@ -297,7 +283,6 @@ struct DownloadRow: View {
                 .accessibilityIdentifier("downloads.cancel.\(index)")
             }
         }
-        // Mix: a flat row on the page (no tile behind it).
         .padding(.vertical, Theme.Space.half)
     }
 }

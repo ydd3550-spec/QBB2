@@ -9,23 +9,19 @@ struct SubtitleServicesSection: View {
     @State private var open = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.headerGap) {
-            Text(L("خدمات الترجمة"))
-                .font(Typo.section())
-                .foregroundStyle(Theme.text)
-                .padding(.horizontal, Theme.pad)
-            VStack(spacing: 0) {
+        // Redesign stage 2: one Pear glass group - the accent icon and the title inside the card, the note under it.
+        GlassGroup(title: L("خدمات الترجمة"), icon: "captions.bubble", footer: L("ترجمات عربية أكثر، خاصة التركي. المفتاح مجاني.")) {
                 SubSourceRow(connected: store.subsourceConnected, expanded: open) {
                     // QBB2-19 (Liquid Glass UI Accordion): the row grows into a glass card on a spring.
                     withAnimation(open ? GlassMotion.fold : GlassMotion.pour) { open.toggle() }
                 }
-                Rectangle().fill(Theme.hairline).frame(height: Theme.hair).padding(.leading, 66)
+                ListDivider(inset: 68)
                 HStack(spacing: 12) {
                     ServiceLogo(url: nil, letter: "O", size: 40, on: true)
                     Text("OpenSubtitles").readingFont(15, weight: .semibold, relativeTo: .body).foregroundStyle(Theme.text).lineLimit(1)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     Text(L("يعمل تلقائيًا"))
-                        .font(.system(size: 12, weight: .bold))
+                        .typeStyle(.caption)
                         .foregroundStyle(Theme.text2)
                         .padding(.horizontal, 10)
                         .frame(height: 24)
@@ -33,26 +29,16 @@ struct SubtitleServicesSection: View {
                         .lineLimit(1)
                         .fixedSize()
                 }
-                .padding(.horizontal, 14)
-                .frame(minHeight: 54)
+                .padding(.horizontal, Theme.Space.s2)
+                .frame(minHeight: 58)
+                .padding(.bottom, Theme.Space.xs)
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("subsvc.row.opensubtitles")
-            }
-            .oledSurface(18)
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .padding(.horizontal, Theme.pad)
-            Text(L("ترجمات عربية أكثر، خاصة التركي. المفتاح مجاني."))
-                .font(Typo.caption())
-                .foregroundStyle(Theme.text3)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, Theme.pad)
         }
+        .padding(.horizontal, Theme.pad)
         .screenID("sources.subtitles")
     }
 }
-
-/// The red of "اتصال" (as on the debrid rows).
-private let connectRed = Color(red: 0.89, green: 0.11, blue: 0.16)
 
 private struct SubSourceRow: View {
     let connected: Bool
@@ -76,11 +62,12 @@ private struct SubSourceRow: View {
                     Text("SubSource").readingFont(15, weight: .semibold, relativeTo: .body).foregroundStyle(Theme.text).lineLimit(1)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     Text(connected ? L("متصل") : L("غير متصل"))
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(connected ? Color.black : Theme.text2)
+                        .typeStyle(.caption)
+                        .foregroundStyle(connected ? Theme.onAccent : Theme.text2)
                         .padding(.horizontal, 10)
                         .frame(height: 24)
-                        .background(connected ? Color.white : Color.clear, in: Capsule())
+                        // Redesign: "connected" is the accent (it was white).
+                        .background(connected ? Theme.accent : Color.clear, in: Capsule())
                         // QBB2-19 (Liquid Glass UI Badge): the "not connected" chip is a small glass badge on iOS 26.
                         .glassBadge(Capsule()) { Capsule().fill(Color.white.opacity(connected ? 0 : 0.10)) }
                         .lineLimit(1)
@@ -91,8 +78,8 @@ private struct SubSourceRow: View {
                         .foregroundStyle(Theme.text3)
                         .rotationEffect(.degrees(expanded ? 180 : 0))
                 }
-                .padding(.horizontal, 14)
-                .frame(minHeight: 54)
+                .padding(.horizontal, Theme.Space.s2)
+                .frame(minHeight: 58)
                 .contentShape(Rectangle())
             }
             .buttonStyle(FlatPressStyle())
@@ -101,8 +88,8 @@ private struct SubSourceRow: View {
 
             if expanded {
                 details
-                    .padding(.horizontal, 14)
-                    .padding(.bottom, 10)
+                    .padding(.horizontal, Theme.Space.s2)
+                    .padding(.bottom, Theme.Space.md)
                     .transition(.accordionContent)
             }
         }
@@ -118,7 +105,7 @@ private struct SubSourceRow: View {
                 HStack(spacing: 6) {
                     HStack(spacing: 8) {
                         SecureField("", text: $key, prompt: Text(L("الصق مفتاح الـ API هنا")).foregroundColor(Theme.text3))
-                            .font(.system(size: 15, weight: .medium))
+                            .font(AppFont.font(15, .medium))
                             .foregroundStyle(Theme.text)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
@@ -165,9 +152,9 @@ private struct SubSourceRow: View {
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "questionmark.circle").font(.system(size: 13, weight: .semibold))
-                    Text(L("أين أجد مفتاحي؟")).font(.system(size: 13, weight: .semibold))
+                    Text(L("أين أجد مفتاحي؟")).typeStyle(.footnote)
                 }
-                .foregroundStyle(Theme.text2)
+                .foregroundStyle(Theme.accent)
                 .frame(minHeight: 32)
                 .contentShape(Rectangle())
             }
@@ -180,7 +167,7 @@ private struct SubSourceRow: View {
         return Button { connect() } label: {
             ZStack {
                 if busy {
-                    RingSpinner(dark: false)
+                    RingSpinner(dark: ThemeStore.shared.accent.onColor == .black)
                 } else if let answer, answer != .connected {
                     Text(answer == .wrongKey ? L("المفتاح غير صحيح") : L("ما وصلنا للخدمة، جرّب بعد شوي"))
                         .font(Typo.button())
@@ -190,10 +177,11 @@ private struct SubSourceRow: View {
                     Text(L("اتصال")).font(Typo.button())
                 }
             }
-            .foregroundStyle(Color.white)
+            // Redesign: the accent capsule (it was a fixed red; red now means errors and destructive only).
+            .foregroundStyle(Theme.onAccent)
             .frame(maxWidth: .infinity)
-            .frame(height: 40)
-            .background(connectRed, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+            .frame(height: Theme.tapMin)
+            .background(Theme.accent, in: Capsule())
             .animation(Motion.fade, value: busy)
         }
         .buttonStyle(FlatPressStyle())
@@ -220,11 +208,11 @@ private struct SubSourceRow: View {
         } label: {
             Text(confirmingDisconnect ? L("اضغط مرة ثانية لقطع الاتصال") : L("قطع الاتصال"))
                 .font(Typo.button())
-                .foregroundStyle(confirmingDisconnect ? Color.black : Color.white)
+                .foregroundStyle(Color.white)
                 .frame(maxWidth: .infinity)
-                .frame(height: 40)
-                .background(confirmingDisconnect ? Color.white : Color.white.opacity(0.12),
-                            in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                .frame(height: Theme.tapMin)
+                // Destructive: the brand red once it asks; a quiet capsule before.
+                .background(confirmingDisconnect ? Theme.red : Theme.control, in: Capsule())
         }
         .buttonStyle(FlatPressStyle(haptic: false))
         .accessibilityIdentifier("subsvc.disconnect.subsource")
