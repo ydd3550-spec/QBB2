@@ -218,6 +218,7 @@ struct HeroCarousel: View {
                     let y = proxy.frame(in: .scrollView(axis: .vertical)).minY
                     return content.opacity(Double(max(0, min(1, (y - 40) / 180))))
                 }
+        }
         .frame(width: w, height: h)
         .clipShape(Self.shape)
         .accessibilityHidden(!current)
