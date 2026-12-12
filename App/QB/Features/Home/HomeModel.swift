@@ -59,34 +59,91 @@ final class HomeModel: ObservableObject {
         }
         specs = list
         seen = log.openedIDs.union(saved.map(\.id))
-        // Paint instantly from the cache, before the first frame.
+        // Paint from the cache first. Perf (redesign): the disk read and the JSON decode run off the main thread
+        // (they ran here, on the main thread, before the first frame); the cached lists land a frame or two later.
         let (endpoint, kind) = feed.hero
-        if let cached = tmdb.cachedItems(endpoint, kind: kind) { hero = Self.heroPick(cached) }
-        for item in hero { if let art = tmdb.cachedArt(item.kind, item.tmdbID) { heroArt[item.id] = art } }
-        for spec in specs.prefix(3) where spec.endpointBacked {
-            if let cached = tmdb.cachedItems(spec.endpoint, kind: spec.kind), !cached.isEmpty { rows[spec.id] = .loaded(cached) }
+        let firstRows: [CacheRow] = specs.prefix(3).filter(\.endpointBacked).map { CacheRow(id: $0.id, endpoint: $0.endpoint, kind: $0.kind) }
+        let client = tmdb
+        Task { [weak self] in
+            let snapshot = await Task.detached(priority: .userInitiated) {
+                HomeModel.readCache(client, heroEndpoint: endpoint, heroKind: kind, rows: firstRows)
+            }.value
+            self?.paint(snapshot)
         }
-        if let p = tmdb.cachedPlatforms() { platforms = PlatformList.unique(p) }
-        for k in [MediaKind.movie, .tv] { if let g = tmdb.cachedGenres(k) { genres[k] = g } }
+    }
+
+    /// One row to read from the cache (Sendable, so it can cross to the background read).
+    private struct CacheRow: Sendable {
+        let id: String
+        let endpoint: Endpoint
+        let kind: MediaKind?
+    }
+
+    /// What the cache held for the first paint, read and decoded off the main thread.
+    private struct CacheSnapshot: Sendable {
+        var hero: [MediaItem] = []
+        var art: [String: HeroArt] = [:]
+        var rows: [String: [MediaItem]] = [:]
+        var platforms: [Platform]? = nil
+        var genres: [MediaKind: [Genre]] = [:]
+    }
+
+    private nonisolated static func readCache(_ tmdb: TMDBClient, heroEndpoint: Endpoint, heroKind: MediaKind?,
+                                              rows: [CacheRow]) -> CacheSnapshot {
+        var s = CacheSnapshot()
+        if let cached = tmdb.cachedItems(heroEndpoint, kind: heroKind) { s.hero = heroPick(cached) }
+        for item in s.hero { if let art = tmdb.cachedArt(item.kind, item.tmdbID) { s.art[item.id] = art } }
+        for row in rows {
+            if let cached = tmdb.cachedItems(row.endpoint, kind: row.kind), !cached.isEmpty { s.rows[row.id] = cached }
+        }
+        s.platforms = tmdb.cachedPlatforms()
+        for k in [MediaKind.movie, .tv] { if let g = tmdb.cachedGenres(k) { s.genres[k] = g } }
+        return s
+    }
+
+    /// Paints the cached snapshot, never over anything a load already put there.
+    private func paint(_ c: CacheSnapshot) {
+        if hero.isEmpty, !c.hero.isEmpty { hero = c.hero }
+        for (id, art) in c.art where heroArt[id] == nil { heroArt[id] = art }
+        for (id, items) in c.rows where rows[id] == nil { rows[id] = .loaded(items) }
+        if platforms.isEmpty, let p = c.platforms { platforms = PlatformList.unique(p) }
+        for (k, g) in c.genres where genres[k] == nil { genres[k] = g }
+    }
+
+    /// A row's cached list, read and decoded off the main thread.
+    private func cachedOffMain(_ spec: RowSpec) async -> [MediaItem]? {
+        let client = tmdb, endpoint = spec.endpoint, kind = spec.kind
+        return await Task.detached(priority: .userInitiated) { client.cachedItems(endpoint, kind: kind) }.value
     }
 
     func attach(_ memory: SearchMemory) { self.memory = memory }
 
-    /// The cached list a row showed before its own load answered, read once per row: the body asks for the state on
-    /// every redraw, and reading the disk cache and decoding JSON there ran on the main thread while scrolling.
-    private var peeked: [String: [MediaItem]] = [:]
+    /// The cached list a row shows before its own load answers, looked up once per row. Perf (redesign): the body
+    /// asks for the state on every redraw, and the disk read and JSON decode used to run right here on the main
+    /// thread while scrolling; now the first ask starts a background read, the row shows its skeleton meanwhile,
+    /// and the cached list is put into `rows` (which redraws the row) when it lands.
+    private var peeking: Set<String> = []
     private var peekMissed: Set<String> = []
 
     func state(_ spec: RowSpec) -> RowState {
         if let s = rows[spec.id] { return s }
-        if let p = peeked[spec.id] { return .loaded(p) }
-        if peekMissed.contains(spec.id) { return .loading }
-        if let cached = tmdb.cachedItems(spec.endpoint, kind: spec.kind), !cached.isEmpty {
-            peeked[spec.id] = cached
-            return .loaded(cached)
-        }
-        peekMissed.insert(spec.id)
+        if !peekMissed.contains(spec.id) && !peeking.contains(spec.id) { peek(spec) }
         return .loading
+    }
+
+    private func peek(_ spec: RowSpec) {
+        let id = spec.id
+        peeking.insert(id)
+        Task { [weak self] in
+            guard let self else { return }
+            let cached = await self.cachedOffMain(spec)
+            self.peeking.remove(id)
+            if let cached, !cached.isEmpty {
+                if self.rows[id] == nil { self.rows[id] = .loaded(cached) }
+            } else {
+                self.peekMissed.insert(id)
+            }
+        }
     }
 
     /// The cards a row shows: each title once per screen (hero, mood row and rows in screen order), titles he
@@ -148,7 +205,7 @@ final class HomeModel: ObservableObject {
     }
 
     /// Titles with a backdrop and a poster, best first, at most 6.
-    static func heroPick(_ items: [MediaItem]) -> [MediaItem] {
+    nonisolated static func heroPick(_ items: [MediaItem]) -> [MediaItem] {
         Array(items.filter { $0.backdropPath != nil && $0.posterPath != nil }.prefix(6))
     }
 
@@ -188,8 +245,8 @@ final class HomeModel: ObservableObject {
         case .genreTiles:
             if let k = spec.kind { let g = await tmdb.genres(k); if !g.isEmpty { genres[k] = g } }
         default:
-            if case .some(.loaded) = rows[spec.id] {} else if let cached = tmdb.cachedItems(spec.endpoint, kind: spec.kind), !cached.isEmpty {
-                rows[spec.id] = .loaded(cached)
+            if case .some(.loaded) = rows[spec.id] {} else if let cached = await cachedOffMain(spec), !cached.isEmpty {
+                if case .some(.loaded) = rows[spec.id] {} else { rows[spec.id] = .loaded(cached) }
             }
             do {
                 let items = try await Self.retrying { [tmdb] in
@@ -262,9 +319,11 @@ final class HomeModel: ObservableObject {
         let first = items.prefix(6)
         switch spec.style {
         case .wide, .logoWide, .seriesWide, .featured:
-            let px = max(1280, Screen.pixels(RowMetrics.wide))
-            let urls = first.compactMap { TMDBImage.url($0.backdropPath, .backdrop, pixelWidth: px) }
-            ImagePipeline.shared.prefetch(urls, pixel: Screen.pixels(RowMetrics.wide))
+            // The exact file and decode size the card asks for (RemoteImage .row picks the smallest served width).
+            let w = spec.style == .logoWide ? RowMetrics.logoWide : RowMetrics.wide
+            let plans = first.map { RemoteImage.plan(path: $0.backdropPath, kind: .backdrop, width: w, height: (w * 9 / 16).rounded(), quality: .row) }
+            let urls = plans.compactMap(\.url)
+            if let px = plans.first?.pixel { ImagePipeline.shared.prefetch(urls, pixel: px) }
         case .poster, .top10, .bigPoster, .upcoming:
             let w = (spec.style == .bigPoster || spec.style == .upcoming) ? RowMetrics.bigPoster : RowMetrics.poster
             let urls = first.compactMap { TMDBImage.url($0.posterPath, .poster, pixelWidth: Screen.pixels(w)) }
