@@ -67,7 +67,7 @@ struct RouteView: View {
 
 /// QBB2-33: the four tabs live in the system TabView, so iOS 26 draws its own Liquid Glass tab bar (the glass pill
 /// with the round lens that magnifies the icons and slides / stretches under the finger, as in WhatsApp). No custom
-/// bar, background, overlay or tint on it any more. Each tab keeps its own navigation stack and scroll position.
+/// bar, background or overlay on it; the accent tints it. Each tab keeps its own navigation stack and scroll position.
 struct RootView: View {
     @EnvironmentObject private var app: AppState
     @ObservedObject private var cards = CardStack.shared
@@ -98,9 +98,13 @@ struct RootView: View {
             Theme.bg.ignoresSafeArea()
             // The system order follows the layout direction, so in Arabic the first tab (الرئيسية) sits on the right,
             // as before. A Kids profile has no search tab (ProfileManager.tabs).
+            // Redesign (iOS 26 Liquid Glass tab style, as in Pear and the Apple TV app): the search tab takes the
+            // system search role, so iOS draws it as its own round glass button at the end of the bar; the other
+            // tabs keep their order in the glass pill. The bar shrinks to its icons while scrolling down and comes
+            // back on the way up. It is tinted with the accent (AppAppearance), nothing custom is drawn on it.
             TabView(selection: tabSelection) {
                 ForEach(ProfileManager.shared.tabs) { tab in
-                    Tab(value: tab) {
+                    Tab(value: tab, role: tab == .search ? TabRole.search : nil) {
                         TabRoot(tab: tab)
                     } label: {
                         Label(tab.title, systemImage: tab.icon)
@@ -108,6 +112,7 @@ struct RootView: View {
                     }
                 }
             }
+            .tabBarMinimizeBehavior(.onScrollDown)
             // Behind a card the screen stays exactly as it is (full size, still); the card slides over it (and over
             // the system tab bar). It is hidden from VoiceOver and UI queries while covered (the card is modal).
             .allowsHitTesting(!covered)
