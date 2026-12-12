@@ -142,29 +142,34 @@ struct DownloadPicker: View {
     }
 
     /// No file in his add-ons (or they did not answer): one line and a retry.
-    @ViewBuilder
+    /// No file in his add-ons (or they did not answer): one line and a retry, in their own stack with room between
+    /// them (the retry sat over the bottom of the line).
     private var noSources: some View {
-        Text(L("لا توجد مصادر لهذا العنوان في إضافاتك"))
-            .readingFont(13, weight: .medium, relativeTo: .subheadline)
-            .foregroundStyle(Theme.text2)
-            .padding(.top, 12)
-            .accessibilityIdentifier("download.none")
-        // QBB2-25: a slow add-on or a dropped connection: ask again from here.
-        Button {
-            Haptics.tick()
-            self.rows = nil
-            searchRound += 1
-        } label: {
-            Label(L("إعادة المحاولة"), systemImage: "arrow.clockwise")
-                .font(.system(size: 13, weight: .bold))
-                .foregroundStyle(.white)
-                .padding(.horizontal, 14)
-                .frame(height: 34)
-                .background(Color.white.opacity(0.1), in: Capsule())
-                .contentShape(Capsule())
+        VStack(alignment: .leading, spacing: 14) {
+            Text(L("لا توجد مصادر لهذا العنوان في إضافاتك"))
+                .readingFont(13, weight: .medium, relativeTo: .subheadline)
+                .foregroundStyle(Theme.text2)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("download.none")
+            // QBB2-25: a slow add-on or a dropped connection: ask again from here.
+            Button {
+                Haptics.tick()
+                self.rows = nil
+                searchRound += 1
+            } label: {
+                Label(L("إعادة المحاولة"), systemImage: "arrow.clockwise")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 14)
+                    .frame(height: 34)
+                    .background(Color.white.opacity(0.1), in: Capsule())
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(FlatPressStyle(haptic: false))
+            .accessibilityIdentifier("download.retry")
         }
-        .buttonStyle(FlatPressStyle(haptic: false))
-        .accessibilityIdentifier("download.retry")
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.top, 16)
     }
 
     private var subtitlesRow: some View {
