@@ -31,6 +31,8 @@ targets:
     type: application
     platform: iOS
     sources:
+      # Redesign: App/QB/Resources/Fonts holds IBM Plex Sans Arabic (SIL OFL 1.1, from google/fonts ofl/ibmplexsansarabic);
+      # the .ttf files are copied as bundle resources from this source path and registered by UIAppFonts in Info.plist.
       - path: App/QB
         excludes:
           - "**/*.md"

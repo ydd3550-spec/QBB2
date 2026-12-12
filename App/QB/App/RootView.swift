@@ -150,6 +150,7 @@ struct RootView: View {
                 .environment(\.layoutDirection, app.language.direction)
                 .environment(\.locale, app.language.locale)
                 .preferredColorScheme(.dark)
+                .appAppearance()
                 // QBB2-21: see-through cover, so a swipe down shows the app behind the page as it follows the finger.
                 .presentationBackground(.clear)
         }
@@ -178,6 +179,7 @@ struct RootView: View {
                 .environment(\.layoutDirection, app.language.direction)
                 .environment(\.locale, app.language.locale)
                 .preferredColorScheme(.dark)
+                .appAppearance()
         }
         .onAppear {
             Haptics.prepare()

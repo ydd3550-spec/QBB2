@@ -17,7 +17,8 @@ struct QBApp: App {
                 .environment(\.layoutDirection, app.language.direction)
                 .environment(\.locale, app.language.locale)
                 .preferredColorScheme(.dark)
-                .tint(.white)
+                // Redesign: the user's accent colour tints the system controls, live (Appearance.swift).
+                .appAppearance()
                 // QBB2-15: reading text grows with the phone's text size, never past this (buttons stay fixed).
                 .dynamicTypeSize(...DynamicTypeSize.xxLarge)
                 .id(app.language)
@@ -32,7 +33,7 @@ struct QBApp: App {
                         .environment(\.layoutDirection, app.language.direction)
                         .environment(\.locale, app.language.locale)
                         .preferredColorScheme(.dark)
-                        .tint(.white)
+                        .appAppearance()
                         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
                         .id(app.language)
                         // QBB2-21: a see-through cover, so while the page follows a swipe down the app shows behind

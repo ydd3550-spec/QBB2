@@ -29,6 +29,20 @@ enum Motion {
     /// True when the system setting is on, or when a UI test asks for it (QB_REDUCE_MOTION=1).
     static let forcedReduce = ProcessInfo.processInfo.environment["QB_REDUCE_MOTION"] == "1"
     static var reduceMotion: Bool { forcedReduce || UIAccessibility.isReduceMotionEnabled }
+    /// The phone is in Low Power Mode (live: views that read it redraw when it changes; see ThemeStore).
+    static var lowPower: Bool { ThemeStore.shared.lowPower }
+    /// Heavy, decorative motion (sheens, parallax, the hero's colour wash fading, logo wipes, trailers) runs only
+    /// with Reduce Motion off and Low Power off; otherwise those things sit still in their final state.
+    static var heavyAllowed: Bool { !reduceMotion && !lowPower }
+
+    /// Named curves (the motion tokens): `standard` for anything that moves into place, `emphasized` for reveals,
+    /// `exit` for things leaving, `wash` for slow colour changes behind content.
+    enum Curve {
+        static func standard(_ d: Double = Duration.fast) -> Animation { .timingCurve(0.22, 1, 0.36, 1, duration: d) }
+        static func emphasized(_ d: Double = Duration.verySlow) -> Animation { .timingCurve(0.16, 1, 0.3, 1, duration: d) }
+        static func exit(_ d: Double = Duration.quick) -> Animation { .timingCurve(0.4, 0, 1, 1, duration: d) }
+        static let wash = Animation.easeInOut(duration: 0.6)
+    }
 
     static let fade = Animation.easeInOut(duration: Duration.quick)
     static let quickFade = Animation.easeOut(duration: Duration.quick)
@@ -269,7 +283,7 @@ struct Shimmer: ViewModifier {
     func body(content: Content) -> some View {
         content
             .overlay {
-                if !Motion.reduceMotion {
+                if Motion.heavyAllowed {
                     GeometryReader { g in
                         let w = max(g.size.width, 1)
                         LinearGradient(colors: [.clear, Color.white.opacity(0.07), .clear], startPoint: .leading, endPoint: .trailing)
@@ -280,7 +294,7 @@ struct Shimmer: ViewModifier {
                 }
             }
             .onAppear {
-                guard !Motion.reduceMotion else { return }
+                guard Motion.heavyAllowed else { return }
                 phase = 0
                 // Two soft sweeps, then the skeleton rests: a sheen that never stops keeps the main thread
                 // redrawing every frame (on slower devices it starved the page loading behind it). The first sweep
@@ -302,7 +316,7 @@ private struct SheenOnce: ViewModifier {
     func body(content: Content) -> some View {
         content
             .overlay {
-                if !Motion.reduceMotion {
+                if Motion.heavyAllowed {
                     GeometryReader { g in
                         LinearGradient(colors: [.clear, Color.white.opacity(0.22), .clear], startPoint: .leading, endPoint: .trailing)
                             .frame(width: g.size.width * 0.5, height: g.size.height)
@@ -313,7 +327,7 @@ private struct SheenOnce: ViewModifier {
                 }
             }
             .onAppear {
-                guard !Motion.reduceMotion else { return }
+                guard Motion.heavyAllowed else { return }
                 x = -0.6
                 withAnimation(.easeInOut(duration: 0.9).delay(0.15)) { x = 1.1 }
             }

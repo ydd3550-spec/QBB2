@@ -1,100 +1,120 @@
 import SwiftUI
 
-/// Mix design language (design/styles/mix/STYLE.md + tokens.css, 2026-12-12): black and white base, the brand red
-/// #C8183F (pressed edge #B00828) only for small accents (selected tab lens, progress bars, tab underlines,
-/// on-switches, download ring); every other colour comes from posters and photos. One type scale, one 4 pt spacing
-/// scale, one radius hierarchy (content small, containers medium, controls capsule), one glass material.
+/// mov design system (2026-12, "Glass" redesign, stage 1). One token set for the whole app:
 ///
-/// Earlier notes - Design tokens (DESIGN.md, 2026-12-01): BLACK AND WHITE ONLY. True black base, layered neutral greys for
-/// depth, white text and white accents. No hue anywhere in the interface; only posters, photos and trailers
-/// keep their own colors.
+/// - **Colour**: a pure black page (OLED), near-black raised surfaces, white text in three levels, and ONE accent
+///   colour the user picks (white by default; red, gold, blue, purple or green). Every accent use reads
+///   `Theme.accent` / `Theme.onAccent`, which follow the choice live (see `ThemeStore`, Appearance.swift). The brand
+///   red stays as a fixed colour for errors, destructive actions and "live" marks only.
+/// - **Type**: one scale of roles (`TypeRole`, display 34 → badge 10) in the bundled IBM Plex Sans Arabic or the
+///   system font, the user's choice (`AppFont`); `Typo` keeps the older call sites.
+/// - **Spacing**: a 4 pt grid (`Theme.Space`), 20 pt page margins, 28 pt between shelves.
+/// - **Radii**: continuous corners, content small (posters 10), containers medium (cards 14, groups 22), controls
+///   capsule (`Theme.Radius`).
+/// - **Shadows**: three named depths (`Theme.Shadow`), used sparingly (never per cell in a scrolling row).
+/// - **Glass**: iOS 26 Liquid Glass on floating chrome (nav, tab bar, profile button, controls over pictures,
+///   player controls) in a few named styles (`GlassStyle`, Appearance.swift). One switch ("تقليل الزجاج") swaps
+///   every glass surface for a solid one.
+/// - **Motion**: springs and curves in `Motion` (Motion.swift); heavy animations stop with Reduce Motion or Low Power.
 enum Theme {
-    /// QBB2-26 (OLED): the page is pure black #000000 (pixels off on OLED); QBB2-19 had a #0A0A0C charcoal.
-    static let bg = Color.black
-    /// QBB2-26 (OLED): raised surfaces - cards, empty tiles, panels - near-black #0E0E10 with a hairline edge
-    /// (`oledSurface`), never a grey block (QBB2-19 had #1D1D1D).
-    static let raised = Color(red: 14 / 255, green: 14 / 255, blue: 16 / 255)
-    /// The accent is white (selected states, indicators, rings); content on it is black.
-    static let accent = Color.white
-    static let onAccent = Color.black
-    /// Light grey for the second stop of accent gradients.
-    static let accentSoft = Color(white: 0.82)
-    static let text = Color.white
-    /// QBB2-17 (TryBox look): the one brand red - the selected tab pill, progress bars, tab underlines and the
-    /// add / setup pill buttons. Everything else stays black, greys and white.
-    /// QBB2-19 (TryBox, sampled): a saturated crimson #C8183F, always solid (never faded with opacity).
-    static let red = Color(red: 200 / 255, green: 24 / 255, blue: 63 / 255)
-    /// The darker edge of the red (#B00828), for a pressed or bottom edge.
-    static let redDeep = Color(red: 176 / 255, green: 8 / 255, blue: 40 / 255)
-    /// QBB2-19 (TryBox): the solid dark grey of secondary buttons and unselected chips / segments (#2C2D2F),
-    /// white text on it, no opacity.
-    /// QBB2-26 (OLED): one step above the cards (#1A1A1D) so a secondary control still reads on pure black.
-    static let control2 = Color(red: 26 / 255, green: 26 / 255, blue: 29 / 255)
-    /// Mix: the fill of the ⋯ button in a continue card's notch (#1C1C1E).
-    static let control2Notch = Color(red: 28 / 255, green: 28 / 255, blue: 30 / 255)
-    /// A dark red wash behind red icons and the sign-out style buttons.
-    /// QBB2-19: solid (the red mixed into the page colour), not a see-through red.
-    static let redWash = Color(red: 36 / 255, green: 8 / 255, blue: 16 / 255)
-    /// QBB2-26 text hierarchy on OLED black. Audit 12: the third level was 45 % (4.4:1 on black, under WCAG AA for
-    /// small text); it is 55 % now (6.3:1 on black, 6.0:1 on `control2`). The second level is 72 % (10.6:1).
-    static let text2 = Color.white.opacity(0.72)
-    static let text3 = Color.white.opacity(0.55)
+    // MARK: Colour - page and surfaces
 
-    /// Layered surfaces, the website's values (styles.css): --surface #121212, --surface-2 #1C1C1E, the window
-    /// surface #141416 (--lg-surface), and #121212 behind every picture frame (.frame).
-    /// QBB2-19: sheets and windows use the page colour (TryBox); glass controls go on top.
+    /// The page: pure black #000000 (pixels off on OLED).
+    static let bg = Color.black
+    /// Raised surfaces (cards, empty tiles, panels): near-black #0E0E10 with a hairline edge (`oledSurface`).
+    static let raised = Color(red: 14 / 255, green: 14 / 255, blue: 16 / 255)
+    /// One step above `raised`: secondary controls and unselected segments (#1A1A1D).
+    static let control2 = Color(red: 26 / 255, green: 26 / 255, blue: 29 / 255)
+    /// The ⋯ button in a continue card's notch (#1C1C1E).
+    static let control2Notch = Color(red: 28 / 255, green: 28 / 255, blue: 30 / 255)
+    /// Picture placeholders one step lighter than the cards (#141416), so a loading poster still shows its box.
+    static let placeholder = Color(red: 20 / 255, green: 20 / 255, blue: 22 / 255)
+    /// The solid surface that stands in for glass when glass is turned off (#1C1C1F, with a hairline rim).
+    static let glassSolid = Color(red: 28 / 255, green: 28 / 255, blue: 31 / 255)
+    /// The same solid surface for large panels (sheets, menus, the player's side panel) (#141417).
+    static let glassSolidStrong = Color(red: 20 / 255, green: 20 / 255, blue: 23 / 255)
+
+    /// Older surface names, all on the same near-black.
     static let layer1 = bg
     static let layer2 = raised
     static let card = raised
     static let cardHigh = raised
-    /// QBB2-26: picture placeholders one step lighter than the cards (#141416) so a loading poster still shows its box.
-    static let placeholder = Color(red: 20 / 255, green: 20 / 255, blue: 22 / 255)
 
-    /// Every grey the website uses (qbb2-web src/styles.css and Glisse), by where it is used there.
-    enum Site {
-        static func rgb(_ r: Double, _ g: Double, _ b: Double, _ a: Double = 1) -> Color {
-            Color(red: r / 255, green: g / 255, blue: b / 255).opacity(a)
-        }
-        /// --surface: frames, rows, segmented wells.
-        static let surface = rgb(14, 14, 16)
-        /// --surface-2: platform tiles, raised chips.
-        static let surface2 = rgb(14, 14, 16)
-        /// --lg-surface: windows (trailer, settings), menus, sheets. QBB2-26: pure black (OLED).
-        static let window = rgb(0, 0, 0)
-        static let windowAlpha = 0.94
-        /// Mix `--glass` (rgb 34 34 36 / 0.56): chips, round buttons, secondary buttons, pills.
-        static let glass = rgb(34, 34, 36, 0.56)
-        /// Mix `--glass-strong` (rgb 20 20 22 / 0.78): the tab bar, menus, the player bar and side panels.
-        static let glassStrong = rgb(20, 20, 22, 0.78)
-        /// Sources page: panels #121214, the link field #1F1F22.
-        static let panel = rgb(14, 14, 16)
-        static let field = rgb(24, 24, 27)
-        /// The paste button inside the link field (one step lighter than the field).
-        static let pasteFill = rgb(44, 44, 46)
-        /// Player: round controls and pills rgb(38 38 40 / 0.72), pressed rgb(80 80 82 / 0.85), lists
-        /// rgb(30 30 32 / 0.9), the sources side panel rgb(24 24 26 / 0.94).
-        static let playerControl = rgb(255, 255, 255, 0.07)
-        static let playerPressed = rgb(80, 80, 82, 0.85)
-        static let playerList = rgb(30, 30, 32, 0.62)
-        static let playerSide = rgb(24, 24, 26, 0.94)
-        /// Rating ring track (white 16%).
-        static let ringTrack = Color.white.opacity(0.16)
-    }
-    /// QBB2-18: lines are one real pixel wide (1/displayScale), never 0.5 pt (1.5 px on a 3x screen, which drew
-    /// a soft, smeared edge); a little more opaque so a 1 px line still reads.
+    // MARK: Colour - text and lines
+
+    static let text = Color.white
+    /// Second text level, 72 % (10.6:1 on black).
+    static let text2 = Color.white.opacity(0.72)
+    /// Third text level, 55 % (6.3:1 on black; WCAG AA for small text).
+    static let text3 = Color.white.opacity(0.55)
+
+    /// Lines are one real pixel wide (1 / display scale).
     static let hairline = Color.white.opacity(0.10)
-    @MainActor static let hair: CGFloat = 1 / max(1, UIScreen.main.scale)
-    static let hairlineStrong = Color.white.opacity(0.28)
-    /// Mix `--hair2`: the stronger 1 px separator (white 18 %).
+    /// The stronger 1 px separator (white 18 %).
     static let hairline2 = Color.white.opacity(0.18)
+    static let hairlineStrong = Color.white.opacity(0.28)
+    @MainActor static let hair: CGFloat = 1 / max(1, UIScreen.main.scale)
+    /// A light fill for quiet controls (white 14 %).
     static let control = Color.white.opacity(0.14)
 
     /// Neutral greys for depth layers (Top 10 extrusion and similar).
     static let depth1 = Color(white: 0.30)
     static let depth2 = Color(white: 0.17)
 
-    /// Mix spacing: a 4 pt grid - 4 · 8 · 12 · 16 · 20 · 24 · 28 · 32 · 40.
+    // MARK: Colour - accent (follows the user's choice live)
+
+    /// The accent: selected states, the primary (Play) button, progress, rings and lines. White by default.
+    /// Reading it inside a view body subscribes that view to the choice, so it redraws the moment it changes.
+    static var accent: Color { ThemeStore.shared.accent.color }
+    /// Text and icons on top of the accent (black on white and gold, white on the darker colours).
+    static var onAccent: Color { ThemeStore.shared.accent.onColor }
+    /// The accent a little softer (second stop of accent gradients, pressed edges).
+    static var accentSoft: Color { accent.opacity(0.82) }
+    /// The accent as a faint wash behind accent icons and selected rows.
+    static var accentWash: Color { accent.opacity(0.16) }
+    /// On-switches: the accent, or the brand red while the accent is white (a white switch reads as off).
+    static var switchTint: Color { ThemeStore.shared.accent == .white ? red : accent }
+
+    // MARK: Colour - brand red (fixed)
+
+    /// The brand red #C8183F: errors, destructive actions and "live" marks. Also one of the accent choices.
+    static let red = Color(red: 200 / 255, green: 24 / 255, blue: 63 / 255)
+    /// Its darker edge (#B00828).
+    static let redDeep = Color(red: 176 / 255, green: 8 / 255, blue: 40 / 255)
+    /// A dark red wash (solid, the red mixed into the page colour).
+    static let redWash = Color(red: 36 / 255, green: 8 / 255, blue: 16 / 255)
+
+    // MARK: Glass
+
+    /// False when the user turned glass off ("تقليل الزجاج"): every glass surface draws its solid stand-in.
+    static var glassOn: Bool { !ThemeStore.shared.reduceGlass }
+
+    /// Every grey the earlier website-based design used, by where it is used. Kept for the screens that still read
+    /// them (Settings, Sources, the player); stage 2 folds them into `GlassStyle`.
+    enum Site {
+        static func rgb(_ r: Double, _ g: Double, _ b: Double, _ a: Double = 1) -> Color {
+            Color(red: r / 255, green: g / 255, blue: b / 255).opacity(a)
+        }
+        static let surface = rgb(14, 14, 16)
+        static let surface2 = rgb(14, 14, 16)
+        static let window = rgb(0, 0, 0)
+        static let windowAlpha = 0.94
+        static let glass = rgb(34, 34, 36, 0.56)
+        static let glassStrong = rgb(20, 20, 22, 0.78)
+        static let panel = rgb(14, 14, 16)
+        static let field = rgb(24, 24, 27)
+        static let pasteFill = rgb(44, 44, 46)
+        static let playerControl = rgb(255, 255, 255, 0.07)
+        static let playerPressed = rgb(80, 80, 82, 0.85)
+        static let playerList = rgb(30, 30, 32, 0.62)
+        static let playerSide = rgb(24, 24, 26, 0.94)
+        static let ringTrack = Color.white.opacity(0.16)
+    }
+
+    // MARK: Spacing (4 pt grid)
+
     enum Space {
+        /// 4 · 8 · 12 · 16 · 20 · 24 · 28 · 32 · 40 · 48 (older names).
         static let half: CGFloat = 4
         static let s1: CGFloat = 8
         static let s1h: CGFloat = 12
@@ -104,36 +124,54 @@ enum Theme {
         static let s3h: CGFloat = 28
         static let s4: CGFloat = 32
         static let s5: CGFloat = 40
+        static let s6: CGFloat = 48
+        /// The same grid by size name.
+        static let xxs: CGFloat = 2
+        static let xs: CGFloat = 4
+        static let sm: CGFloat = 8
+        static let md: CGFloat = 12
+        static let lg: CGFloat = 16
+        static let xl: CGFloat = 20
+        static let xxl: CGFloat = 24
+        static let xxxl: CGFloat = 32
     }
 
-    /// Mix: the page margin is 20 pt on every screen (QBB2-26 had 16).
+    /// The page margin, 20 pt on every screen.
     static let pad: CGFloat = Space.s2h
-    /// Mix: 28 pt between shelves (QBB2-26 had 24).
+    /// 28 pt between shelves.
     static let rowGap: CGFloat = Space.s3h
     static let sectionGap: CGFloat = Space.s3h
-    /// QBB2-26 (compact): 10 pt between posters in every sideways row (was 12).
+    /// 10 pt between posters in every sideways row.
     static let posterGap: CGFloat = 10
-    /// Mix: header circles draw 36 pt inside a 44 pt tap area (QBB2-26 had 32).
+    /// 12 pt between a shelf header and its row.
+    static let headerGap: CGFloat = Space.s1h
+
+    // MARK: Sizes
+
+    /// Header circles draw 36 pt inside a 44 pt tap area.
     static let headerIcon: CGFloat = 36
-    /// QBB2-26 (compact): action pills (Play, List, Download, chips) are 36 pt high.
+    /// Chips and action pills are 36 pt high.
     static let pillHeight: CGFloat = 36
-    /// Mix: 12 pt between a shelf header and its row.
-    static let headerGap: CGFloat = 12
-    /// Mix: list rows are at least 52 pt high.
+    /// List rows are at least 52 pt high.
     static let listRowMin: CGFloat = 52
-    /// Mix: primary / secondary capsule buttons are 48 pt high (44 the small one); chips 36.
+    /// Primary / secondary capsule buttons are 48 pt high (44 the small one).
     static let buttonHeight: CGFloat = 48
     static let buttonHeightSmall: CGFloat = 44
+    /// The smallest tap area anywhere.
+    static let tapMin: CGFloat = 44
 
-    /// Mix radius hierarchy, always continuous: xs 6 badges · s 10 posters, thumbs, tiles · m 14 wide cards, stills,
-    /// fields · l 22 grouped lists, menus, player bar, side panels · xl 34 sheets · capsule for every control.
+    // MARK: Radii (always continuous)
+
+    /// xs 6 badges · s 10 posters, thumbs, tiles · m 14 wide cards, stills, fields · l 22 grouped lists, menus,
+    /// player bar, side panels · xl 34 sheets · capsule for every control.
     enum Radius {
         static let xs: CGFloat = 6
         static let s: CGFloat = 10
         static let m: CGFloat = 14
         static let l: CGFloat = 22
         static let xl: CGFloat = 34
-        /// Older names, mapped onto the Mix scale.
+        /// Role names.
+        static let badge: CGFloat = xs
         static let small: CGFloat = xs
         static let poster: CGFloat = s
         static let card: CGFloat = m
@@ -142,6 +180,25 @@ enum Theme {
         static let sheet: CGFloat = xl
     }
 
+    // MARK: Shadows
+
+    /// The three depths. A shadow costs an offscreen pass, so they go on single floating things (a logo over a
+    /// picture, a lifted card, a menu), never on every card of a scrolling row.
+    struct Shadow {
+        let color: Color
+        let radius: CGFloat
+        let y: CGFloat
+
+        /// A title logo or a title over a picture: a soft dark halo so it reads on any art.
+        static let logo = Shadow(color: .black.opacity(0.5), radius: 12, y: 2)
+        /// A card lifted off the page (a peek, a featured card).
+        static let lift = Shadow(color: .black.opacity(0.45), radius: 18, y: 10)
+        /// Text over a picture.
+        static let text = Shadow(color: .black.opacity(0.5), radius: 4, y: 1)
+    }
+
+    // MARK: Screen corners
+
     /// The radius of the phone's own screen corners (55 on recent iPhones), read once from the system; 0 on a
     /// square screen. Used where a shape meets the screen edge, so its corners follow the glass.
     @MainActor static let screenCorner: CGFloat = {
@@ -149,34 +206,158 @@ enum Theme {
         return v.isFinite && v > 0 ? v : 0
     }()
 
-    /// Top corners of a card sheet: in step with the screen's own curve (a little tighter, as the sheet sits just
-    /// under the status bar), never smaller than the sheet radius.
+    /// Top corners of a card sheet: in step with the screen's own curve (a little tighter), never smaller than the
+    /// sheet radius.
     @MainActor static var sheetTopRadius: CGFloat {
         screenCorner > 0 ? min(48, max(Radius.sheet, screenCorner - 14)) : Radius.sheet
     }
 }
 
-/// Mix type scale (system font, SF Arabic automatic): display 34/800 · title 28/700 · title2 22/700 · head 20/700
-/// (shelves; 17 in-page sections) · row 15/600 · body 15/400 · sub 13/500 · cap 12/500 · label 11/600. Never under 11.
+// MARK: - Typography
+
+/// The app's typeface. Bundled: IBM Plex Sans Arabic (SIL OFL 1.1, Arabic + Latin, Resources/Fonts, registered by
+/// UIAppFonts) - the default. System: SF / SF Arabic. When the bundled files are missing the system font is used.
+/// Plex has four weights here (Regular, Medium, SemiBold, Bold); lighter weights draw Regular, heavier ones Bold.
+/// Monospaced and rounded designs always use the system font (times, counters, the rating number).
+enum AppFont {
+    static let family = "IBMPlexSansArabic"
+
+    /// The bundled files are registered (checked once).
+    static let bundledAvailable: Bool = UIFont(name: "IBMPlexSansArabic-Regular", size: 12) != nil
+
+    /// True when text draws in the bundled face. Read inside a view body, it subscribes the view to the choice.
+    static var usesBundled: Bool { ThemeStore.shared.font == .bundled && bundledAvailable }
+
+    static func postScriptName(_ weight: Font.Weight) -> String {
+        switch weight {
+        case .ultraLight, .thin, .light, .regular: return family + "-Regular"
+        case .medium: return family + "-Medium"
+        case .semibold: return family + "-SemiBold"
+        default: return family + "-Bold"
+        }
+    }
+
+    /// A fixed-size font in the chosen face.
+    static func font(_ size: CGFloat, _ weight: Font.Weight = .regular, design: Font.Design = .default) -> Font {
+        if design == .default && usesBundled {
+            return .custom(postScriptName(weight), fixedSize: size)
+        }
+        return .system(size: size, weight: weight, design: design)
+    }
+
+    /// The UIKit font of the same choice (for text drawn outside SwiftUI).
+    static func uiFont(_ size: CGFloat, _ weight: UIFont.Weight = .regular) -> UIFont {
+        if usesBundled {
+            let w: Font.Weight
+            switch weight {
+            case .medium: w = .medium
+            case .semibold: w = .semibold
+            case .bold, .heavy, .black: w = .bold
+            default: w = .regular
+            }
+            if let f = UIFont(name: postScriptName(w), size: size) { return f }
+        }
+        return UIFont.systemFont(ofSize: size, weight: weight)
+    }
+}
+
+/// The full type scale. Each role has a size, a weight, tracking (applied to Latin text only: letter-spacing pulls
+/// Arabic letters apart) and extra line spacing for multi-line text.
+///
+/// display 34/bold · title 28/bold · title2 22/bold · headline (shelves) 20/bold · subheadline (in-page sections)
+/// 17/bold · body 15/regular · callout (card titles) 15/semibold · button 16/semibold · pill 14/semibold ·
+/// footnote 13/medium · caption 12/semibold · label 11/semibold · eyebrow 11/bold · badge 10/bold. Never under 10.
+enum TypeRole: Sendable {
+    case display, title, title2, headline, subheadline, body, callout, button, pill, footnote, caption, label, eyebrow, badge
+
+    var size: CGFloat {
+        switch self {
+        case .display: return 34
+        case .title: return 28
+        case .title2: return 22
+        case .headline: return 20
+        case .subheadline: return 17
+        case .body, .callout: return 15
+        case .button: return 16
+        case .pill: return 14
+        case .footnote: return 13
+        case .caption: return 12
+        case .label, .eyebrow: return 11
+        case .badge: return 10
+        }
+    }
+
+    var weight: Font.Weight {
+        switch self {
+        case .display, .title, .title2, .headline, .subheadline, .eyebrow, .badge: return .bold
+        case .callout, .button, .pill, .caption, .label: return .semibold
+        case .footnote: return .medium
+        case .body: return .regular
+        }
+    }
+
+    /// Letter-spacing in points for Latin text (tight on big titles, open on small capitals).
+    var tracking: CGFloat {
+        switch self {
+        case .display: return -0.6
+        case .title: return -0.4
+        case .title2, .headline: return -0.2
+        case .eyebrow: return 1.2
+        case .badge: return 0.4
+        default: return 0
+        }
+    }
+
+    /// Extra space between lines of multi-line text.
+    var lineSpacing: CGFloat {
+        switch self {
+        case .body: return 4
+        case .footnote, .caption: return 2
+        case .display, .title, .title2: return 0
+        default: return 1
+        }
+    }
+
+    var font: Font { AppFont.font(size, weight) }
+}
+
+extension View {
+    /// Applies a type role: its font, its Latin tracking and its line spacing.
+    func typeStyle(_ role: TypeRole) -> some View {
+        font(role.font)
+            .tracking(L10n.language == .arabic ? 0 : role.tracking)
+            .lineSpacing(role.lineSpacing)
+    }
+}
+
+/// The type scale as plain fonts (older call sites): each one follows the font choice live.
 enum Typo {
-    static func largeTitle() -> Font { .system(size: 34, weight: .heavy) }
-    static func title() -> Font { .system(size: 28, weight: .bold) }
-    static func title2() -> Font { .system(size: 22, weight: .bold) }
-    static func section() -> Font { .system(size: 20, weight: .bold) }
-    static func inPageSection() -> Font { .system(size: 17, weight: .bold) }
-    static func label() -> Font { .system(size: 11, weight: .semibold) }
-    static func rowTitle() -> Font { .system(size: 15, weight: .semibold) }
-    static func body() -> Font { .system(size: 15, weight: .regular) }
-    static func secondary() -> Font { .system(size: 13, weight: .medium) }
-    static func caption() -> Font { .system(size: 12, weight: .semibold) }
-    static func button() -> Font { .system(size: 16, weight: .semibold) }
+    static func largeTitle() -> Font { TypeRole.display.font }
+    static func display() -> Font { TypeRole.display.font }
+    /// A title drawn as text over a hero picture when it has no logo.
+    static func heroTitle() -> Font { AppFont.font(32, .bold) }
+    static func title() -> Font { TypeRole.title.font }
+    static func title2() -> Font { TypeRole.title2.font }
+    static func section() -> Font { TypeRole.headline.font }
+    static func headline() -> Font { TypeRole.headline.font }
+    static func inPageSection() -> Font { TypeRole.subheadline.font }
+    static func rowTitle() -> Font { TypeRole.callout.font }
+    static func body() -> Font { TypeRole.body.font }
+    static func button() -> Font { TypeRole.button.font }
+    static func pill() -> Font { TypeRole.pill.font }
+    static func secondary() -> Font { TypeRole.footnote.font }
+    static func caption() -> Font { TypeRole.caption.font }
+    static func label() -> Font { TypeRole.label.font }
+    static func eyebrow() -> Font { TypeRole.eyebrow.font }
+    /// Quality badges (4K, HDR, DV, Atmos).
+    static func badge() -> Font { TypeRole.badge.font }
     static func mono(_ size: CGFloat) -> Font { .system(size: size, weight: .semibold, design: .monospaced) }
 }
 
-/// QBB2-15: reading text (stories, biographies, descriptions, list sub-lines, Settings notes) follows the phone's
-/// text size. At the default size it is exactly the fixed size it was; larger sizes grow it, up to the app's cap
-/// (`.dynamicTypeSize(...DynamicTypeSize.xxLarge)` on the root). Buttons, chips, the tab bar and the player keep
-/// their fixed sizes (their heights are fixed).
+/// Reading text (stories, biographies, descriptions, list sub-lines, Settings notes) follows the phone's text size.
+/// At the default size it is exactly the fixed size it was; larger sizes grow it, up to the app's cap
+/// (`.dynamicTypeSize(...DynamicTypeSize.xxLarge)` on the root). Buttons, chips, the tab bar and the player keep their
+/// fixed sizes.
 struct ReadingFont: ViewModifier {
     @ScaledMetric private var size: CGFloat
     private let weight: Font.Weight
@@ -186,23 +367,28 @@ struct ReadingFont: ViewModifier {
         self.weight = weight
     }
 
-    func body(content: Content) -> some View { content.font(.system(size: size, weight: weight)) }
+    func body(content: Content) -> some View { content.font(AppFont.font(size, weight)) }
 }
 
 extension View {
-    /// QBB2-15: a fixed-size font that grows with the phone's text size (reading text only; see ReadingFont).
+    /// A fixed-size font that grows with the phone's text size (reading text only; see ReadingFont).
     func readingFont(_ size: CGFloat, weight: Font.Weight = .regular, relativeTo style: Font.TextStyle = .body) -> some View {
         modifier(ReadingFont(size: size, weight: weight, relativeTo: style))
     }
 
-    /// Fine border + soft shadow: depth without blur.
+    /// One of the named shadows (`Theme.Shadow`).
+    func themeShadow(_ s: Theme.Shadow) -> some View {
+        shadow(color: s.color, radius: s.radius, x: 0, y: s.y)
+    }
+
+    /// Fine border + soft shadow: depth without blur. For single cards only, never every cell of a row.
     func cardDepth(_ radius: CGFloat) -> some View {
         self
             .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Theme.hairline, lineWidth: Theme.hair))
             .shadow(color: .black.opacity(0.35), radius: 8, x: 0, y: 6)
     }
 
-    /// QBB2-26 (OLED): a near-black card (#0E0E10) with a one-pixel hairline edge instead of a grey block.
+    /// A near-black card (#0E0E10) with a one-pixel hairline edge instead of a grey block.
     func oledSurface(_ radius: CGFloat) -> some View {
         self
             .background(Theme.raised, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
@@ -223,34 +409,27 @@ extension View {
     }
 }
 
-/// QBB2-19: Apple-style frosted glass on buttons, chips, segments and pills - the system's ultra-thin material
-/// (no dark tint), a faint light sheen at the top and a one-pixel light rim. Icons and text on it stay full white.
+/// Glass behind a control: the system's Liquid Glass (non-interactive pane) in `shape`; with glass turned off, the
+/// solid stand-in (#1C1C1F with a one-pixel light rim). Icons and text on it stay full white.
 struct SiteGlass<S: InsettableShape>: View {
     let shape: S
     var dim = false
 
     var body: some View {
-        if #available(iOS 26.0, *) {
-            // iOS 26: the system's Liquid Glass.
+        if Theme.glassOn {
             Color.clear
                 .glassEffect(.regular, in: shape)
                 .opacity(dim ? 0.6 : 1)
         } else {
-            ZStack {
-                shape.fill(.ultraThinMaterial)
-                shape.fill(LinearGradient(colors: [Color.white.opacity(0.10), Color.white.opacity(0.03)],
-                                          startPoint: .top, endPoint: .bottom))
-            }
-            .environment(\.colorScheme, .dark)
-            .opacity(dim ? 0.6 : 1)
-            .overlay(shape.strokeBorder(LinearGradient(colors: [Color.white.opacity(0.26), Color.white.opacity(0.12)],
-                                                       startPoint: .top, endPoint: .bottom), lineWidth: Theme.hair))
+            shape.fill(Theme.glassSolid)
+                .overlay(shape.strokeBorder(Theme.hairline2, lineWidth: Theme.hair))
+                .opacity(dim ? 0.6 : 1)
         }
     }
 }
 
 extension View {
-    /// Site glass behind a control, in a continuous rounded rectangle.
+    /// Glass behind a control, in a continuous rounded rectangle.
     func siteGlass(_ radius: CGFloat, dim: Bool = false) -> some View {
         background(SiteGlass(shape: RoundedRectangle(cornerRadius: radius, style: .continuous), dim: dim))
     }

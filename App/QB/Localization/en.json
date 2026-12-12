@@ -590,5 +590,13 @@
   "أشوفها بـ 4K": "Watch in 4K",
   "من قائمتك، ما شفتها": "From your list, not watched yet",
   "اختر من قائمتك": "Pick from your list",
-  "المرتبة %@": "Rank %@"
+  "المرتبة %@": "Rank %@",
+  "أبيض": "White",
+  "أحمر": "Red",
+  "ذهبي": "Gold",
+  "أزرق": "Blue",
+  "بنفسجي": "Purple",
+  "أخضر": "Green",
+  "خط mov": "mov font",
+  "خط النظام": "System font"
 }
