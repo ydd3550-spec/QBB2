@@ -171,7 +171,7 @@ final class StreamCache: @unchecked Sendable {
             let r = range ?? 0...(s.size - 1)
             let head = MiniHTTP.head(status: range == nil ? 200 : 206, size: s.size, range: range, type: s.type)
             if req.method == "HEAD" {
-                conn.send(content: head, completion: .contentProcessed { _ in self.receiveRequest(conn, buffer: Data()) })
+                conn.send(content: head, completion: .contentProcessed { [weak self] _ in self?.receiveRequest(conn, buffer: Data()) })
                 return
             }
             // QBB2-16: a new range on this connection is the newest request (a seek): the position follows it.

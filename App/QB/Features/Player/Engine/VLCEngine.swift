@@ -921,19 +921,23 @@ final class VLCEngine: PlayerEngine {
             box.value.stop()
             box.value.drawable = nil
             DispatchQueue.main.async {
-                v.value.removeFromSuperview()
-                VLCEngine.stopping = max(0, VLCEngine.stopping - 1)
-                if let link, let n = VLCEngine.stoppingLinks[link] {
-                    if n <= 1 { VLCEngine.stoppingLinks[link] = nil } else { VLCEngine.stoppingLinks[link] = n - 1 }
+                // Audit 7: the counters are main-actor state now (were nonisolated(unsafe)); this block is on main.
+                MainActor.assumeIsolated {
+                    v.value.removeFromSuperview()
+                    VLCEngine.stopping = max(0, VLCEngine.stopping - 1)
+                    if let link, let n = VLCEngine.stoppingLinks[link] {
+                        if n <= 1 { VLCEngine.stoppingLinks[link] = nil } else { VLCEngine.stoppingLinks[link] = n - 1 }
+                    }
                 }
             }
         }
     }
 
-    /// VLC copies still closing their connection.
-    nonisolated(unsafe) static var stopping = 0
-    /// QBB2-14: the links those copies are closing (how many copies per link). Changed on the main thread only.
-    nonisolated(unsafe) static var stoppingLinks: [URL: Int] = [:]
+    /// VLC copies still closing their connection. Audit 7: main-actor isolated (the class is @MainActor), so the
+    /// compiler checks every access instead of trusting a comment.
+    static var stopping = 0
+    /// QBB2-14: the links those copies are closing (how many copies per link). Main actor only.
+    static var stoppingLinks: [URL: Int] = [:]
 
     /// QBB2-14: true while an older VLC copy is still closing this very link.
     static func isStopping(_ link: URL) -> Bool { (stoppingLinks[link] ?? 0) > 0 }
