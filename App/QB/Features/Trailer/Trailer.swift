@@ -310,6 +310,8 @@ struct TrailerModal: View {
     @State private var closing = false
     /// Which of the title's trailers is playing (the next one is tried when YouTube refuses one).
     @State private var keyIndex = 0
+    /// Bug fix (stage 2): the window gives a trailer one fresh load before it gives up on it (see the phase handler).
+    @State private var reloads = 0
 
     private static let radius: CGFloat = 16
     private static let frameRadius: CGFloat = 12
@@ -376,6 +378,14 @@ struct TrailerModal: View {
             // (each extra trailer used to add 14 s of black window).
             if TrailerRetry.tryNext(errorCode: engine.errorCode, hasNext: keyIndex + 1 < keys.count) {
                 keyIndex += 1
+                engine.start()
+            } else if reloads == 0 {
+                // Bug fix (stage 2): opened from a title's page, the window closed again at once. The page's own
+                // muted copy of the same trailer was still loaded under the window, and the window's player could
+                // report an error straight away - with no other trailer to try, that closed the window before it
+                // showed anything. Now the page lets go of its copy first (DetailsView), and a first failure gets
+                // one fresh load of the same trailer instead of closing.
+                reloads += 1
                 engine.start()
             } else {
                 close()
@@ -446,7 +456,7 @@ struct TrailerModal: View {
             Color.black
             let keys = request.keys
             YouTubeSurface(videoID: keys[min(keyIndex, keys.count - 1)], engine: engine, muted: false, interactive: true)
-                .id(keyIndex)
+                .id("\(keyIndex)-\(reloads)")
                 .accessibilityHidden(true)
             if !engine.ready || engine.phase == .failed {
                 SiteSpinner(size: .lg)

@@ -90,7 +90,7 @@ struct FranchiseRow: View {
                                             .overlay {
                                                 if part.id == item.id {
                                                     RoundedRectangle(cornerRadius: Theme.Radius.poster, style: .continuous)
-                                                        .strokeBorder(Theme.red, lineWidth: CGFloat(2))
+                                                        .strokeBorder(Theme.accent, lineWidth: CGFloat(2))
                                                 }
                                             }
                                             .overlay(alignment: .topLeading) {
@@ -98,7 +98,7 @@ struct FranchiseRow: View {
                                             }
                                     }
                                     Text(verbatim: "\(i + 1)" + (part.year.map { " · " + $0 } ?? ""))
-                                        .font(.system(size: 11, weight: .bold))
+                                        .font(AppFont.font(11, .bold))
                                         .foregroundStyle(part.id == item.id ? Theme.text : Theme.text3)
                                         .environment(\.layoutDirection, .leftToRight)
                                 }
@@ -177,20 +177,20 @@ struct SeasonWatchedButton: View {
                         Circle().stroke(Color.white.opacity(0.2), lineWidth: CGFloat(2))
                         Circle()
                             .trim(from: 0, to: CGFloat(left) / CGFloat(Self.undoSeconds))
-                            .stroke(Theme.red, style: StrokeStyle(lineWidth: CGFloat(2), lineCap: .round))
+                            .stroke(Theme.accent, style: StrokeStyle(lineWidth: CGFloat(2), lineCap: .round))
                             .rotationEffect(.degrees(-90))
                             .animation(.linear(duration: 1), value: left)
                         Text(verbatim: "\(left)")
-                            .font(.system(size: 9, weight: .heavy))
+                            .font(AppFont.font(9, .heavy))
                             .foregroundStyle(Theme.text)
                     }
                     .frame(width: 16, height: 16)
-                    Text(L("تراجع")).font(.system(size: 12, weight: .bold))
+                    Text(L("تراجع")).font(AppFont.font(12, .bold))
                 } else {
                     Image(systemName: done ? "checkmark.circle.fill" : "checkmark.circle")
                         .font(.system(size: 12, weight: .semibold))
                     Text(done ? L("شاهدت الموسم") : L("حدد الموسم كمشاهد"))
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(AppFont.font(13, .semibold))
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                 }
@@ -198,9 +198,9 @@ struct SeasonWatchedButton: View {
             .foregroundStyle(done && !undoing ? Theme.text3 : Theme.text)
             // QBB2-56: a compact 30 pt capsule (was a 36 pt box as tall as the season menu); centred beside it.
             .padding(.horizontal, 10)
-            .frame(height: 30)
-            .background(Theme.control2, in: Capsule())
-            .overlay(Capsule().strokeBorder(undoing ? Theme.red.opacity(0.6) : Theme.hairline, lineWidth: Theme.hair))
+            .frame(height: Theme.pillHeight)
+            .background(Theme.control, in: Capsule())
+            .overlay(Capsule().strokeBorder(undoing ? Theme.accent.opacity(0.6) : Theme.hairline, lineWidth: Theme.hair))
             .frame(height: 36)
             .contentShape(Rectangle())
         }
@@ -332,11 +332,11 @@ private struct MomentRow: View {
                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                     VStack(alignment: .leading, spacing: 2) {
                         Text(verbatim: PlaybackServices.clock(bookmark.second))
-                            .font(.system(size: 18, weight: .bold).monospacedDigit())
+                            .font(AppFont.font(18, .bold).monospacedDigit())
                             .foregroundStyle(Theme.text)
                         if let s = bookmark.key.season, let e = bookmark.key.episode {
                             Text(L("م%@ ح%@", "\(s)", "\(e)"))
-                                .font(.system(size: 12, weight: .medium))
+                                .font(AppFont.font(12, .medium))
                                 .foregroundStyle(Theme.text3)
                         }
                     }
