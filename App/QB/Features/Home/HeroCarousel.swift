@@ -2,7 +2,9 @@ import SwiftUI
 import UIKit
 import QBKit
 
-/// QBB2-17: the hero is now a tall rounded card inset under the Home header (TryBox look).
+/// Mix (Apple TV look, design/styles/mix/home.png): a full-bleed cinematic hero that runs under the status bar and
+/// the Home header, the title art and a meta line aligned to the leading edge, a white تشغيل capsule beside a glass
+/// مزيد من المعلومات capsule, and small page dots. Before (QBB2-17): a tall rounded card inset under the header.
 /// Hero: textless poster art (or the backdrop), the title logo revealed per slide, one dash per slide,
 /// and the trailer playing muted after the art has shown for 1.5 s. The slide never changes by itself: only a swipe,
 /// a tap on a dash changes it. Tapping the picture opens the title.
@@ -38,13 +40,17 @@ struct HeroCarousel: View {
 
     /// QBB2-19: exactly 2:3, the shape of a poster, so the whole key art shows (1.42 cut the top and bottom off).
     static let aspect: CGFloat = 1.5   // height / width
-    /// QBB2-20: how far the ambient glow reaches above its old top edge (status bar + a long rubber-band pull).
-    static let ambientReach: CGFloat = 640
     /// QBB2-20: the space between two cards while they slide (half on each side of a card). More than the 20 pt page
     /// margin, so the next card is fully off screen at rest.
-    static let cardGap: CGFloat = 24
+    /// Mix: full-bleed pages touch (no gap between slides).
+    static let cardGap: CGFloat = 0
     /// The mute circle sits 12 pt from the card's top and left edges: 12 minus the 7 pt its 44 pt tap area overhangs.
     static let muteInset: CGFloat = CGFloat(12) - (CGFloat(44) - MuteButton.size) / CGFloat(2)
+    /// Mix hero tokens (s_home.py hero()): logo box 230 x 78, 12 pt to the meta line and the progress bar, 16 pt to
+    /// the buttons and again to the dots, a 160 pt progress bar.
+    static let logoMaxWidth: CGFloat = 230
+    static let logoMaxHeight: CGFloat = 78
+    static let progressWidth: CGFloat = 160
 
     private var index: Int { min(model.heroIndex, max(0, model.hero.count - 1)) }
     /// May keep playing (on screen, app active, allowed).
@@ -135,7 +141,6 @@ struct HeroCarousel: View {
         }
         .onChange(of: model.hero.map(\.id)) { _, _ in syncPager(animated: false) }
         .aspectRatio(1 / Self.aspect, contentMode: .fit)
-        .background(alignment: .top) { ambient }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .task(id: "\(index)-\(active)-\(onScreen)-\(model.hero.count)-\(width)") { prefetchNeighbours() }
         .task(id: model.hero.isEmpty ? "" : model.hero[index].id) {
@@ -201,9 +206,9 @@ struct HeroCarousel: View {
             .accessibilityLabel(item.title)
             .accessibilityAddTraits(.isButton)
             .accessibilityIdentifier(current ? "hero.art" : "hero.art.other")
-            info(item, w: w)
-                .padding(.horizontal, 16)
-                .padding(.bottom, 14)
+            info(item, w: w, current: current)
+                .padding(.horizontal, Theme.pad)
+                .padding(.bottom, Theme.Space.s2h)
                 // QBB2-21: subtle depth while a card slides - its logo, awards and buttons trail the card by up to
                 // 28 pt, so they read as floating a little above the poster. The card (poster, logo, buttons) still
                 // pages as one whole card; at rest nothing is offset. Reduce Motion: none.
@@ -213,21 +218,8 @@ struct HeroCarousel: View {
                     let y = proxy.frame(in: .scrollView(axis: .vertical)).minY
                     return content.opacity(Double(max(0, min(1, (y - 40) / 180))))
                 }
-            if current && engine.visible {
-                // QBB2-19: small (30 pt) in the card's top-left corner - the physical left in Arabic too - 12 pt from
-                // both edges (the 44 pt tap area overhangs by 7), clear of the awards line, the logo and the buttons.
-                MuteButton(muted: engine.muted) { engine.muted.toggle() }
-                    .accessibilityIdentifier("hero.mute")
-                    .padding(.leading, Self.muteInset)
-                    .padding(.top, Self.muteInset)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .environment(\.layoutDirection, .leftToRight)
-                    .transition(.opacity)
-            }
-        }
         .frame(width: w, height: h)
         .clipShape(Self.shape)
-        .overlay(Self.shape.strokeBorder(Color.white.opacity(0.10), lineWidth: Theme.hair))
         .accessibilityHidden(!current)
     }
 
@@ -252,35 +244,6 @@ struct HeroCarousel: View {
 
     // MARK: art
 
-    /// QBB2-19 (TryBox): a soft glow of the slide's own colours around the card and up behind the header, fading
-    /// into the page colour. Drawn from a tiny copy (it is meant to be soft), never touches.
-    @ViewBuilder
-    private var ambient: some View {
-        // QBB2-25: no glow on Low Power (a 60 pt blur redrawn on every slide).
-        if !model.hero.isEmpty, width > 0, !policy.lowPower {
-            let item = model.hero[index]
-            let path = model.heroArt[item.id]?.textlessPosterPath ?? item.posterPath
-            // QBB2-20: the glow reaches up under the status bar and well past it (Self.ambientReach), so the top of
-            // the screen is never a separate black band and a pull down at the top (rubber-band) shows the same glow
-            // behind Home, not a plain backdrop. Below the old top edge it is drawn exactly as before.
-            let base: CGFloat = width * Self.aspect * CGFloat(0.9)
-            let reach: CGFloat = Self.ambientReach
-            let total: CGFloat = base + reach
-            RemoteImage(path: path, kind: .poster, width: CGFloat(60))
-                .frame(width: width + CGFloat(120), height: total)
-                .blur(radius: 60)
-                .opacity(0.42)
-                .mask(LinearGradient(stops: [.init(color: .black, location: 0),
-                                             .init(color: .black, location: reach / total),
-                                             .init(color: .black.opacity(0.6), location: (reach + base * CGFloat(0.5)) / total),
-                                             .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
-                .offset(y: CGFloat(-140) - reach)
-                .animation(Motion.fade, value: item.id)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-        }
-    }
-
     @ViewBuilder
     private func artwork(_ item: MediaItem, w: CGFloat, h: CGFloat) -> some View {
         let art = model.heroArt[item.id]
@@ -303,32 +266,34 @@ struct HeroCarousel: View {
         }
     }
 
-    /// Bottom: one continuous fade into the black page (no band, no seam).
+    /// Mix: a light shade at the top (the header and the clock stay readable over any picture), clear through the
+    /// middle, then one continuous fade into the black page (no band, no seam): black 55 % → 0 by 24 %, clear to
+    /// 46 %, 72 % at 74 %, solid at the bottom edge.
     private var scrims: some View {
-        VStack(spacing: 0) {
-            // QBB2-19: no top shade - the art shows at full brightness up to its top edge.
-            Spacer()
-            LinearGradient(stops: [.init(color: .clear, location: 0),
-                                   .init(color: .black.opacity(0.7), location: 0.45),
-                                   .init(color: .black, location: 1)],
-                           startPoint: .top, endPoint: .bottom)
-                .frame(height: 336)
-        }
-        .allowsHitTesting(false)
+        LinearGradient(stops: [.init(color: .black.opacity(0.55), location: 0),
+                               .init(color: .clear, location: 0.24),
+                               .init(color: .clear, location: 0.46),
+                               .init(color: .black.opacity(0.72), location: 0.74),
+                               .init(color: .black, location: 1)],
+                       startPoint: .top, endPoint: .bottom)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 
     // MARK: info
 
-    /// QBB2-18 (TryBox, recording 12:08): the awards line with its laurel ABOVE the logo, the logo, a red bar for
-    /// how far he got when he already started it, then two buttons only: a white تشغيل (متابعة when started, which
-    /// plays from where he stopped) and a dark مزيد من المعلومات. No صندوقي square and no page dashes (the pager
-    /// still swipes; its position is read out on hero.segments for VoiceOver).
-    private func info(_ item: MediaItem, w: CGFloat) -> some View {
+    /// Mix (Apple TV look): everything on the leading edge - the awards line (when there is one), the title art, the
+    /// meta line (kind · year · genres, with the sound button at its far end while a trailer shows), the red bar for
+    /// how far he got when he already started it, then the same two buttons as build 53 as 48 pt capsules: a white
+    /// تشغيل (متابعة when started, which plays from where he stopped) and a glass مزيد من المعلومات; small page
+    /// dots under them (decorative; the position is read out on hero.segments).
+    private func info(_ item: MediaItem, w: CGFloat, current: Bool) -> some View {
         let started = history.history.continueWatching().first { $0.item.id == item.id }
-        return VStack(spacing: 10) {
+        return VStack(alignment: .leading, spacing: 0) {
             awardsLine(item)
                 .id("awards-\(item.id)")
                 .transition(.opacity)
+                .padding(.bottom, Theme.Space.s1)
 
             Button {
                 present(.title(item, source: "hero|\(item.id)"))
@@ -338,16 +303,20 @@ struct HeroCarousel: View {
             .buttonStyle(PressStyle())
             .accessibilityIdentifier("hero.logo")
 
+            metaRow(item, current: current)
+                .padding(.top, Theme.Space.s1h)
+
             if let started {
-                // The red progress line under the logo (TryBox t7): track and fill, square ends, one width.
+                // The red progress line under the meta line: track and fill, one width.
                 GeometryReader { g in
                     ZStack(alignment: .leading) {
                         Capsule().fill(Color.white.opacity(0.24))
                         Capsule().fill(Theme.red).frame(width: max(3, g.size.width * started.progress))
                     }
                 }
-                .frame(width: min(180, w * 0.46), height: 3)
+                .frame(width: min(Self.progressWidth, w * 0.46), height: 3)
                 .environment(\.layoutDirection, .leftToRight)
+                .padding(.top, Theme.Space.s1h)
                 .accessibilityElement()
                 .accessibilityLabel(L("تقدم المشاهدة"))
                 .accessibilityValue("\(Int((started.progress * 100).rounded()))%")
@@ -355,7 +324,7 @@ struct HeroCarousel: View {
                 .transition(.opacity)
             }
 
-            HStack(spacing: 10) {
+            HStack(spacing: Theme.Space.s1) {
                 Button {
                     if let started {
                         Haptics.press()
@@ -367,13 +336,15 @@ struct HeroCarousel: View {
                 } label: {
                     HStack(spacing: 7) {
                         // QBB2-19 (Liquid Glass UI Action Button): the play icon melts into the button while held.
-                        Image(systemName: "play.fill").font(.system(size: 14, weight: .bold)).meltsOnPress()
-                        Text(started == nil ? L("تشغيل") : L("متابعة")).font(.system(size: 15, weight: .bold))
+                        Image(systemName: "play.fill").font(.system(size: 16, weight: .bold)).meltsOnPress()
+                        Text(started == nil ? L("تشغيل") : L("متابعة")).font(Typo.button())
+                            .lineLimit(1).minimumScaleFactor(0.8)
                     }
                     .foregroundStyle(.black)
                     .frame(maxWidth: .infinity)
-                    .frame(height: Theme.pillHeight)
-                    .background(Color.white, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .frame(height: Theme.buttonHeight)
+                    .background(Color.white, in: Capsule())
+                    .contentShape(Capsule())
                 }
                 .buttonStyle(SweepPressStyle(color: Color(white: 0.45)))
                 .accessibilityIdentifier("hero.play")
@@ -384,24 +355,76 @@ struct HeroCarousel: View {
                     present(.title(item, source: "hero|\(item.id)"))
                 } label: {
                     HStack(spacing: 6) {
-                        Image(systemName: "info.circle").font(.system(size: 14, weight: .semibold))
-                        Text(L("مزيد من المعلومات")).font(.system(size: 13, weight: .semibold))
+                        Image(systemName: "info.circle").font(.system(size: 17, weight: .semibold))
+                        Text(L("مزيد من المعلومات")).font(.system(size: 15, weight: .semibold))
                             .lineLimit(1).minimumScaleFactor(0.75)
                     }
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity)
-                    .frame(height: Theme.pillHeight)
-                    // QBB2-26: a floating pill over the poster - Liquid Glass (non-interactive pane, no nested blur).
-                    .background(SiteGlass(shape: RoundedRectangle(cornerRadius: 8, style: .continuous)))
+                    .frame(height: Theme.buttonHeight)
+                    // Mix glass: a floating capsule over the picture (non-interactive pane, no nested blur).
+                    .background(SiteGlass(shape: Capsule()))
+                    .contentShape(Capsule())
                 }
                 .buttonStyle(PressStyle(haptic: false))
                 .accessibilityIdentifier("hero.info")
             }
-            .padding(.top, 4)
+            .padding(.top, Theme.Space.s2)
 
-            if model.hero.count > 1 { pagePosition }
+            if model.hero.count > 1 {
+                pageDots
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, Theme.Space.s2)
+                pagePosition
+            }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .animation(Motion.fade, value: started?.progress)
+    }
+
+    /// Mix meta line: the kind in white semibold, then year and genres in the second text level (13 pt), and the
+    /// trailer's sound button at the far end while a trailer shows (it used to sit in the card's top corner, which is
+    /// now under the status bar). Fixed height, so the button appearing never moves the buttons below.
+    private func metaRow(_ item: MediaItem, current: Bool) -> some View {
+        let parts = HeroMeta.parts(kind: item.kind == .movie ? L("فيلم") : L("مسلسل"),
+                                   year: item.year,
+                                   genres: item.genreIDs.compactMap { app.genreNames[$0] })
+        return HStack(spacing: Theme.Space.s1) {
+            HStack(spacing: 6) {
+                ForEach(Array(parts.enumerated()), id: \.offset) { i, part in
+                    if i > 0 {
+                        Text(verbatim: "·").foregroundStyle(Theme.text3)
+                    }
+                    Text(part)
+                        .fontWeight(i == 0 ? .semibold : .medium)
+                        .foregroundStyle(i == 0 ? Theme.text : Theme.text2)
+                }
+            }
+            .font(Typo.secondary())
+            .lineLimit(1)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("hero.meta")
+            Spacer(minLength: 0)
+            if current && engine.visible {
+                MuteButton(muted: engine.muted) { engine.muted.toggle() }
+                    .accessibilityIdentifier("hero.mute")
+                    .transition(.opacity)
+            }
+        }
+        .frame(height: 30)
+    }
+
+    /// Mix: small page dots - the slide on screen an 18 x 4 white bar, the others 4 pt dots at 40 %. Decorative.
+    private var pageDots: some View {
+        HStack(spacing: 5) {
+            ForEach(Array(model.hero.indices), id: \.self) { i in
+                Capsule()
+                    .fill(Color.white.opacity(i == index ? 1 : 0.4))
+                    .frame(width: i == index ? 18 : 4, height: 4)
+            }
+        }
+        .animation(Motion.control, value: index)
+        .accessibilityHidden(true)
     }
 
     /// The laurel and the awards line; keeps its height when there is none, so the logo never jumps.
@@ -414,7 +437,8 @@ struct HeroCarousel: View {
                 Image(systemName: "laurel.trailing").font(.system(size: 13, weight: .semibold))
             }
         }
-        .foregroundStyle(Color(red: 0.95, green: 0.78, blue: 0.35))
+        // Mix: black and white only (it was gold); the laurels keep it reading as an award.
+        .foregroundStyle(Theme.text2)
         .frame(height: 18)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("hero.awards")
@@ -426,32 +450,27 @@ struct HeroCarousel: View {
         let art = model.heroArt[item.id]
         if (art != nil || model.heroArtDone), art?.textlessPosterPath == nil, item.posterPath != nil {
             // The title's own poster already carries its title.
-            Color.clear.frame(height: 96).accessibilityLabel(item.title)
+            Color.clear.frame(height: Self.logoMaxHeight).accessibilityLabel(item.title)
         } else if let logo = art?.logoPath {
-            RemoteImage(path: logo, kind: .logo, width: min(264, w * 0.66), height: 96, mode: .fit)
-                .frame(width: min(264, w * 0.66), height: 96)
+            // Mix: at most 230 x 78, fitted and pinned to the leading edge.
+            let lw = min(Self.logoMaxWidth, w * 0.62)
+            RemoteImage(path: logo, kind: .logo, width: lw, height: Self.logoMaxHeight, mode: .fit)
+                .frame(width: lw, height: Self.logoMaxHeight, alignment: .leading)
+                .shadow(color: .black.opacity(0.5), radius: 12, x: 0, y: 2)
                 .accessibilityLabel(item.title)
         } else {
             Text(item.title)
                 .font(.system(size: 32, weight: .heavy))
                 .foregroundStyle(.white)
-                .multilineTextAlignment(.center)
+                .multilineTextAlignment(.leading)
                 .lineLimit(2)
                 .minimumScaleFactor(0.7)
                 .shadow(color: .black.opacity(0.5), radius: 8, x: 0, y: 2)
-                .frame(height: 96)
+                .frame(maxWidth: w * 0.8, minHeight: Self.logoMaxHeight, alignment: .bottomLeading)
         }
     }
 
-    private func meta(_ item: MediaItem) -> String {
-        var parts: [String] = item.genreIDs.prefix(2).compactMap { app.genreNames[$0] }
-        if let y = item.year { parts.append(y) }
-        if let r = item.ratingText { parts.append("★ \(r)") }
-        if parts.isEmpty { parts.append(item.kind == .movie ? L("فيلم") : L("مسلسل")) }
-        return parts.joined(separator: "  ·  ")
-    }
-
-    /// QBB2-18: no visible dashes (TryBox has none); the slide position stays readable for VoiceOver and tests.
+    /// The slide position, readable for VoiceOver and tests (the dots above are decorative).
     private var pagePosition: some View {
         Color.clear
             .frame(width: 1, height: 1)
@@ -530,9 +549,9 @@ struct HeroCarousel: View {
     /// exactly 1x the cropped art was drawn a few percent larger than it was decoded (slightly soft).
     private static let artQuality = ImageQuality.original(decodeScale: 1.15)
 
-    /// QBB2-17 (TryBox): the hero is a tall card inset from the screen edges, every corner rounded alike.
+    /// Mix: full bleed, square edges (the screen's own corners round it). QBB2-17 had a 22 pt inset card.
     static var shape: UnevenRoundedRectangle {
-        let r: CGFloat = 22
+        let r: CGFloat = 0
         return UnevenRoundedRectangle(topLeadingRadius: r, bottomLeadingRadius: r, bottomTrailingRadius: r,
                                       topTrailingRadius: r, style: .continuous)
     }

@@ -26,10 +26,11 @@ struct CategoryPill: View {
         .background {
             // QBB2-26: the chips float over the hero, so the unselected ones are Liquid Glass (a light, non-interactive
             // pane - no blur nested in another), the selected one solid white. QBB2-19 had solid grey #2C2D2F.
+            // Mix: every chip is a capsule.
             if selected {
-                RoundedRectangle(cornerRadius: 12, style: .continuous).fill(drawsSelection ? Color.white : Color.clear)
+                Capsule().fill(drawsSelection ? Color.white : Color.clear)
             } else {
-                SiteGlass(shape: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                SiteGlass(shape: Capsule())
             }
         }
         .padding(.vertical, 4)

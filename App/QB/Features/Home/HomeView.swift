@@ -90,6 +90,9 @@ struct HomeView: View {
             HStack(spacing: 10) {
                 QLogoMark(progress: 1, size: 24)
                     .accessibilityHidden(true)
+                // Mix: a 1 x 18 hairline between the mark and the page title.
+                Rectangle().fill(Theme.hairline2).frame(width: Theme.hair, height: 18)
+                    .accessibilityHidden(true)
                 Text(feed.title)
                     .font(.system(size: 22, weight: .heavy))
                     .foregroundStyle(Theme.text)
@@ -178,7 +181,7 @@ struct HomeView: View {
                         .lensMagnified(menuFeed && lens.moving)
                         .background {
                             if menuFeed {
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                Capsule()
                                     .fill(Color.white)
                                     .opacity(lens.moving ? 0 : 1)
                                     .padding(.vertical, 4)
@@ -225,7 +228,7 @@ struct HomeView: View {
                 .lensMagnified(feed == f && lens.moving)
                 .background {
                     if feed == f {
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        Capsule()
                             .fill(Color.white)
                             .opacity(lens.moving ? 0 : 1)
                             .padding(.vertical, 4)
@@ -243,7 +246,7 @@ struct HomeView: View {
     @ViewBuilder
     private func lensCarrier(_ selected: Bool) -> some View {
         if selected {
-            GlassLens(shape: RoundedRectangle(cornerRadius: 12, style: .continuous), on: lens.moving)
+            GlassLens(shape: Capsule(), on: lens.moving)
                 .padding(.vertical, 4)
                 .matchedGeometryEffect(id: "lens", in: pillNS)
         }
@@ -468,15 +471,13 @@ private struct FeedPage: View {
     var body: some View {
         ScrollView(.vertical) {
             LazyVStack(alignment: .leading, spacing: Theme.rowGap) {
-                // QBB2-17: the hero card sits under the pinned header, inset from the edges.
-                // QBB2-21: pulled down at the top, the hero card stretches with the rubber-band and springs back
-                // with it (PullStretch; capped so the card never runs far past the screen edges).
+                // Mix (Apple TV look): the hero is full bleed, from the very top of the screen (under the status bar
+                // and the see-through header) to both edges. QBB2-17 had it as an inset card under the header.
+                // QBB2-21: pulled down at the top, the hero stretches with the rubber-band and springs back with it
+                // (PullStretch; capped).
                 PullStretchView(pull, shape: AnyShape(HeroCarousel.shape), maxScale: CGFloat(1.15)) {
                     FeedHero(model: model, active: active && app.tab == .home, scroll: scroll)
                 }
-                    // QBB2-26: the same 16 pt side margin as every other screen (was 20).
-                    .padding(.horizontal, Theme.pad)
-                    .padding(.top, HomeView.headerHeight)
                 picksRow
                 if feed == .all {
                     HomeContinueRow(snowSeason: Seasonal.isChristmasSeason(rowTitles: model.visibleSpecs.map(\.title)))
@@ -501,6 +502,8 @@ private struct FeedPage: View {
             model.moodSpec = m.map { HomeFeed.moodRow($0, kind: feed.moodKind) }
         }
         .scrollIndicators(.hidden)
+        // Mix: the page starts under the status bar so the hero runs to the top of the glass.
+        .ignoresSafeArea(.container, edges: .top)
         .scrollsToTopOnReselect(.home, enabled: active)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .onScrollGeometryChange(for: CGFloat.self) { geo in
@@ -512,8 +515,9 @@ private struct FeedPage: View {
             if top != headerVisible { headerVisible = top }
             let heroVisible = y < 360
             if heroVisible != scroll.heroOnScreen { scroll.heroOnScreen = heroVisible }
-            // QBB2-17: the hero no longer runs under the status bar (the pinned header covers it).
-            HomeChrome.shared.setHeroUnderBar(false)
+            // Mix: the hero runs under the status bar again while it is still up there.
+            let under = y < 300
+            HomeChrome.shared.setHeroUnderBar(under)
         }
         .onScrollPhaseChange { _, new in
             guard active else { return }
@@ -569,7 +573,8 @@ private struct FeedPage: View {
             .foregroundStyle(.black)
             .padding(.horizontal, 15)
             .frame(height: Theme.pillHeight)
-            .background(Color.white, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .background(Color.white, in: Capsule())
+            .contentShape(Capsule())
         }
         .buttonStyle(PressStyle())
         .accessibilityIdentifier("surprise.button")
@@ -611,10 +616,10 @@ private struct MoodChip: View {
             .foregroundStyle(selected ? Color.black : Color.white)
             .padding(.horizontal, 15)
             .frame(height: Theme.pillHeight)
-            .background(selected ? AnyShapeStyle(Color.white) : AnyShapeStyle(Theme.raised),
-                        in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(Color.white.opacity(selected ? 0 : 0.14), lineWidth: Theme.hair))
+            // Mix: chips are capsules (every control is); unselected near-black with a hairline, selected white.
+            .background(selected ? AnyShapeStyle(Color.white) : AnyShapeStyle(Theme.raised), in: Capsule())
+            .overlay(Capsule().strokeBorder(Color.white.opacity(selected ? 0 : 0.14), lineWidth: Theme.hair))
+            .contentShape(Capsule())
             .animation(Motion.control, value: selected)
         }
         .buttonStyle(PressStyle(haptic: false))
