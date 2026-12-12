@@ -72,7 +72,8 @@ struct SearchView: View {
                     // QBB2-19 (Liquid Glass UI Search): the results bud out from under the field and melt back
                     // when it is cleared (a fade with Reduce Motion).
                     VStack(alignment: .leading, spacing: 16) {
-                        Segmented(options: SearchFilter.allCases, title: { $0.title }, selection: $filter, idPrefix: "search.filter")
+                        // Mix: underline tabs with the red line (same ids search.filter.N).
+                        UnderlineTabs(options: SearchFilter.allCases, title: { $0.title }, selection: $filter, idPrefix: "search.filter")
                             .padding(.horizontal, Theme.pad)
                         smartSection(col: floor((geo.size.width - Theme.pad * 2 - CGFloat(16)) / CGFloat(3)))
                         if filter == .all, !people.isEmpty { peopleRow }
@@ -177,16 +178,16 @@ struct SearchView: View {
                     .transition(.opacity)
                 }
             }
-            .padding(.horizontal, 14)
-            .frame(height: 44)
-            // QBB2-17 (TryBox): a plain grey field. QBB2-19 (Liquid Glass UI Search/Input): on iOS 26 a field of dark
+            .padding(.horizontal, 16)
+            .frame(height: Theme.buttonHeight)
+            // Mix: a 48 pt glass capsule (every control is a capsule). QBB2-17 (TryBox): a plain grey field. QBB2-19 (Liquid Glass UI Search/Input): on iOS 26 a field of dark
             // glass; typing pinches its ⨯ off the end as a droplet (the field pulls back to make room), clearing
             // melts it back in.
-            .glassSurface(RoundedRectangle(cornerRadius: 10, style: .continuous), style: .field) {
-                RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.Site.surface2)
+            .glassSurface(Capsule(), style: .field) {
+                Capsule().fill(Theme.Site.surface2)
             }
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(focused ? Color.white.opacity(0.35) : Color.white.opacity(0.06), lineWidth: Theme.hair))
+            .overlay(Capsule()
+                .strokeBorder(focused ? Color.white.opacity(0.35) : Color.white.opacity(0.10), lineWidth: Theme.hair))
             if GlassMotion.hasGlass {
                 ClearDroplet(visible: !query.isEmpty, tint: Theme.text2, iconSize: CGFloat(17), hitWidth: CGFloat(36),
                              id: "search.clear", ns: fieldNS, label: L("مسح")) {
@@ -509,8 +510,9 @@ struct ResultRow: View {
     var identifier: String? = nil
     var showsMeta = true
 
-    private static let thumbW: CGFloat = 138
-    private static let thumbH: CGFloat = 78
+    /// Mix (search.png): 128 x 72 (16:9).
+    private static let thumbW: CGFloat = 128
+    private static let thumbH: CGFloat = 72
 
     var body: some View {
         CardLink(item: item, source: "search|\(item.id)", identifier: identifier) {
@@ -527,23 +529,26 @@ struct ResultRow: View {
                                 .padding(6)
                         }
                     }
-                    .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Theme.hairline, lineWidth: Theme.hair))
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(item.title).font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(2)
+                    // Mix: content radius s (10) with the hairline edge.
+                    .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.s, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: Theme.Radius.s, style: .continuous).strokeBorder(Theme.hairline, lineWidth: Theme.hair))
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(item.title).font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(2)
                         .multilineTextAlignment(.leading)
                     if showsMeta {
-                        Text(MetaLine.short(item)).readingFont(12, weight: .medium, relativeTo: .footnote)
+                        Text(MetaLine.short(item)).readingFont(13, weight: .medium, relativeTo: .footnote)
                             .foregroundStyle(Theme.text3).lineLimit(1)
                     }
                 }
                 Spacer(minLength: 8)
+                // Mix: a solid white 36 pt circle with a black play mark (the row's one primary hint).
                 Image(systemName: "play.fill")
                     .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(Theme.text)
+                    .foregroundStyle(Color.black)
                     .offset(x: 1)
                     .frame(width: 36, height: 36)
-                    .overlay(Circle().strokeBorder(Color.white, lineWidth: 1.5))
+                    .background(Color.white, in: Circle())
+                    .accessibilityHidden(true)
             }
             .contentShape(Rectangle())
         }
@@ -564,10 +569,12 @@ struct FlowChips: View {
                         Text(q).font(.system(size: 14, weight: .medium)).lineLimit(1)
                     }
                     .foregroundStyle(Theme.text)
-                    .padding(.horizontal, 12)
+                    .padding(.horizontal, 14)
                     .frame(height: 36)
-                    .background(Theme.layer2, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.hairline, lineWidth: Theme.hair))
+                    // Mix: chips are capsules.
+                    .background(Theme.layer2, in: Capsule())
+                    .overlay(Capsule().strokeBorder(Theme.hairline, lineWidth: Theme.hair))
+                    .contentShape(Capsule())
                 }
                 .buttonStyle(PressStyle())
                 .accessibilityIdentifier("search.recent.\(items.firstIndex(of: q) ?? 0)")

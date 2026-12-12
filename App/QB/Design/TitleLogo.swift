@@ -50,10 +50,11 @@ struct HeaderCircleIcon: View {
     }
 }
 
-/// QBB2-19 (TryBox): a page's big title (بحث, صندوقي, التنزيلات): 28 pt heavy.
+/// Mix: a page's big title (بحث, صندوقي, التنزيلات) in the display style, 34 pt heavy (QBB2-19 had 24).
 struct PageTitle: View {
     let text: String
     var body: some View {
-        Text(text).font(.system(size: 24, weight: .heavy)).foregroundStyle(Theme.text).lineLimit(1)
+        Text(text).font(Typo.largeTitle()).foregroundStyle(Theme.text).lineLimit(1).minimumScaleFactor(0.8)
+            .accessibilityAddTraits(.isHeader)
     }
 }

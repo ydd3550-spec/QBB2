@@ -96,6 +96,53 @@ struct Segmented<T: Hashable>: View {
     }
 }
 
+/// Mix underline tabs (in-page view switches: search الكل / أفلام / مسلسلات, صندوقي filters): 17 pt labels at the
+/// leading edge, the chosen one white and bold with a 3 pt red line under it that slides to the new tab, the others
+/// in the third text level, all on one hairline. Same identifiers (`idPrefix.i`) and selected trait as `Segmented`.
+struct UnderlineTabs<T: Hashable>: View {
+    let options: [T]
+    let title: (T) -> String
+    @Binding var selection: T
+    var idPrefix: String = "segment"
+    @Namespace private var ns
+
+    var body: some View {
+        HStack(spacing: 24) {
+            ForEach(Array(options.enumerated()), id: \.offset) { i, value in
+                let on: Bool = selection == value
+                Button {
+                    guard selection != value else { return }
+                    Haptics.tick()
+                    withAnimation(Motion.control) { selection = value }
+                } label: {
+                    VStack(spacing: 10) {
+                        Text(title(value))
+                            .font(.system(size: 17, weight: on ? .bold : .semibold))
+                            .foregroundStyle(on ? Theme.text : Theme.text3)
+                            .lineLimit(1)
+                            .fixedSize()
+                        ZStack {
+                            if on {
+                                Capsule().fill(Theme.red).frame(height: 3).matchedGeometryEffect(id: "line", in: ns)
+                            } else {
+                                Color.clear.frame(height: 3)
+                            }
+                        }
+                    }
+                    .padding(.top, 6)
+                    .frame(minHeight: 44, alignment: .bottom)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("\(idPrefix).\(i)")
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+            Spacer(minLength: 0)
+        }
+        .overlay(alignment: .bottom) { Rectangle().fill(Theme.hairline).frame(height: Theme.hair) }
+    }
+}
+
 // MARK: - Section header (one look everywhere: title, optional count, "عرض الكل")
 
 struct SectionHeader: View {
