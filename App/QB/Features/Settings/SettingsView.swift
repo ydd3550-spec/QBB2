@@ -104,9 +104,11 @@ struct SettingsView: View {
         VStack(spacing: 0) {
             // QBB2-17 (TryBox): the title and a × on the sheet's header; pulling the header down closes it.
             HStack(spacing: 8) {
-                Text(L("الإعدادات")).font(.system(size: 24, weight: .heavy)).foregroundStyle(Theme.text)
+                // Mix: the sheet title is title (28/700); the × a 36 pt circle.
+                Text(L("الإعدادات")).font(Typo.title()).foregroundStyle(Theme.text)
+                    .accessibilityAddTraits(.isHeader)
                 Spacer()
-                CircleButton(icon: "xmark", size: 32, solid: true) { onClose() }
+                CircleButton(icon: "xmark", size: 36, solid: true) { onClose() }
                     .accessibilityLabel(L("إغلاق"))
                     .accessibilityIdentifier("settings.close")
             }
@@ -128,7 +130,7 @@ struct SettingsView: View {
                             }
                             Segmented(options: AppLanguage.allCases, title: { $0.nativeName }, selection: languageChoice, idPrefix: "settings.lang")
                         }
-                        .padding(14)
+                        .padding(16)
                     }
                     card {
                         Button { app.showSources = true } label: {
@@ -136,12 +138,13 @@ struct SettingsView: View {
                                 badge("puzzlepiece.extension.fill")
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(L("إضافاتي")).readingFont(15, weight: .semibold, relativeTo: .body).foregroundStyle(Theme.text)
-                                    Text(sourcesCount).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.red)
+                                    // Mix: meta in the third text level (it was red).
+                                    Text(sourcesCount).font(Typo.secondary()).foregroundStyle(Theme.text3)
                                 }
                                 Spacer(minLength: 8)
                                 Image(systemName: "chevron.forward").font(.system(size: 13, weight: .bold)).foregroundStyle(Theme.text3)
                             }
-                            .padding(.horizontal, 14)
+                            .padding(.horizontal, 16)
                             .frame(height: 68)
                             .contentShape(Rectangle())
                         }
@@ -189,7 +192,7 @@ struct SettingsView: View {
                                 .readingFont(12, weight: .semibold, relativeTo: .caption)
                                 .foregroundStyle(Theme.text3)
                                 .fixedSize(horizontal: false, vertical: true)
-                                .padding(.horizontal, 14)
+                                .padding(.horizontal, 16)
                                 .padding(.bottom, 12)
                         }
                         divider
@@ -293,7 +296,7 @@ struct SettingsView: View {
     }
 
     private var divider: some View {
-        Rectangle().fill(Theme.hairline).frame(height: Theme.hair).padding(.horizontal, 14)
+        Rectangle().fill(Theme.hairline).frame(height: Theme.hair)
     }
 
     private func group<C: View>(_ title: String, @ViewBuilder content: () -> C) -> some View {
@@ -306,20 +309,22 @@ struct SettingsView: View {
         }
     }
 
-    /// QBB2-17: one dark rounded card (TryBox's settings blocks).
+    /// Mix: one grouped list (Infuse look) - the near-black surface, radius l (22), a hairline edge.
     private func card<C: View>(@ViewBuilder _ content: () -> C) -> some View {
         content()
             .frame(maxWidth: .infinity, alignment: .leading)
-            .oledSurface(18)
+            .oledSurface(Theme.Radius.l)
     }
 
-    /// QBB2-19 (TryBox): a red icon on a small round dark-red wash.
+    /// Mix (settings.png): a white icon on a small dark tile (s2, 8 pt corners) - black and white; it was a red icon
+    /// on a red wash.
     private func badge(_ icon: String) -> some View {
         Image(systemName: icon)
             .font(.system(size: 14, weight: .semibold))
-            .foregroundStyle(Theme.red)
+            .foregroundStyle(Theme.text)
             .frame(width: 32, height: 32)
-            .background(Theme.redWash, in: Circle())
+            .background(Theme.control2, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .accessibilityHidden(true)
     }
 
     /// The app's card at the top (TryBox has a profile here; the app has no accounts, so it shows the app and says
@@ -327,17 +332,18 @@ struct SettingsView: View {
     private var profileCard: some View {
         card {
             HStack(spacing: 12) {
-                QLogoMark(progress: 1, size: 32)
+                // Mix: black and white - the black mark on a white tile (it was on red).
+                QLogoMark(progress: 1, color: .black, size: 32)
                     .frame(width: 56, height: 56)
-                    .background(Theme.red, in: Squircle.shape(56))
+                    .background(Color.white, in: Squircle.shape(56))
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(verbatim: "mov").font(.system(size: 18, weight: .heavy)).foregroundStyle(Theme.text)
-                    Text(L("صندوقك وسجلك محفوظة على جهازك")).font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.text3)
+                    Text(verbatim: "mov").font(.system(size: 20, weight: .heavy)).foregroundStyle(Theme.text)
+                    Text(L("صندوقك وسجلك محفوظة على جهازك")).readingFont(13, weight: .medium, relativeTo: .subheadline).foregroundStyle(Theme.text3)
                 }
                 Spacer(minLength: 0)
             }
-            .padding(14)
+            .padding(16)
         }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("settings.profile")
@@ -394,7 +400,7 @@ struct SettingsView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(14)
+        .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
@@ -487,8 +493,8 @@ struct SettingsView: View {
             Spacer(minLength: 8)
             trailing()
         }
-        .padding(.horizontal, 14)
+        .padding(.horizontal, 16)
         .frame(maxWidth: .infinity)
-        .frame(height: 60)
+        .frame(minHeight: 60)
     }
 }
