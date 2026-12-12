@@ -230,8 +230,14 @@ final class TraktStore: ObservableObject {
         if push.isEmpty || finalSynced.isSuperset(of: Set(push.map(\.key.id))) { problem = nil }
     }
 
+    /// Audit 6: through `HTTP` (any status passes: the callers read it); a transport failure is logged.
     private func send(_ r: URLRequest) async -> (Data, Int)? {
-        guard let answer = try? await URLSession.shared.data(for: r) else { return nil }
-        return (answer.0, (answer.1 as? HTTPURLResponse)?.statusCode ?? 0)
+        do {
+            let answer = try await HTTP.data(r, accept: 0...999)
+            return (answer.data, answer.response?.statusCode ?? 0)
+        } catch {
+            QBLog.failure("trakt", r.url?.path ?? "request", error)
+            return nil
+        }
     }
 }

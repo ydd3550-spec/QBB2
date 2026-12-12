@@ -214,9 +214,15 @@ private struct SavePhotoButton: View {
 enum PhotoSaver {
     /// Downloads the full-resolution file and writes it to Photos (asks for add-only permission the first time).
     static func save(_ url: URL) async -> Bool {
-        guard let result = try? await URLSession.shared.data(from: url) else { return false }
-        let status = (result.1 as? HTTPURLResponse)?.statusCode ?? 200
-        guard status < 300, let image = UIImage(data: result.0) else { return false }
+        // Audit 6: through `HTTP` (a status of 300 or more fails); a failure is logged.
+        let data: Data
+        do {
+            data = try await HTTP.data(HTTP.get(url, timeout: 60), accept: 0...299).data
+        } catch {
+            QBLog.failure("gallery", "save \(url.lastPathComponent)", error)
+            return false
+        }
+        guard let image = UIImage(data: data) else { return false }
         return await withCheckedContinuation { cont in
             let target = SaveTarget(cont)
             UIImageWriteToSavedPhotosAlbum(image, target, #selector(SaveTarget.done(_:error:context:)), nil)

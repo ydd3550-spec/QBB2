@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import QBKit
 
 /// QBB2-16: one small logo for the start of a row (an add-on's manifest logo, a debrid service, an outside player,
 /// a subtitle service, a source). Loaded and kept like the platform logos (PlatformLogo: the image pipeline's disk
@@ -93,11 +94,16 @@ enum AppIconLookup {
     static func url(_ id: String) async -> URL? {
         let key = "appicon.\(id)"
         if let s = UserDefaults.standard.string(forKey: key) { return URL(string: s) }
-        guard let api = URL(string: "https://itunes.apple.com/lookup?id=\(id)"),
-              let (data, _) = try? await URLSession.shared.data(from: api),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let first = (json["results"] as? [[String: Any]])?.first,
-              let art = (first["artworkUrl100"] as? String) ?? (first["artworkUrl60"] as? String) else { return nil }
+        guard let api = URL(string: "https://itunes.apple.com/lookup?id=\(id)") else { return nil }
+        // Audit 6: typed lookup answer through `HTTP`; a failure is logged.
+        let art: String
+        do {
+            guard let a = try await HTTP.decode(AppStoreLookup.self, HTTP.get(api, timeout: 60)).artwork else { return nil }
+            art = a
+        } catch {
+            QBLog.failure("appicon", "lookup \(id)", error)
+            return nil
+        }
         UserDefaults.standard.set(art, forKey: key)
         return URL(string: art)
     }

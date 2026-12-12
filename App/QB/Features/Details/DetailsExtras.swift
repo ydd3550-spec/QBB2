@@ -259,20 +259,10 @@ struct DetailsInfoSheet: View {
     }
 
     /// IMDb rating from Cinemeta (keyless, already used by the app for lists). Nothing shows when it has none.
+    /// Audit 6: the same session-cached Cinemeta answer the ratings row uses (no second request of its own).
     private func loadIMDb() async {
-        guard let tmdb = AppState.current?.tmdb,
-              let id = try? await tmdb.imdbID(item.kind, item.tmdbID), id.hasPrefix("tt"),
-              let url = URL(string: "https://v3-cinemeta.strem.io/meta/\(item.kind == .movie ? "movie" : "series")/\(id).json")
-        else { return }
-        var req = URLRequest(url: url)
-        req.timeoutInterval = 8
-        guard let (data, _) = try? await URLSession.shared.data(for: req),
-              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let meta = obj["meta"] as? [String: Any] else { return }
-        let raw = (meta["imdbRating"] as? String) ?? (meta["imdbRating"] as? Double).map { String(format: "%.1f", $0) }
-        if let raw, let v = Double(raw), v > 0 {
-            withAnimation(Motion.fade) { imdb = String(format: "%.1f", v) }
-        }
+        guard let v = await IMDbRating.load(item) else { return }
+        withAnimation(Motion.fade) { imdb = v }
     }
 }
 
@@ -329,31 +319,25 @@ enum CinemetaMeta {
         return v
     }
 
+    /// Audit 6: one typed request through `HTTP` (status checked, decoded off the main actor); a failure is logged.
     private static func fetch(_ item: MediaItem) async -> CinemetaInfo? {
-        guard let tmdb = AppState.current?.tmdb,
-              let id = try? await tmdb.imdbID(item.kind, item.tmdbID), id.hasPrefix("tt"),
-              let url = URL(string: "https://v3-cinemeta.strem.io/meta/\(item.kind == .movie ? "movie" : "series")/\(id).json")
-        else { return nil }
-        var req = URLRequest(url: url)
-        req.timeoutInterval = 8
-        guard let (data, _) = try? await URLSession.shared.data(for: req) else { return nil }
-        return await Task.detached(priority: .utility) { CinemetaMeta.parse(data) }.value
-    }
-
-    nonisolated private static func parse(_ data: Data) -> CinemetaInfo? {
-        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let meta = obj["meta"] as? [String: Any] else { return nil }
-        let raw = (meta["imdbRating"] as? String) ?? (meta["imdbRating"] as? Double).map { String(format: "%.1f", $0) }
-        let rating = raw.flatMap { Double($0) }.flatMap { $0 > 0 ? String(format: "%.1f", $0) : nil }
-        var thumbs: [String: URL] = [:]
-        for v in meta["videos"] as? [[String: Any]] ?? [] {
-            guard let s = (v["season"] as? Int) ?? (v["season"] as? String).flatMap({ Int($0) }),
-                  let e = (v["episode"] as? Int) ?? (v["number"] as? Int) ?? (v["episode"] as? String).flatMap({ Int($0) }),
-                  let t = v["thumbnail"] as? String, let u = URL(string: t), u.scheme?.hasPrefix("http") == true
-            else { continue }
-            thumbs["\(s):\(e)"] = u
+        guard let tmdb = AppState.current?.tmdb else { return nil }
+        let id: String
+        do {
+            id = try await tmdb.imdbID(item.kind, item.tmdbID)
+        } catch {
+            QBLog.failure("cinemeta", "imdb id for \(item.id)", error)
+            return nil
         }
-        return CinemetaInfo(rating: rating, thumbs: thumbs)
+        guard let url = CinemetaResponse.url(imdbID: id, movie: item.kind == .movie) else { return nil }
+        do {
+            let answer = try await HTTP.decode(CinemetaResponse.self, HTTP.get(url, timeout: 8))
+            guard answer.meta != nil else { return nil }
+            return CinemetaInfo(rating: answer.rating, thumbs: answer.thumbs)
+        } catch {
+            QBLog.failure("cinemeta", "meta for \(id)", error)
+            return nil
+        }
     }
 }
 

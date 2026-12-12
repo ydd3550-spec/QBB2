@@ -48,11 +48,12 @@ enum Services {
     }
 
     /// Simple message for an error, in the app language.
+    /// Audit 6: reads the unified `AppError`, so TMDB, add-on, subtitle and network failures share one switch.
     static func message(_ error: Error) -> String {
-        switch error as? TMDBError {
-        case .some(.missingKey): L("مفتاح البيانات غير موجود في هذه النسخة")
-        case .some(.offline): L("ما فيه اتصال بالإنترنت")
-        case .some(.http(401)): L("مفتاح البيانات غير صالح")
+        switch AppError(error) {
+        case .missingKey: L("مفتاح البيانات غير موجود في هذه النسخة")
+        case .offline: L("ما فيه اتصال بالإنترنت")
+        case .badKey: L("مفتاح البيانات غير صالح")
         default: L("صار خطأ في تحميل البيانات")
         }
     }

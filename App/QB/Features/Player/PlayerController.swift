@@ -1726,12 +1726,12 @@ final class PlayerController: ObservableObject {
 
     private static func hash(url: URL, headers: [String: String]) async -> (hash: String, size: Int64)? {
         func get(_ range: String) async -> (Data, Int64?)? {
-            var r = URLRequest(url: url, timeoutInterval: 8)
+            var r = HTTP.get(url, timeout: 8)
             r.setValue(range, forHTTPHeaderField: "Range")
             for (k, v) in headers { r.setValue(v, forHTTPHeaderField: k) }
-            guard let (d, resp) = try? await URLSession.shared.data(for: r),
-                  (resp as? HTTPURLResponse)?.statusCode == 206 else { return nil }
-            return (d, MiniHTTP.totalSize(contentRange: (resp as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Range")))
+            // Audit 6: only a 206 partial answer counts; anything else is no hash (expected for many hosts).
+            guard let answer = try? await HTTP.data(r, accept: 206...206), let resp = answer.response else { return nil }
+            return (answer.data, MiniHTTP.totalSize(contentRange: resp.value(forHTTPHeaderField: "Content-Range")))
         }
         guard let head = await get("bytes=0-65535"), let size = head.1, size > 131_072,
               let tail = await get("bytes=\(size - 65_536)-\(size - 1)") else { return nil }
@@ -1829,9 +1829,13 @@ final class PlayerController: ObservableObject {
         } else if url.scheme == SubSource.scheme {
             data = await subSourceData(url)
         } else {
-            var req = URLRequest(url: url, timeoutInterval: 15)
-            req.setValue("*/*", forHTTPHeaderField: "Accept")
-            data = (try? await URLSession.shared.data(for: req))?.0
+            // Audit 6: through `HTTP` (status checked); a failure is logged with the file name.
+            do {
+                data = try await HTTP.data(HTTP.get(url, timeout: 15, headers: ["Accept": "*/*"])).data
+            } catch {
+                QBLog.failure("subs", "download \(url.lastPathComponent)", error)
+                data = nil
+            }
         }
         guard let data else { return nil }
         // QBB2-22: broken lines are mended or skipped, never dropped quietly; the report is kept for the list's note.

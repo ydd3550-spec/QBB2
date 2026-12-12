@@ -18,14 +18,22 @@ final class AwardsStore: ObservableObject {
     func load(_ item: MediaItem, tmdb: TMDBClient) async {
         guard !asked.contains(item.id) else { return }
         asked.insert(item.id)
-        guard let id = try? await tmdb.imdbID(item.kind, item.tmdbID), id.hasPrefix("tt"),
-              let url = URL(string: "https://v3-cinemeta.strem.io/meta/\(item.kind == .movie ? "movie" : "series")/\(id).json")
+        guard let id = try? await tmdb.imdbID(item.kind, item.tmdbID),
+              let url = CinemetaResponse.url(imdbID: id, movie: item.kind == .movie)
         else { lines[item.id] = ""; return }
-        var req = URLRequest(url: url)
-        req.timeoutInterval = 8
-        guard let (data, _) = try? await URLSession.shared.data(for: req),
-              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let meta = obj["meta"] as? [String: Any] else { asked.remove(item.id); return }
-        lines[item.id] = AwardsLine.line(meta["awards"] as? String, arabic: L10n.language == .arabic) ?? ""
+        // Audit 6: typed Cinemeta answer through `HTTP`; a failure is logged and asked again next time.
+        let meta: CinemetaResponse.Meta
+        do {
+            guard let m = try await HTTP.decode(CinemetaResponse.self, HTTP.get(url, timeout: 8)).meta else {
+                asked.remove(item.id)
+                return
+            }
+            meta = m
+        } catch {
+            QBLog.failure("awards", "meta for \(id)", error)
+            asked.remove(item.id)
+            return
+        }
+        lines[item.id] = AwardsLine.line(meta.awards, arabic: L10n.language == .arabic) ?? ""
     }
 }
