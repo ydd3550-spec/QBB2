@@ -55,6 +55,11 @@ struct HiddenVolumeView: UIViewRepresentable {
         let v = MPVolumeView(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
         v.isUserInteractionEnabled = false
         v.alpha = 0.011
+        // QBB2-72: the slider's knob was faintly visible as a white dot in the middle of dark scenes: no knob image,
+        // no track, and the view itself sits off screen (still in the window, so the system volume HUD stays away).
+        v.setVolumeThumbImage(UIImage(), for: .normal)
+        v.setMinimumVolumeSliderImage(UIImage(), for: .normal)
+        v.setMaximumVolumeSliderImage(UIImage(), for: .normal)
         SystemLevels.attach(v)
         return v
     }

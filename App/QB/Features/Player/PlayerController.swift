@@ -228,6 +228,9 @@ final class PlayerController: ObservableObject {
     private var readMeter = NetworkMeter()
     private var lastToggle = Date.distantPast
     private var wasPlayingBeforeBackground = false
+    /// QBB2-72: true only after a real trip to the background. The AirPlay list, Control Center or a notification
+    /// only make the app inactive for a moment: the return from them must not rebuild VLC's picture (black screen).
+    private var wentToBackground = false
     /// QBB2-16: the app went to the background while sources were being tried; on return a clean new round starts.
     private var wasPreparing = false
     private var lastAddons: [InstalledAddon] = []
@@ -2524,6 +2527,7 @@ final class PlayerController: ObservableObject {
 
     /// Going to the background (lock screen, home): a clean pause at this second.
     func background() {
+        wentToBackground = true
         savePosition(flush: true)
         // QBB2-22: in Picture in Picture the film goes on in the system's window: no pause, no away bookkeeping.
         if pipActive { return }
@@ -2558,6 +2562,9 @@ final class PlayerController: ObservableObject {
     /// Back in front: the picture rebuilt, the film goes on at the same second; if the engine does not move again
     /// within 3 s (a dead connection after a long lock), the same link opens again at that second.
     func foreground() {
+        // QBB2-72: back from a short inactive moment (AirPlay list, Control Center): nothing was parked, nothing to rebuild.
+        guard wentToBackground else { return }
+        wentToBackground = false
         if wasPreparing {
             wasPreparing = false
             if !closed, let tmdb = lastTMDB, phase == .checking || phase == .searching || phase == .failed {

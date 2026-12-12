@@ -66,6 +66,7 @@ struct PlayerScreen: View {
                 // QBB2-22: the system volume slider, nearly invisible, so the volume gesture shows our pill only.
                 HiddenVolumeView()
                     .frame(width: 1, height: 1)
+                    .position(x: -40, y: -40)   // QBB2-72: off screen, never a dot over the film
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
                 gestureLayer
