@@ -240,3 +240,15 @@ public struct HeroArt: Hashable, Sendable {
         self.logoPath = logoPath; self.textlessPosterPath = textlessPosterPath
     }
 }
+
+extension PersonHit {
+    /// Audit 10: actors from every answer, each once, in the order the answers come (moved from SearchView).
+    public static func unique(_ lists: [[PersonHit]]) -> [PersonHit] {
+        var seen = Set<Int>()
+        var out: [PersonHit] = []
+        for list in lists {
+            for p in list where seen.insert(p.id).inserted { out.append(p) }
+        }
+        return out
+    }
+}
