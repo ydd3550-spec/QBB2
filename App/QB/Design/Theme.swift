@@ -113,8 +113,8 @@ enum Theme {
     static let sectionGap: CGFloat = Space.s3h
     /// QBB2-26 (compact): 10 pt between posters in every sideways row (was 12).
     static let posterGap: CGFloat = 10
-    /// QBB2-26 (compact): round / square header buttons are 32 pt (44 pt tap area kept).
-    static let headerIcon: CGFloat = 32
+    /// Mix: header circles draw 36 pt inside a 44 pt tap area (QBB2-26 had 32).
+    static let headerIcon: CGFloat = 36
     /// QBB2-26 (compact): action pills (Play, List, Download, chips) are 36 pt high.
     static let pillHeight: CGFloat = 36
     /// Mix: 12 pt between a shelf header and its row.

@@ -40,9 +40,9 @@ struct HeaderCircleIcon: View {
 
     var body: some View {
         Image(systemName: systemName)
-            .font(.system(size: 13, weight: .semibold))
+            .font(.system(size: 15, weight: .semibold))
             .foregroundStyle(Theme.text)
-            // QBB2-26 (compact): 32 pt glass circle (was 40); the tap area stays 44 pt.
+            // Mix: a 36 pt glass circle (Theme.headerIcon); the tap area stays 44 pt.
             .frame(width: Theme.headerIcon, height: Theme.headerIcon)
             .liquidGlass(Circle())
             .frame(width: 44, height: 44)

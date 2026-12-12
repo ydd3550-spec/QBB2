@@ -59,16 +59,21 @@ struct MyBoxView: View {
                     }
                     .padding(.horizontal, Theme.pad)
                     .padding(.top, 4)
-                    Segmented(options: SearchFilter.allCases, title: { $0.title }, selection: filter, idPrefix: "mybox.filter")
+                    // Mix: underline tabs with the red line (same mybox.filter.N ids); they filter every section.
+                    UnderlineTabs(options: SearchFilter.allCases, title: { $0.title }, selection: filter, idPrefix: "mybox.filter")
                         .padding(.horizontal, Theme.pad)
                     MyBoxLibraryExtras()   // QBB2-27: smart collections (item 67) and new episodes coming (item 98)
                     if !continuing.isEmpty {
                         continueSection
                     }
+                    // Mix: the shelf header size (20/700), the count at the far side in the third text level.
                     HStack(spacing: 8) {
-                        Text(L("قائمتك")).font(.system(size: 18, weight: .bold)).foregroundStyle(Theme.text)
+                        Text(L("قائمتك")).font(Typo.section()).foregroundStyle(Theme.text)
+                            .accessibilityAddTraits(.isHeader)
+                        Spacer(minLength: 0)
                         Text("\(items.count)")
-                            .font(.system(size: 11, weight: .bold))
+                            .font(.system(size: 15, weight: .semibold))
+                            .monospacedDigit()
                             .foregroundStyle(Theme.text3)
                             .contentTransition(.numericText(value: Double(items.count)))
                             .accessibilityIdentifier("mybox.count")
@@ -76,26 +81,25 @@ struct MyBoxView: View {
                     .padding(.horizontal, Theme.pad)
                     .padding(.bottom, -6)
                     if items.isEmpty {
-                        // TryBox: a slim dark card with a red bookmark, a title and one line.
-                        // QBB2-19 (TryBox): a red bookmark in a round red wash, "قائمتك" and one line, on a dark card
-                        // with a faint red cast.
-                        HStack(spacing: 12) {
+                        // Mix (library-empty.png): black and white - a white bookmark in a 48 pt dark circle, "قائمتك"
+                        // and one line, on the near-black grouped surface (radius 22, hairline). It had a red cast.
+                        HStack(spacing: 14) {
                             Image(systemName: "bookmark")
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(Theme.red)
-                                .frame(width: 38, height: 38)
-                                .background(Theme.redWash, in: Circle())
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(L("قائمتك")).font(.system(size: 15, weight: .bold)).foregroundStyle(Theme.text)
-                                Text(L("صندوقك فارغ. أضف أعمالًا من صفحة أي عمل.")).font(.system(size: 13)).foregroundStyle(Theme.text3)
+                                .font(.system(size: 18, weight: .semibold))
+                                .foregroundStyle(Theme.text)
+                                .frame(width: 48, height: 48)
+                                .background(Theme.control2, in: Circle())
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(L("قائمتك")).font(Typo.rowTitle()).foregroundStyle(Theme.text)
+                                Text(L("صندوقك فارغ. أضف أعمالًا من صفحة أي عمل.")).readingFont(13, weight: .medium, relativeTo: .subheadline)
+                                    .foregroundStyle(Theme.text3)
                                     .lineLimit(2)
                             }
                             Spacer(minLength: 0)
                         }
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 14)
-                        .background(Color(red: 22 / 255, green: 14 / 255, blue: 17 / 255), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.white.opacity(0.06), lineWidth: Theme.hair))
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 16)
+                        .oledSurface(Theme.Radius.l)
                         .padding(.horizontal, Theme.pad)
                         .transition(.opacity)
                         .accessibilityElement(children: .combine)
