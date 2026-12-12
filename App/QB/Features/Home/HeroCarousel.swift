@@ -428,23 +428,41 @@ struct HeroCarousel: View {
         .accessibilityHidden(true)
     }
 
-    /// The laurel and the awards line; keeps its height when there is none, so the logo never jumps.
+    /// Awards badge (Apple TV look): one small glass capsule - gold laurels around a short bold line. Keeps its
+    /// height when there is none, so the logo never jumps.
     private func awardsLine(_ item: MediaItem) -> some View {
         let line = awards.line(item)
-        return HStack(spacing: 5) {
+        return ZStack(alignment: .leading) {
             if let line {
-                Image(systemName: "laurel.leading").font(.system(size: 13, weight: .semibold))
-                Text(line).font(AppFont.font(13, .semibold)).lineLimit(1)
-                Image(systemName: "laurel.trailing").font(.system(size: 13, weight: .semibold))
+                HStack(spacing: 6) {
+                    Image(systemName: "laurel.leading")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(Self.awardGold)
+                    Text(line)
+                        .font(AppFont.font(12, .bold))
+                        .foregroundStyle(Color.white)
+                        .lineLimit(1)
+                    Image(systemName: "laurel.trailing")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(Self.awardGold)
+                }
+                .padding(.horizontal, 12)
+                .frame(height: 28)
+                .themedGlass(.badge, in: Capsule())
+                .overlay(Capsule().strokeBorder(Self.awardGold.opacity(0.35), lineWidth: 0.75))
+                .shadow(color: .black.opacity(0.35), radius: 8, y: 3)
+                .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .leading)))
             }
         }
-        // Mix: black and white only (it was gold); the laurels keep it reading as an award.
-        .foregroundStyle(Theme.text2)
-        .frame(height: 18)
+        .frame(height: 28, alignment: .leading)
+        .animation(Motion.control, value: line)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("hero.awards")
         .task(id: item.id) { await awards.load(item, tmdb: app.tmdb) }
     }
+
+    /// Warm award gold for the laurels only (the line itself stays white).
+    private static let awardGold = Color(red: 0.90, green: 0.73, blue: 0.36)
 
     @ViewBuilder
     private func titleArt(_ item: MediaItem, w: CGFloat) -> some View {
