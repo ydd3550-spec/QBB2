@@ -511,7 +511,7 @@ struct QSwitch: View {
         }))
         .labelsHidden()
         .toggleStyle(.switch)
-        .tint(Theme.red)
+        .tint(Theme.switchTint)
         .fixedSize()
         .frame(minHeight: 44)
         .accessibilityLabel(L("تشغيل المصدر"))

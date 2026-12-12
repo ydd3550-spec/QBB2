@@ -664,7 +664,7 @@ private struct DetailsContent: View {
                             }
                         ZStack {
                             if on {
-                                Capsule().fill(Theme.red).frame(height: 3)
+                                Capsule().fill(Theme.accent).frame(height: 3)
                                     .matchedGeometryEffect(id: "tabline", in: tabNS)
                             } else {
                                 Color.clear.frame(height: 3)
@@ -752,7 +752,7 @@ private struct DetailsContent: View {
                         VStack(alignment: .leading, spacing: 8) {
                             Text(L("عُرضت %@ من %@ حلقات", "\(aired)", "\(eps.count)"))
                                 .font(Typo.caption()).foregroundStyle(Theme.text2)
-                            DrawBar(fraction: Double(aired) / Double(max(1, eps.count)), color: Theme.red)
+                            DrawBar(fraction: Double(aired) / Double(max(1, eps.count)), color: Theme.accent)
                         }
                         .padding(.horizontal, Theme.pad)
                     }

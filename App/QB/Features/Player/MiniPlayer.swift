@@ -171,7 +171,7 @@ private struct MiniPlayerView: View {
         return GeometryReader { g in
             ZStack(alignment: .leading) {
                 Rectangle().fill(Color.white.opacity(0.25))
-                Rectangle().fill(Theme.red).frame(width: g.size.width * CGFloat(frac))
+                Rectangle().fill(Theme.accent).frame(width: g.size.width * CGFloat(frac))
             }
         }
         .frame(height: 3)

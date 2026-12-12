@@ -593,7 +593,7 @@ struct Scrubber: View {
                 let knob: CGFloat = active ? 18 : 12
                 ZStack(alignment: .leading) {
                     Capsule().fill(Color.white.opacity(0.25)).frame(height: h)
-                    Capsule().fill(Theme.red).frame(width: max(h, w * frac), height: h)
+                    Capsule().fill(Theme.accent).frame(width: max(h, w * frac), height: h)
                     Circle().fill(Color.white).frame(width: knob, height: knob)
                         .offset(x: min(max(0, w * frac - knob / 2), w - knob))
                 }

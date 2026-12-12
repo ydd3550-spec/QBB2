@@ -98,7 +98,7 @@ struct DownloadsView: View {
             GeometryReader { g in
                 ZStack(alignment: .leading) {
                     Capsule().fill(Color.white.opacity(0.14))
-                    Capsule().fill(Theme.red).frame(width: max(4, g.size.width * min(1, fraction)))
+                    Capsule().fill(Theme.accent).frame(width: max(4, g.size.width * min(1, fraction)))
                 }
             }
             .frame(height: 6)
@@ -242,7 +242,7 @@ struct DownloadRow: View {
                         GeometryReader { g in
                             ZStack(alignment: .leading) {
                                 Capsule().fill(Color.white.opacity(0.18))
-                                Capsule().fill(Theme.red).frame(width: max(3, g.size.width * record.fraction))
+                                Capsule().fill(Theme.accent).frame(width: max(3, g.size.width * record.fraction))
                                     .animation(.linear(duration: 0.5), value: record.fraction)
                             }
                         }

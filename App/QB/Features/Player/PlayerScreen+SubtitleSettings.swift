@@ -28,7 +28,7 @@ extension PlayerScreen {
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                 }
-                .tint(Theme.red)
+                .tint(Theme.switchTint)
                 .controlSize(.mini)
                 .padding(.horizontal, 10)
                 .frame(height: Self.rowHeight)
@@ -131,7 +131,7 @@ extension PlayerScreen {
                 .foregroundStyle(Theme.text2)
                 .frame(width: 52, alignment: .leading)
             Slider(value: value, in: range)
-                .tint(Theme.red)
+                .tint(Theme.accent)
                 .controlSize(.small)
                 .accessibilityIdentifier(id)
         }

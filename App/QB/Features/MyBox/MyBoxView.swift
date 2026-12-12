@@ -149,7 +149,7 @@ struct MyBoxView: View {
         } label: {
             HeaderCircleIcon(systemName: "arrow.up.arrow.down")
         }
-        .tint(Theme.red)
+        .tint(Theme.accent)
         .accessibilityLabel(L("ترتيب"))
         .accessibilityIdentifier("mybox.sort")
     }
@@ -354,7 +354,7 @@ struct ContinueCard: View {
                     GeometryReader { g in
                         ZStack(alignment: .leading) {
                             Capsule().fill(Color.white.opacity(0.24))
-                            Capsule().fill(Theme.red).frame(width: max(4, g.size.width * entry.progress))
+                            Capsule().fill(Theme.accent).frame(width: max(4, g.size.width * entry.progress))
                         }
                     }
                     .frame(height: 3)
@@ -392,7 +392,7 @@ struct ContinueCard: View {
                         .contentShape(Rectangle())
                         .padding(.top, -2)
                 }
-                .tint(Theme.red)
+                .tint(Theme.accent)
                 .accessibilityLabel(L("المزيد"))
                 .accessibilityIdentifier("\(idPrefix)Remove.\(index)")
             }
