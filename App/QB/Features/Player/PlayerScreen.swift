@@ -121,11 +121,12 @@ struct PlayerScreen: View {
                 }
                 GeometryReader { g in
                     ZStack(alignment: .topLeading) {
-                        if panel == .audio {
-                            trackList(kind: .audio, anchor: audioButton, screen: g.size)
-                        }
-                        if panel == .subtitles {
-                            trackList(kind: .subtitles, anchor: subtitleButton, screen: g.size)
+                        // Redesign: الصوت and الترجمة are one panel (Apple TV / Infuse): the audio tracks beside the
+                        // subtitles, their sync and their look. `.audio` and `.subtitles` both show it (the one it
+                        // was opened as only names its close button), so it stays the same view when he moves
+                        // between them.
+                        if panel == .audio || panel == .subtitles {
+                            mediaPanel(anchor: subtitleButton, screen: g.size)
                         }
                         if panel == .settings {
                             trackList(kind: .settings, anchor: settingsButton, screen: g.size)
@@ -470,7 +471,12 @@ enum PlayerChrome {
     /// control slab. A material, not system glass, so the glass chips inside it never sit glass on glass.
     static func slab<S: Shape>(_ shape: S) -> some View {
         ZStack {
-            shape.fill(.ultraThinMaterial)
+            // Redesign: behind the reduce-glass switch too (a solid dark slab when glass is off).
+            if Theme.glassOn {
+                shape.fill(.ultraThinMaterial)
+            } else {
+                shape.fill(Theme.glassSolidStrong)
+            }
             shape.fill(Theme.Site.glassStrong)
         }
         .environment(\.colorScheme, .dark)
@@ -480,7 +486,11 @@ enum PlayerChrome {
 
     static func list<S: Shape>(_ shape: S) -> some View {
         ZStack {
-            shape.fill(.thinMaterial)
+            if Theme.glassOn {
+                shape.fill(.thinMaterial)
+            } else {
+                shape.fill(Theme.glassSolidStrong)
+            }
             shape.fill(Theme.Site.playerList)
         }
         .environment(\.colorScheme, .dark)
@@ -517,7 +527,7 @@ struct PlayerRoundButton: View {
                     .opacity(busy ? 0 : 1)
                     .transaction { $0.animation = nil }
                 if busy {
-                    RingSpinner(size: (size * 0.36).rounded(), tint: Theme.red)
+                    RingSpinner(size: (size * 0.36).rounded(), tint: Theme.accent)
                 }
             }
                 .frame(width: size, height: size)
@@ -538,7 +548,8 @@ struct PlayerRoundSurface: ViewModifier {
         if plain {
             content
         } else {
-            content.glassSurface(Circle(), style: .player, interactive: true) { PlayerChrome.glass(Circle()) }
+            // Redesign: the player's one glass (GlassStyle.player; solid when glass is off).
+            content.playerGlass(Circle(), interactive: true)
         }
     }
 }
