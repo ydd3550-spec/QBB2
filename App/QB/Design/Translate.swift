@@ -140,7 +140,7 @@ private struct TranslateButtonCore: View {
                 Image(systemName: "character.bubble")
                     .font(.system(size: compact ? 11 : 12, weight: .semibold))
                 Text(model.showsTranslation ? L("النص الأصلي") : L("ترجم"))
-                    .font(.system(size: compact ? 12 : 13, weight: .semibold))
+                    .font(AppFont.font(compact ? 12 : 13, .semibold))
                     .lineLimit(1)
                     .contentTransition(.opacity)
             }
@@ -230,7 +230,7 @@ struct EpisodeTexts: View {
             }
             .frame(height: 24)
             if overview.isEmpty {
-                Text(" ").font(.system(size: 13)).lineLimit(3)
+                Text(" ").font(AppFont.font(13)).lineLimit(3)
             } else {
                 TranslatedText(model: model, font: .system(size: 13), lineSpacing: 2, color: Theme.text2, lineLimit: 3)
                     .opacity(shown ? 1 : 0)

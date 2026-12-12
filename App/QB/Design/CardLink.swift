@@ -96,7 +96,7 @@ struct PeekCard: View {
                     .frame(width: 320, height: 180)
             }
             VStack(alignment: .leading, spacing: 8) {
-                Text(item.title).font(.system(size: 19, weight: .heavy)).foregroundStyle(.white).lineLimit(2)
+                Text(item.title).font(AppFont.font(19, .heavy)).foregroundStyle(.white).lineLimit(2)
                 HStack(spacing: 8) {
                     if let r = item.ratingText { GoldScore(text: r) }
                     if let y = item.year { Text(y).font(Typo.secondary()).foregroundStyle(Theme.text2) }
@@ -110,7 +110,7 @@ struct PeekCard: View {
                 }
                 if !item.overview.isEmpty {
                     Text(item.overview)
-                        .font(.system(size: 13))
+                        .font(AppFont.font(13))
                         .lineSpacing(2)
                         .foregroundStyle(Theme.text2)
                         .lineLimit(4)

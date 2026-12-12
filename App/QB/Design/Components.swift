@@ -18,9 +18,9 @@ struct CategoryPill: View {
             if menu {
                 Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold))
             }
-            Text(title).font(.system(size: 14, weight: .semibold)).lineLimit(1)
+            Text(title).font(Typo.pill()).lineLimit(1)
         }
-        .foregroundStyle(selected ? Color.black : Color.white)
+        .foregroundStyle(selected ? Theme.onAccent : Color.white)
         .padding(.horizontal, 15)
         .frame(height: Theme.pillHeight)
         .background {
@@ -28,7 +28,7 @@ struct CategoryPill: View {
             // pane - no blur nested in another), the selected one solid white. QBB2-19 had solid grey #2C2D2F.
             // Mix: every chip is a capsule.
             if selected {
-                Capsule().fill(drawsSelection ? Color.white : Color.clear)
+                Capsule().fill(drawsSelection ? Theme.accent : Color.clear)
             } else {
                 SiteGlass(shape: Capsule())
             }
@@ -62,14 +62,14 @@ struct Segmented<T: Hashable>: View {
                     withAnimation(lens.moving ? GlassMotion.lens : Motion.control) { selection = value }
                 } label: {
                     Text(title(value))
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(white ? Color.black : Color.white)
+                        .font(Typo.pill())
+                        .foregroundStyle(white ? Theme.onAccent : Color.white)
                         .lensMagnified(on && lens.moving)
                         .frame(maxWidth: .infinity)
                         .frame(height: 36)
                         .background {
                             if on {
-                                Capsule().fill(Color.white).opacity(white ? 1 : 0).matchedGeometryEffect(id: "seg", in: ns)
+                                Capsule().fill(Theme.accent).opacity(white ? 1 : 0).matchedGeometryEffect(id: "seg", in: ns)
                             }
                         }
                         .overlay {
@@ -117,13 +117,13 @@ struct UnderlineTabs<T: Hashable>: View {
                 } label: {
                     VStack(spacing: 10) {
                         Text(title(value))
-                            .font(.system(size: 17, weight: on ? .bold : .semibold))
+                            .font(AppFont.font(17, on ? .bold : .semibold))
                             .foregroundStyle(on ? Theme.text : Theme.text3)
                             .lineLimit(1)
                             .fixedSize()
                         ZStack {
                             if on {
-                                Capsule().fill(Theme.red).frame(height: 3).matchedGeometryEffect(id: "line", in: ns)
+                                Capsule().fill(Theme.accent).frame(height: 3).matchedGeometryEffect(id: "line", in: ns)
                             } else {
                                 Color.clear.frame(height: 3)
                             }
@@ -151,17 +151,20 @@ struct SectionHeader: View {
     var id: String? = nil
     /// QBB2-17: an optional small count beside the title (صندوقي sections).
     var count: Int? = nil
+    /// Redesign: the accent mark in front of the title (Home shelves).
+    var marked = false
 
     /// Mix (Apple TV shelves): "title ›" - 20 pt bold; when the row has a full list, the title and its chevron are
     /// the link to it (the old "عرض الكل" target, same identifier, VoiceOver still says "عرض الكل").
     var body: some View {
         HStack(alignment: .center, spacing: 8) {
+            if marked { AccentMark() }
             if let route {
                 NavigationLink(value: route) {
                     HStack(spacing: 4) {
                         titleText
                         Image(systemName: "chevron.forward")
-                            .font(.system(size: 15, weight: .bold))
+                            .font(.system(size: 14, weight: .bold))
                             .foregroundStyle(Theme.text3)
                     }
                     .frame(minHeight: 44)
@@ -176,7 +179,7 @@ struct SectionHeader: View {
             }
             if let count {
                 Text("\(count)")
-                    .font(.system(size: 11, weight: .bold))
+                    .font(AppFont.font(11, .bold))
                     .foregroundStyle(Theme.text3)
                     .contentTransition(.numericText(value: Double(count)))
             }
@@ -187,7 +190,7 @@ struct SectionHeader: View {
     }
 
     private var titleText: some View {
-        Text(title).font(Typo.section()).foregroundStyle(Theme.text).lineLimit(1)
+        Text(title).typeStyle(.headline).foregroundStyle(Theme.text).lineLimit(1)
     }
 }
 
@@ -201,12 +204,10 @@ struct PosterCard: View {
     var snow = false
 
     var body: some View {
+        // Redesign: one image frame everywhere (2:3, poster radius, hairline, dark shimmer placeholder, cross-fade).
         RemoteImage(path: item.posterPath, kind: .poster, width: width)
-            .frame(width: width, height: (width * 1.5).rounded())
-            .background(Theme.placeholder)
             .overlay { if item.posterPath == nil { TitleFallback(title: item.title, year: item.year) } }
-            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.poster, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.poster, style: .continuous).strokeBorder(Theme.hairline, lineWidth: Theme.hair))
+            .imageFrame(width: width, height: (width * 1.5).rounded(), radius: Theme.Radius.poster)
             .snowCap(snow, cornerRadius: Theme.Radius.poster)
             .accessibilityLabel(item.title)
     }
@@ -221,10 +222,7 @@ struct WideCard: View {
         VStack(alignment: .leading, spacing: 8) {
             RemoteImage(path: item.backdropPath ?? item.posterPath, kind: item.backdropPath == nil ? .poster : .backdrop,
                         width: width, height: (width * 9 / 16).rounded(), quality: .row)
-                .frame(width: width, height: (width * 9 / 16).rounded())
-                .background(Theme.placeholder)
-                .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(Theme.hairline, lineWidth: Theme.hair))
+                .imageFrame(width: width, height: (width * 9 / 16).rounded(), radius: Theme.Radius.card)
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.title).font(Typo.rowTitle()).foregroundStyle(Theme.text).lineLimit(1)
                 CardMetaText(item: item)
@@ -365,14 +363,14 @@ struct TitleFallback: View {
     var body: some View {
         VStack(spacing: 6) {
             Text(title)
-                .font(.system(size: 13, weight: .semibold))
+                .font(AppFont.font(13, .semibold))
                 .foregroundStyle(Theme.text2)
                 .multilineTextAlignment(.center)
                 .lineLimit(4)
                 .minimumScaleFactor(0.8)
             if let year {
                 Text(year)
-                    .font(.system(size: 11, weight: .medium))
+                    .font(AppFont.font(11, .medium))
                     .foregroundStyle(Theme.text3)
                     .environment(\.layoutDirection, .leftToRight)
             }
@@ -456,7 +454,7 @@ struct GoldScore: View {
     var body: some View {
         HStack(spacing: 3) {
             Image(systemName: "star.fill").font(.system(size: 11, weight: .bold)).foregroundStyle(Color.white)
-            Text(text).font(.system(size: 13, weight: .bold)).foregroundStyle(Theme.text)
+            Text(text).font(AppFont.font(13, .bold)).foregroundStyle(Theme.text)
         }
         .environment(\.layoutDirection, .leftToRight)
     }
@@ -473,7 +471,7 @@ struct InfoChip: View {
     var body: some View {
         HStack(spacing: 4) {
             if let icon { Image(systemName: icon).font(.system(size: 11, weight: .bold)) }
-            Text(text).font(.system(size: 12, weight: .bold)).lineLimit(1)
+            Text(text).font(AppFont.font(12, .bold)).lineLimit(1)
         }
         .foregroundStyle(strong ? Color.black : Color.white)
         .padding(.horizontal, 10)
@@ -489,7 +487,7 @@ struct GenreChip: View {
     var index = 0
     var body: some View {
         Text(text)
-            .font(.system(size: 12, weight: .semibold))
+            .font(AppFont.font(12, .semibold))
             .foregroundStyle(Theme.text)
             .padding(.horizontal, 12)
             .frame(height: 28)
@@ -552,7 +550,7 @@ struct EmptyStateCard: View {
                 .foregroundStyle(Color.white)
                 .frame(width: 56, height: 56)
                 .background(Color.white.opacity(0.12), in: Circle())
-            Text(title).font(.system(size: 17, weight: .bold)).foregroundStyle(Theme.text)
+            Text(title).font(AppFont.font(17, .bold)).foregroundStyle(Theme.text)
             Text(message).readingFont(13, weight: .medium, relativeTo: .subheadline).foregroundStyle(Theme.text2).multilineTextAlignment(.center)
         }
         .padding(.vertical, 32)
@@ -578,11 +576,11 @@ struct ErrorRetry: View {
                 shakes += 1
             } label: {
                 Text(L("إعادة المحاولة"))
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(.black)
+                    .font(Typo.pill())
+                    .foregroundStyle(Theme.onAccent)
                     .padding(.horizontal, 18)
                     .frame(height: 36)
-                    .background(.white, in: Capsule())
+                    .background(Theme.accent, in: Capsule())
             }
             .buttonStyle(PressStyle())
             .shake(shakes)
@@ -689,7 +687,7 @@ struct CardMetaText: View {
 
     var body: some View {
         Text(MetaLine.card(item))
-            .font(.system(size: 11, weight: .medium))
+            .font(AppFont.font(11, .medium))
             .foregroundStyle(Theme.text3)
             .lineLimit(1)
             .monospacedDigit()

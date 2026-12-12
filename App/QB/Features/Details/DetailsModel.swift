@@ -216,7 +216,7 @@ enum DetailsMetrics {
     /// picture is exactly the one the page asks for).
     @MainActor
     static func headerPlan(_ path: String?, width w: CGFloat) -> RemoteImage.Plan {
-        RemoteImage.plan(path: path, kind: .backdrop, width: w, height: (w * 1.05).rounded(), quality: .original(decodeScale: 1))
+        RemoteImage.plan(path: path, kind: .backdrop, width: w, height: (w * 1.05).rounded(), quality: .large(decodeScale: 1))
     }
 
     /// Width of the screen a card page fills.

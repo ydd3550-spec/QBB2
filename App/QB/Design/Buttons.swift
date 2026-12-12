@@ -87,11 +87,11 @@ struct PrimaryButton: View {
                 if let icon { Image(systemName: icon).font(.system(size: 15, weight: .bold)).meltsOnPress() }
                 Text(title).font(Typo.button())
             }
-            .foregroundStyle(.black)
+            .foregroundStyle(Theme.onAccent)
             .frame(maxWidth: .infinity)
             .frame(height: height)
-            // Mix: the one primary action is a white capsule (QBB2-19 had 8 pt corners).
-            .background(.white, in: Capsule())
+            // Redesign: the one primary action is an accent capsule (white by default).
+            .background(Theme.accent, in: Capsule())
             .contentShape(Capsule())
         }
         .buttonStyle(SweepPressStyle())
@@ -136,11 +136,11 @@ struct CircleButton: View {
         Button(action: action) {
             Image(systemName: icon)
                 .font(.system(size: (size * 0.4).rounded(), weight: .bold))
-                .foregroundStyle(filled ? Color.black : Color.white)
+                .foregroundStyle(filled ? Theme.onAccent : Color.white)
                 .frame(width: size, height: size)
                 .background {
                     if filled {
-                        Circle().fill(Color.white)
+                        Circle().fill(Theme.accent)
                     }
                 }
                 // QBB2-19: Liquid Glass (interactive on iOS 26) for every non-white round button.
@@ -187,7 +187,7 @@ struct BoxButton: View {
             .background {
                 ZStack {
                     SiteGlass(shape: Capsule())
-                    Capsule().fill(Color.white).opacity(saved ? 1 : 0)
+                    Capsule().fill(Theme.accent).opacity(saved ? 1 : 0)
                 }
             }
             .contentShape(Capsule())
@@ -294,7 +294,7 @@ struct PageHeaderRow: View {
                 PlatformLogo(path: logoPath, size: 30, radius: 8)
             }
             Text(title)
-                .font(.system(size: 20, weight: .bold))
+                .font(AppFont.font(20, .bold))
                 .foregroundStyle(Theme.text)
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)

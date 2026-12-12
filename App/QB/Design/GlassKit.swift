@@ -322,7 +322,7 @@ struct SlideToConfirm: View {
         ZStack(alignment: .leading) {
             Capsule().fill(Theme.red.opacity(0.18 + 0.5 * Double(x / max(1, travel))))
             Text(title)
-                .font(.system(size: 12, weight: .semibold))
+                .font(AppFont.font(12, .semibold))
                 .foregroundStyle(Theme.text2)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)

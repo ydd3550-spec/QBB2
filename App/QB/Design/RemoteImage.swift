@@ -6,9 +6,15 @@ import QBKit
 enum ImageQuality {
     /// Smallest TMDB size that covers the display pixels.
     case display
-    /// In-row backdrops and the hero: backdrops at w1280, posters capped at w780 (never "original" in lists).
+    /// In-row pictures: the smallest of w300 / w500 / w780 / w1280 that covers the frame for backdrops and stills
+    /// (a 128 pt thumbnail asks for w500, not w1280), posters capped at w780 (never "original" in lists).
     case row
-    /// Hero and full-screen: a small copy first, then TMDB "original" (up to 3840px), decoded to `decodeScale`×screen pixels.
+    /// Hero and the Details header: a small copy first, then TMDB w1280 (about 0.3-0.6 MB, against several MB for
+    /// "original"), decoded to `decodeScale`×screen pixels. Posters and backdrops only; other kinds fall back to
+    /// the display size.
+    case large(decodeScale: CGFloat)
+    /// Full-screen photos (gallery, preparing screen): a small copy first, then TMDB "original" (up to 3840px),
+    /// decoded to `decodeScale`×screen pixels.
     case original(decodeScale: CGFloat)
 }
 
@@ -35,6 +41,11 @@ struct RemoteImage: View {
     @State private var attempts = 0
     /// QBB2-19: faces (profile photos) are cropped from the top, where the face is, not the middle.
     var topAligned = false
+    /// Redesign: a dark shimmer fills the frame until the picture lands (not for logos, which sit over other art).
+    var showsPlaceholder = true
+
+    /// The sizes TMDB serves for any picture, used to fit in-row backdrops and stills.
+    static let rowWidths: [Int] = [300, 500, 780, 1280]
 
     /// What to load for a frame: the URL at the right TMDB size, an optional small first copy, and the pixel
     /// size to decode to. Shared with prefetching so a warmed image is the exact one the view asks for.
@@ -77,9 +88,24 @@ struct RemoteImage: View {
             px = displayPx
         case .row:
             let need = Screen.pixels(imgW)
-            u = TMDBImage.url(path, kind, pixelWidth: kind == .backdrop || kind == .still ? 1280 : min(need, kind == .poster ? 780 : need))
+            if kind == .backdrop || kind == .still {
+                // Perf: the smallest served width that covers the frame (it was always w1280).
+                u = TMDBImage.sized(path, width: rowWidths.first(where: { $0 >= need }) ?? 1280)
+            } else {
+                u = TMDBImage.url(path, kind, pixelWidth: min(need, kind == .poster ? 780 : need))
+            }
             low = nil
             px = displayPx
+        case .large(let scale):
+            // Perf: w1280 instead of "original" for the hero and the Details header.
+            if kind == .poster || kind == .backdrop {
+                u = TMDBImage.sized(path, width: 1280)
+            } else {
+                u = TMDBImage.url(path, kind, pixelWidth: Screen.pixels(imgW))
+            }
+            let small = TMDBImage.url(path, kind, pixelWidth: Screen.pixels(imgW / 3))
+            low = small == u ? nil : small
+            px = min(4096, Int((CGFloat(displayPx) * scale).rounded()))
         case .original(let scale):
             u = TMDBImage.originalURL(path, kind)
             let small = TMDBImage.url(path, kind, pixelWidth: Screen.pixels(imgW / 3))
@@ -108,6 +134,7 @@ struct RemoteImage: View {
         self.mode = mode
         self.trimFrame = trimFrame
         self.topAligned = kind == .profile
+        self.showsPlaceholder = kind != .logo
         _image = State(initialValue: hit ?? lowHit)
         _shownURL = State(initialValue: hit != nil ? p.url : (lowHit != nil ? p.lowURL : nil))
         _shownPixel = State(initialValue: hit != nil ? p.pixel : (lowHit != nil ? p.lowPixel : 0))
@@ -130,7 +157,12 @@ struct RemoteImage: View {
 
     var body: some View {
         ZStack(alignment: topAligned ? .top : .center) {
-            Color.clear
+            if image == nil && showsPlaceholder && url != nil {
+                // The dark placeholder with its two soft sheen sweeps (still with Reduce Motion or Low Power).
+                Theme.placeholder.shimmer().transition(.opacity)
+            } else {
+                Color.clear
+            }
             if let image {
                 Image(uiImage: image)
                     .resizable()
@@ -205,6 +237,7 @@ extension RemoteImage {
     static func fallback(_ url: URL) -> URL? {
         let s = url.absoluteString
         if s.contains("/t/p/original/") { return URL(string: s.replacingOccurrences(of: "/t/p/original/", with: "/t/p/w780/")) }
+        if s.contains("/t/p/w1280/") { return URL(string: s.replacingOccurrences(of: "/t/p/w1280/", with: "/t/p/w780/")) }
         if s.contains("/t/p/h632/") { return URL(string: s.replacingOccurrences(of: "/t/p/h632/", with: "/t/p/w185/")) }
         return nil
     }
@@ -260,6 +293,13 @@ enum FrameTrimmer {
 }
 
 extension TMDBImage {
+    /// The picture at one fixed served width ("w500", "w1280"). TMDB serves its whole size list for every picture
+    /// type (checked: w1280 posters and w500 backdrops answer 200), so this works for posters, backdrops and stills.
+    static func sized(_ path: String?, width: Int) -> URL? {
+        guard let p = rasterPath(path) else { return nil }
+        return URL(string: base + "w\(width)" + p)
+    }
+
     /// The full-resolution file ("original", or h632 for faces).
     static func originalURL(_ path: String?, _ kind: Kind) -> URL? {
         guard let p = rasterPath(path) else { return nil }

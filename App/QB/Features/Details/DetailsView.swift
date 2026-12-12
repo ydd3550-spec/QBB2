@@ -209,7 +209,7 @@ private struct DetailsContent: View {
                 ZStack {
                     Theme.placeholder
                     RemoteImage(path: item.backdropPath ?? model.item.backdropPath, kind: .backdrop, width: w, height: h,
-                                quality: .original(decodeScale: 1))
+                                quality: .large(decodeScale: 1))
                         .frame(width: w, height: h)
                         .accessibilityHidden(true)
                     if loading { Color.clear.shimmer() }
