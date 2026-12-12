@@ -13,7 +13,7 @@ struct HomeRow: View {
         VStack(alignment: .leading, spacing: Theme.headerGap) {
             // Mood rows have no header: the chosen chip above already says what they are.
             if !spec.id.hasPrefix("mood-") {
-                SectionHeader(title: spec.title, route: seeAll, id: spec.id)
+                SectionHeader(title: spec.title, route: seeAll, id: spec.id, marked: true)
             }
             ZStack(alignment: .topLeading) {
                 switch spec.style {
@@ -195,11 +195,11 @@ struct HomeRow: View {
                 Task { await model.retry(spec) }
             } label: {
                 Text(L("إعادة المحاولة"))
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(.black)
+                    .font(AppFont.font(13, .semibold))
+                    .foregroundStyle(Theme.onAccent)
                     .padding(.horizontal, 16)
                     .frame(height: 32)
-                    .background(Color.white, in: Capsule())
+                    .background(Theme.accent, in: Capsule())
             }
             .buttonStyle(PressStyle())
         }
@@ -249,7 +249,7 @@ struct HomeRow: View {
         return ScrollView(.horizontal) {
             LazyHGrid(rows: [GridItem(.fixed(88), spacing: 8), GridItem(.fixed(88), spacing: 8)], spacing: 8) {
                 if list.isEmpty {
-                    ForEach(0..<8, id: \.self) { _ in SkeletonBox(width: RowMetrics.tile, height: 88, radius: 16) }
+                    ForEach(0..<8, id: \.self) { _ in SkeletonBox(width: RowMetrics.tile, height: 88, radius: Theme.Radius.card) }
                 } else {
                     RegionTiles(kind: kind, height: 88, idPrefix: "region.\(spec.id)")
                     ForEach(Array(list.enumerated()), id: \.element.id) { i, g in
@@ -287,7 +287,7 @@ struct LogoWideCard: View {
                         width: width, height: h, quality: .row)
                 .frame(width: width, height: h)
                 .background(Theme.placeholder)
-            LinearGradient(stops: [.init(color: .clear, location: 0.35), .init(color: .black.opacity(0.85), location: 1)],
+            LinearGradient(stops: [.init(color: .clear, location: 0.4), .init(color: .black.opacity(0.85), location: 1)],
                            startPoint: .top, endPoint: .bottom)
             Group {
                 if let logo = art?.logoPath {
@@ -295,18 +295,16 @@ struct LogoWideCard: View {
                         .frame(width: 168, height: 52, alignment: .leading)
                 } else {
                     Text(item.title)
-                        .font(.system(size: 20, weight: .heavy))
+                        .typeStyle(.headline)
                         .foregroundStyle(.white)
                         .lineLimit(2)
                         .frame(maxWidth: width - 32, alignment: .leading)
                 }
             }
-            .padding(16)
+            .padding(Theme.Space.lg)
             .transition(.opacity)
         }
-        .frame(width: width, height: h)
-        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(Theme.hairline, lineWidth: Theme.hair))
+        .imageFrame(width: width, height: h, radius: Theme.Radius.card)
         .animation(Motion.fade, value: art?.logoPath)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(item.title)
@@ -330,21 +328,12 @@ struct SeriesWideCard: View {
                 // Type and year are already in the line under the card; the badge only carries something new
                 // (such as "on air now").
                 if let badge {
-                    HStack(spacing: 4) {
-                        Image(systemName: "tv").font(.system(size: 10, weight: .bold))
-                        Text(badge).font(.system(size: 11, weight: .bold))
-                    }
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 8)
-                    .frame(height: 24)
-                    .background(Color.black.opacity(0.72), in: Capsule())
-                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.25), lineWidth: Theme.hair))
-                    .padding(8)
+                    // A solid pill (cheap in a scrolling row, no glass per card).
+                    GlassPill(text: badge, icon: "dot.radiowaves.left.and.right")
+                        .padding(Theme.Space.sm)
                 }
             }
-            .frame(width: width, height: h)
-            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(Theme.hairline, lineWidth: Theme.hair))
+            .imageFrame(width: width, height: h, radius: Theme.Radius.card)
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.title).font(Typo.rowTitle()).foregroundStyle(Theme.text).lineLimit(1)
                 CardMetaText(item: item)
@@ -364,13 +353,9 @@ struct UpcomingCard: View {
         ZStack(alignment: .bottom) {
             PosterCard(item: item, width: width)
             if let day = Format.day(item.date) {
-                Text(day)
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(.black)
-                    .padding(.horizontal, 10)
-                    .frame(height: 24)
-                    .background(Color.white, in: Capsule())
-                    .padding(.bottom, 8)
+                // The release date in an accent pill.
+                GlassPill(text: day, accent: true)
+                    .padding(.bottom, Theme.Space.sm)
             }
         }
         .accessibilityElement(children: .combine)
@@ -392,15 +377,13 @@ struct FeaturedCard: View {
             LinearGradient(stops: [.init(color: .clear, location: 0.3), .init(color: .black.opacity(0.9), location: 1)],
                            startPoint: .top, endPoint: .bottom)
             VStack(alignment: .leading, spacing: 4) {
-                Text(item.title).font(.system(size: 22, weight: .heavy)).foregroundStyle(.white).lineLimit(1)
+                Text(item.title).typeStyle(.title2).foregroundStyle(.white).lineLimit(1)
                 // QBB2-26 (compact): one quiet line, no description on a row card.
                 CardMetaText(item: item)
             }
-            .padding(16)
+            .padding(Theme.Space.lg)
         }
-        .frame(width: width, height: height)
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.hairline, lineWidth: Theme.hair))
+        .imageFrame(width: width, height: height, radius: Theme.Radius.card)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(item.title)
     }
@@ -420,7 +403,7 @@ struct GenreTile: View {
 
     var body: some View {
         ZStack(alignment: .bottomLeading) {
-            RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.layer2)
+            RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).fill(Theme.placeholder)
             if let art {
                 RemoteImage(path: art, kind: .backdrop, width: width, height: height)
                     .frame(width: width, height: height)
@@ -431,16 +414,16 @@ struct GenreTile: View {
                                    .init(color: .black.opacity(0.72), location: 1)],
                            startPoint: .top, endPoint: .bottom)
             Text(name)
-                .font(.system(size: 18, weight: .heavy))
+                .font(AppFont.font(17, .bold))
                 .foregroundStyle(.white)
-                .shadow(color: .black.opacity(0.5), radius: 3, y: 1)
+                .themeShadow(.text)
                 .lineLimit(2)
                 .minimumScaleFactor(0.8)
                 .padding(12)
         }
         .frame(width: width, height: height)
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.white.opacity(0.18), lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(Theme.hairline2, lineWidth: Theme.hair))
         .task(id: genreID) {
             guard art == nil else { return }
             let path: String?

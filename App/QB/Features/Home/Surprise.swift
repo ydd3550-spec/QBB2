@@ -42,7 +42,7 @@ struct SurpriseOverlay: View {
                 if landed, let pick {
                     VStack(spacing: 8) {
                         Text(pick.title)
-                            .font(.system(size: 24, weight: .heavy))
+                            .font(AppFont.font(24, .heavy))
                             .foregroundStyle(.white)
                             .multilineTextAlignment(.center)
                             .lineLimit(2)

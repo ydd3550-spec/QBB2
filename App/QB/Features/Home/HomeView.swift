@@ -94,24 +94,16 @@ struct HomeView: View {
                 Rectangle().fill(Theme.hairline2).frame(width: Theme.hair, height: 18)
                     .accessibilityHidden(true)
                 Text(feed.title)
-                    .font(.system(size: 22, weight: .heavy))
+                    .typeStyle(.title2)
                     .foregroundStyle(Theme.text)
                     .contentTransition(.opacity)
                 Spacer()
                 // QBB2-40: profiles removed from the app (his request); the app stays on the main profile.
-                Button { app.showSettings = true } label: {
-                    // QBB2-26: a 32 pt Liquid Glass button (floating header control; red is for primary actions only).
-                    Image(systemName: "person.fill")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(.white)
-                        .frame(width: Theme.headerIcon, height: Theme.headerIcon)
-                        .liquidGlass(Circle())
-                        .frame(width: 44, height: 40)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(JellyPressStyle(glass: true))
-                .accessibilityLabel(L("الإعدادات"))
-                .accessibilityIdentifier("home.settings")
+                // Redesign: the profile button is a round Liquid Glass button (solid when glass is off).
+                GlassButton(icon: "person.fill", size: Theme.headerIcon, style: .chrome) { app.showSettings = true }
+                    .frame(height: 40)
+                    .accessibilityLabel(L("الإعدادات"))
+                    .accessibilityIdentifier("home.settings")
             }
             .frame(height: 40)
             if headerVisible {
@@ -182,7 +174,7 @@ struct HomeView: View {
                         .background {
                             if menuFeed {
                                 Capsule()
-                                    .fill(Color.white)
+                                    .fill(Theme.accent)
                                     .opacity(lens.moving ? 0 : 1)
                                     .padding(.vertical, 4)
                                     .matchedGeometryEffect(id: "pill", in: pillNS)
@@ -229,7 +221,7 @@ struct HomeView: View {
                 .background {
                     if feed == f {
                         Capsule()
-                            .fill(Color.white)
+                            .fill(Theme.accent)
                             .opacity(lens.moving ? 0 : 1)
                             .padding(.vertical, 4)
                             .matchedGeometryEffect(id: "pill", in: pillNS)
@@ -319,7 +311,7 @@ struct GenrePanel: View {
         VStack(spacing: 0) {
             ZStack {
                 Text(L("التصنيفات"))
-                    .font(.system(size: 17, weight: .bold))
+                    .font(AppFont.font(17, .bold))
                     .foregroundStyle(Theme.text)
                     .accessibilityAddTraits(.isHeader)
                 HStack {
@@ -460,6 +452,8 @@ private struct FeedPage: View {
     @State private var scroll = FeedScroll()
     /// QBB2-21: how far Home is pulled down past its top (only the hero's stretch wrapper watches it).
     @State private var pull = PullStretch()
+    /// Redesign: the hero slide's colour (held, not watched: only the hero's fade and the wash draw it).
+    @State private var wash = HeroWash()
 
     init(feed: HomeFeed, tmdb: TMDBClient, saved: [MediaItem], active: Bool, headerVisible: Binding<Bool>) {
         self.feed = feed
@@ -476,7 +470,13 @@ private struct FeedPage: View {
                 // QBB2-21: pulled down at the top, the hero stretches with the rubber-band and springs back with it
                 // (PullStretch; capped).
                 PullStretchView(pull, shape: AnyShape(HeroCarousel.shape), maxScale: CGFloat(1.15)) {
-                    FeedHero(model: model, active: active && app.tab == .home, scroll: scroll)
+                    FeedHero(model: model, active: active && app.tab == .home, scroll: scroll, wash: wash)
+                }
+                // Redesign: the slide's colour carries on under the hero and fades into the black page over the
+                // first shelves (a plain gradient behind the rows; the rows draw over it).
+                .background(alignment: .bottom) {
+                    HeroWashView(wash: wash, height: Self.washHeight)
+                        .offset(y: Self.washHeight)
                 }
                 picksRow
                 if feed == .all {
@@ -530,6 +530,9 @@ private struct FeedPage: View {
         }
     }
 
+    /// How far the colour wash reaches under the hero.
+    static let washHeight: CGFloat = 420
+
     // MARK: اقتراحات لك + moods (no greeting: one row under the hero)
 
     /// اقتراحات لك first, then the mood chips, in one row that slides sideways on the pages that have moods.
@@ -568,12 +571,12 @@ private struct FeedPage: View {
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: "dice.fill").font(.system(size: 14, weight: .bold))
-                Text(L("اقتراحات لك")).font(.system(size: 14, weight: .bold))
+                Text(L("اقتراحات لك")).font(AppFont.font(14, .bold))
             }
-            .foregroundStyle(.black)
+            .foregroundStyle(Theme.onAccent)
             .padding(.horizontal, 15)
             .frame(height: Theme.pillHeight)
-            .background(Color.white, in: Capsule())
+            .background(Theme.accent, in: Capsule())
             .contentShape(Capsule())
         }
         .buttonStyle(PressStyle())
@@ -593,9 +596,10 @@ private struct FeedHero: View {
     let model: HomeModel
     let active: Bool
     @ObservedObject var scroll: FeedScroll
+    let wash: HeroWash
 
     var body: some View {
-        HeroCarousel(model: model, active: active, onScreen: scroll.heroOnScreen, scrolling: scroll.moving)
+        HeroCarousel(model: model, active: active, onScreen: scroll.heroOnScreen, scrolling: scroll.moving, wash: wash)
     }
 }
 
@@ -611,13 +615,13 @@ private struct MoodChip: View {
                 Image(systemName: mood.icon)
                     .font(.system(size: 14, weight: .bold))
                     .symbolEffect(.bounce, value: selected)
-                Text(mood.title).font(.system(size: 14, weight: .bold))
+                Text(mood.title).font(AppFont.font(14, .bold))
             }
-            .foregroundStyle(selected ? Color.black : Color.white)
+            .foregroundStyle(selected ? Theme.onAccent : Color.white)
             .padding(.horizontal, 15)
             .frame(height: Theme.pillHeight)
-            // Mix: chips are capsules (every control is); unselected near-black with a hairline, selected white.
-            .background(selected ? AnyShapeStyle(Color.white) : AnyShapeStyle(Theme.raised), in: Capsule())
+            // Chips are capsules; unselected near-black with a hairline, selected in the accent.
+            .background(selected ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(Theme.raised), in: Capsule())
             .overlay(Capsule().strokeBorder(Color.white.opacity(selected ? 0 : 0.14), lineWidth: Theme.hair))
             .contentShape(Capsule())
             .animation(Motion.control, value: selected)

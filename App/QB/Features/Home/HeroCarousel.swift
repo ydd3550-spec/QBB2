@@ -17,6 +17,8 @@ struct HeroCarousel: View {
     let onScreen: Bool
     /// He is scrolling: a trailer never starts then.
     let scrolling: Bool
+    /// Redesign: the slide's colour, shared with the wash under the hero (held, not watched, here).
+    let wash: HeroWash
     @EnvironmentObject private var app: AppState
     @EnvironmentObject private var library: LibraryStore
     @ObservedObject private var history = HistoryStore.shared
@@ -149,6 +151,15 @@ struct HeroCarousel: View {
             DetailsPrefetcher.shared.appeared(model.hero[index], tmdb: app.tmdb)
             StreamWarmer.shared.rested(model.hero[index], dwell: 2.5)   // QBB2-25
         }
+        // Redesign: the slide's colour (measured once per poster, cached) tints the hero's bottom fade and the wash.
+        .task(id: toneKey) {
+            guard !model.hero.isEmpty else { return }
+            let path = posterPath(model.hero[index])
+            if let hit = ArtTone.cached(path) { wash.set(hit); return }
+            let tone = await ArtTone.tone(posterPath: path)
+            guard !Task.isCancelled else { return }
+            wash.set(tone)
+        }
         .task(id: "\(index)-\(canPlay)-\(model.heroTrailers.count)") {
             if trailerKey == nil { await mountTrailer() }
         }
@@ -193,7 +204,7 @@ struct HeroCarousel: View {
                 }
                 .frame(width: w, height: h)
                 .clipped()
-                scrims
+                HeroScrim(wash: wash)
             }
             .frame(width: w, height: h)
             .contentShape(Rectangle())
@@ -222,6 +233,16 @@ struct HeroCarousel: View {
         .frame(width: w, height: h)
         .clipShape(Self.shape)
         .accessibilityHidden(!current)
+    }
+
+    /// The poster the slide shows (text-free when there is one): the picture its colour is taken from.
+    private func posterPath(_ item: MediaItem) -> String? {
+        model.heroArt[item.id]?.textlessPosterPath ?? item.posterPath
+    }
+
+    private var toneKey: String {
+        guard !model.hero.isEmpty else { return "" }
+        return posterPath(model.hero[index]) ?? model.hero[index].id
     }
 
     /// QBB2-20: puts the pager exactly on the card on screen, at once (after a width or list change).
@@ -267,20 +288,6 @@ struct HeroCarousel: View {
         }
     }
 
-    /// Mix: a light shade at the top (the header and the clock stay readable over any picture), clear through the
-    /// middle, then one continuous fade into the black page (no band, no seam): black 55 % → 0 by 24 %, clear to
-    /// 46 %, 72 % at 74 %, solid at the bottom edge.
-    private var scrims: some View {
-        LinearGradient(stops: [.init(color: .black.opacity(0.55), location: 0),
-                               .init(color: .clear, location: 0.24),
-                               .init(color: .clear, location: 0.46),
-                               .init(color: .black.opacity(0.72), location: 0.74),
-                               .init(color: .black, location: 1)],
-                       startPoint: .top, endPoint: .bottom)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-    }
-
     // MARK: info
 
     /// Mix (Apple TV look): everything on the leading edge - the awards line (when there is one), the title art, the
@@ -312,7 +319,7 @@ struct HeroCarousel: View {
                 GeometryReader { g in
                     ZStack(alignment: .leading) {
                         Capsule().fill(Color.white.opacity(0.24))
-                        Capsule().fill(Theme.red).frame(width: max(3, g.size.width * started.progress))
+                        Capsule().fill(Theme.accent).frame(width: max(3, g.size.width * started.progress))
                     }
                 }
                 .frame(width: min(Self.progressWidth, w * 0.46), height: 3)
@@ -341,33 +348,22 @@ struct HeroCarousel: View {
                         Text(started == nil ? L("تشغيل") : L("متابعة")).font(Typo.button())
                             .lineLimit(1).minimumScaleFactor(0.8)
                     }
-                    .foregroundStyle(.black)
+                    .foregroundStyle(Theme.onAccent)
                     .frame(maxWidth: .infinity)
                     .frame(height: Theme.buttonHeight)
-                    .background(Color.white, in: Capsule())
+                    // Redesign: the primary action wears the accent (white by default).
+                    .background(Theme.accent, in: Capsule())
                     .contentShape(Capsule())
                 }
-                .buttonStyle(SweepPressStyle(color: Color(white: 0.45)))
+                .buttonStyle(SweepPressStyle(color: Theme.onAccent.opacity(0.45)))
                 .accessibilityIdentifier("hero.play")
                 .accessibilityValue(started == nil ? "play" : "resume")
 
-                Button {
-                    Haptics.press()
+                // Redesign: Liquid Glass over the picture (solid when glass is off); the press gives the haptic.
+                GlassButton(icon: "info.circle", title: L("مزيد من المعلومات"), size: Theme.buttonHeight,
+                            style: .overArt, fill: true) {
                     present(.title(item, source: "hero|\(item.id)"))
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "info.circle").font(.system(size: 17, weight: .semibold))
-                        Text(L("مزيد من المعلومات")).font(.system(size: 15, weight: .semibold))
-                            .lineLimit(1).minimumScaleFactor(0.75)
-                    }
-                    .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: Theme.buttonHeight)
-                    // Mix glass: a floating capsule over the picture (non-interactive pane, no nested blur).
-                    .background(SiteGlass(shape: Capsule()))
-                    .contentShape(Capsule())
                 }
-                .buttonStyle(PressStyle(haptic: false))
                 .accessibilityIdentifier("hero.info")
             }
             .padding(.top, Theme.Space.s2)
@@ -393,12 +389,16 @@ struct HeroCarousel: View {
         return HStack(spacing: Theme.Space.s1) {
             HStack(spacing: 6) {
                 ForEach(Array(parts.enumerated()), id: \.offset) { i, part in
-                    if i > 0 {
-                        Text(verbatim: "·").foregroundStyle(Theme.text3)
+                    if i == 0 {
+                        // Redesign (Pear / Apple TV): the kind is a small glass pill, the rest a quiet line.
+                        GlassPill(text: part, icon: item.kind == .movie ? "film" : "tv", onArt: true)
+                    } else {
+                        if i > 1 {
+                            Text(verbatim: "·").foregroundStyle(Theme.text3)
+                        }
+                        Text(part)
+                            .foregroundStyle(Theme.text2)
                     }
-                    Text(part)
-                        .fontWeight(i == 0 ? .semibold : .medium)
-                        .foregroundStyle(i == 0 ? Theme.text : Theme.text2)
                 }
             }
             .font(Typo.secondary())
@@ -434,7 +434,7 @@ struct HeroCarousel: View {
         return HStack(spacing: 5) {
             if let line {
                 Image(systemName: "laurel.leading").font(.system(size: 13, weight: .semibold))
-                Text(line).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                Text(line).font(AppFont.font(13, .semibold)).lineLimit(1)
                 Image(systemName: "laurel.trailing").font(.system(size: 13, weight: .semibold))
             }
         }
@@ -457,11 +457,11 @@ struct HeroCarousel: View {
             let lw = min(Self.logoMaxWidth, w * 0.62)
             RemoteImage(path: logo, kind: .logo, width: lw, height: Self.logoMaxHeight, mode: .fit)
                 .frame(width: lw, height: Self.logoMaxHeight, alignment: .leading)
-                .shadow(color: .black.opacity(0.5), radius: 12, x: 0, y: 2)
+                .themeShadow(.logo)
                 .accessibilityLabel(item.title)
         } else {
             Text(item.title)
-                .font(.system(size: 32, weight: .heavy))
+                .font(Typo.heroTitle())
                 .foregroundStyle(.white)
                 .multilineTextAlignment(.leading)
                 .lineLimit(2)
@@ -546,9 +546,10 @@ struct HeroCarousel: View {
         DetailsPrefetcher.shared.appeared(model.hero[(index + 1) % n], tmdb: app.tmdb)
     }
 
-    /// QBB2-18: 15% above the screen pixels, because the painted-frame crop (trimFrame) enlarges what is left; at
-    /// exactly 1x the cropped art was drawn a few percent larger than it was decoded (slightly soft).
-    private static let artQuality = ImageQuality.original(decodeScale: 1.15)
+    /// QBB2-18: 15% above the screen pixels, because the painted-frame crop (trimFrame) enlarges what is left.
+    /// Perf (redesign): TMDB w1280 instead of "original" - a 1280 x 1920 poster is 0.3-0.6 MB where the original is
+    /// often several MB, and it still covers a 1290 px wide screen almost exactly.
+    private static let artQuality = ImageQuality.large(decodeScale: 1.15)
 
     /// Mix: full bleed, square edges (the screen's own corners round it). QBB2-17 had a 22 pt inset card.
     static var shape: UnevenRoundedRectangle {
@@ -578,10 +579,10 @@ struct LogoReveal<Content: View>: View {
                     LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.8), .init(color: .clear, location: 1)],
                                    startPoint: .leading, endPoint: .trailing)
                         .frame(width: g.size.width * 1.25)
-                        .offset(x: on || Motion.reduceMotion ? 0 : -g.size.width * 1.25)
+                        .offset(x: on || !Motion.heavyAllowed ? 0 : -g.size.width * 1.25)
                 }
             }
-            .offset(y: on || Motion.reduceMotion ? 0 : 8)
+            .offset(y: on || !Motion.heavyAllowed ? 0 : 8)
             .opacity(on ? 1 : 0)
             .id(key)
             .onAppear { reveal() }
@@ -593,7 +594,8 @@ struct LogoReveal<Content: View>: View {
 
     private func reveal() {
         guard reveals else { return }
-        withAnimation(Motion.reduceMotion ? Motion.fade : Motion.expoOut(0.35)) { shown = true }
+        // Reduce Motion or Low Power: a plain fade instead of the wipe.
+        withAnimation(Motion.heavyAllowed ? Motion.expoOut(0.35) : Motion.fade) { shown = true }
     }
 }
 
@@ -606,12 +608,33 @@ private final class PagerOffset {
 /// QBB2-21: the hero card's foreground trails the card while the pager moves (render-only, no state).
 private struct HeroDepthParallax: ViewModifier {
     func body(content: Content) -> some View {
-        if Motion.reduceMotion {
+        // Still with Reduce Motion or Low Power.
+        if !Motion.heavyAllowed {
             content
         } else {
             content.scrollTransition(.interactive, axis: .horizontal) { view, phase in
                 view.offset(x: CGFloat(phase.value) * CGFloat(-28))
             }
         }
+    }
+}
+
+/// The hero's shades: a light one at the top (the header and the clock stay readable over any picture), clear through
+/// the middle, then one continuous fade into the slide's own deep colour (the wash under the hero continues it into
+/// the black page; plain black until the colour is known): 55 % at the top → 0 by 24 %, clear to 46 %, 72 % at 74 %,
+/// solid at the bottom edge.
+private struct HeroScrim: View {
+    @ObservedObject var wash: HeroWash
+
+    var body: some View {
+        let base: Color = wash.tone ?? Color.black
+        LinearGradient(stops: [.init(color: .black.opacity(0.55), location: 0),
+                               .init(color: .clear, location: 0.24),
+                               .init(color: .clear, location: 0.46),
+                               .init(color: base.opacity(0.72), location: 0.74),
+                               .init(color: base, location: 1)],
+                       startPoint: .top, endPoint: .bottom)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }

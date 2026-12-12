@@ -140,7 +140,7 @@ struct CategoriesMenu: View {
                     if pillRow == r {
                         // The same white pill as the selected أفلام / مسلسلات chip.
                         RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .fill(Color.white)
+                            .fill(Theme.accent)
                             .padding(.horizontal, 8)
                             .padding(.vertical, 2)
                             .matchedGeometryEffect(id: "menu.pill", in: pillNS)
@@ -162,7 +162,7 @@ struct CategoriesMenu: View {
                 label(title, icon: icon, lit: lit, bold: true)
                 Image(systemName: "chevron.down")
                     .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(lit ? Color.black : Color.white.opacity(0.5))
+                    .foregroundStyle(lit ? Theme.onAccent : Color.white.opacity(0.5))
                     .rotationEffect(.degrees(expanded == g ? 180 : 0))
             }
         }
@@ -174,15 +174,15 @@ struct CategoriesMenu: View {
             if let icon {
                 Image(systemName: icon)
                     .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(lit ? Color.black : Theme.red)
+                    .foregroundStyle(lit ? Theme.onAccent : Theme.accent)
                     .frame(width: 22)
             } else if inset {
                 // Group rows line up under their group's title.
                 Color.clear.frame(width: 22, height: 1)
             }
             Text(title)
-                .font(.system(size: 15, weight: bold || lit ? .semibold : .regular))
-                .foregroundStyle(lit ? Color.black : Theme.text)
+                .font(AppFont.font(15, bold || lit ? .semibold : .regular))
+                .foregroundStyle(lit ? Theme.onAccent : Theme.text)
                 .lineLimit(1)
             Spacer(minLength: 0)
         }
