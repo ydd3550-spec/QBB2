@@ -598,5 +598,11 @@
   "بنفسجي": "Purple",
   "أخضر": "Green",
   "خط mov": "mov font",
-  "خط النظام": "System font"
+  "خط النظام": "System font",
+  "المظهر": "Appearance",
+  "لون التطبيق": "App colour",
+  "الخط": "Font",
+  "تقليل الزجاج": "Reduce glass",
+  "أسطح ثابتة بدل الزجاج الشفاف.": "Solid surfaces instead of see-through glass.",
+  "خط mov غير متوفر، يُستخدم خط النظام.": "The mov font isn't available, so the system font is used."
 }

@@ -87,6 +87,14 @@ struct SettingsView: View {
 
     @ObservedObject private var prefs = PlaybackPrefs.shared
     @AppStorage(CinemaCalibrationLayer.key) private var cinemaCalibration = false
+    /// Redesign: the appearance choices (the whole app follows them live; see Appearance.swift).
+    @AppStorage(AppearanceKeys.accent) private var accentRaw: String = AccentChoice.white.rawValue
+    @AppStorage(AppearanceKeys.reduceGlass) private var reduceGlass: Bool = false
+    @AppStorage(AppearanceKeys.font) private var fontRaw: String = FontChoice.bundled.rawValue
+
+    private var fontChoice: Binding<FontChoice> {
+        Binding(get: { FontChoice(rawValue: fontRaw) ?? .bundled }, set: { fontRaw = $0.rawValue })
+    }
 
     /// QBB2-13: the new language is applied without animation (the whole app is rebuilt for it; inside the segment's
     /// animation every screen cross-faded, a visible hitch), and Settings stays open over the rebuilt app (QBB2-20: it
@@ -131,6 +139,29 @@ struct SettingsView: View {
                             Segmented(options: AppLanguage.allCases, title: { $0.nativeName }, selection: languageChoice, idPrefix: "settings.lang")
                         }
                         .padding(16)
+                    }
+                    // Redesign: appearance - the accent colour, the typeface and the glass switch.
+                    group(L("المظهر")) {
+                        stackedRow(icon: "paintpalette", title: L("لون التطبيق"), detail: nil) {
+                            AccentPicker(selection: $accentRaw)
+                        }
+                        divider
+                        stackedRow(icon: "textformat", title: L("الخط"), detail: AppFont.bundledAvailable ? nil : L("خط mov غير متوفر، يُستخدم خط النظام.")) {
+                            Segmented(options: FontChoice.allCases, title: { $0.title }, selection: fontChoice, idPrefix: "settings.font")
+                        }
+                        divider
+                        VStack(alignment: .leading, spacing: 0) {
+                            row(icon: "drop", title: L("تقليل الزجاج")) {
+                                QSwitch(on: reduceGlass) { reduceGlass.toggle() }
+                                    .accessibilityIdentifier("settings.reduceGlass")
+                            }
+                            Text(L("أسطح ثابتة بدل الزجاج الشفاف."))
+                                .readingFont(12, weight: .semibold, relativeTo: .caption)
+                                .foregroundStyle(Theme.text3)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(.horizontal, 16)
+                                .padding(.bottom, 12)
+                        }
                     }
                     card {
                         Button { app.showSources = true } label: {
@@ -496,5 +527,43 @@ struct SettingsView: View {
         .padding(.horizontal, 16)
         .frame(maxWidth: .infinity)
         .frame(minHeight: 60)
+    }
+}
+
+/// Redesign: the accent colour swatches (Settings > المظهر). The chosen one carries a check mark in its own
+/// "on" colour; a tap applies it to the whole app at once.
+private struct AccentPicker: View {
+    @Binding var selection: String
+
+    var body: some View {
+        HStack(spacing: 12) {
+            ForEach(AccentChoice.allCases) { choice in
+                let on: Bool = selection == choice.rawValue
+                Button {
+                    guard !on else { return }
+                    Haptics.tick()
+                    withAnimation(Motion.control) { selection = choice.rawValue }
+                } label: {
+                    ZStack {
+                        Circle().fill(choice.color)
+                        if on {
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundStyle(choice.onColor)
+                                .transition(.scale.combined(with: .opacity))
+                        }
+                    }
+                    .frame(width: 34, height: 34)
+                    .overlay(Circle().strokeBorder(Color.white.opacity(on ? 0.9 : 0.16), lineWidth: on ? 2 : 1).padding(-4))
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(FlatPressStyle(haptic: false))
+                .accessibilityLabel(choice.title)
+                .accessibilityAddTraits(on ? .isSelected : [])
+                .accessibilityIdentifier("settings.accent.\(choice.rawValue)")
+            }
+            Spacer(minLength: 0)
+        }
     }
 }
