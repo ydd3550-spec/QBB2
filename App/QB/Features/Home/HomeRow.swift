@@ -82,7 +82,7 @@ struct HomeRow: View {
         } else {
             let shown = Array(items.prefix(spec.style == .top10 ? 10 : 20))
             ScrollView(.horizontal) {
-                LazyHStack(alignment: .top, spacing: spec.style == .top10 ? 18 : Theme.posterGap) {
+                LazyHStack(alignment: .top, spacing: spec.style == .top10 ? RowMetrics.top10Gap : Theme.posterGap) {
                     ForEach(Array(shown.enumerated()), id: \.element.id) { i, item in
                         CardLink(item: item, source: source(item), identifier: "card.\(spec.id).\(i)") {
                             card(item, rank: i + 1)
@@ -143,7 +143,7 @@ struct HomeRow: View {
 
     private var rowHeight: CGFloat {
         switch spec.style {
-        case .top10: RowMetrics.top10 * 1.5
+        case .top10: Top10Card.height(posterWidth: RowMetrics.top10)
         case .wide, .seriesWide: (RowMetrics.wide * 9 / 16).rounded() + 44
         case .logoWide: (RowMetrics.logoWide * 9 / 16).rounded()
         case .bigPoster, .upcoming: RowMetrics.bigPoster * 1.5

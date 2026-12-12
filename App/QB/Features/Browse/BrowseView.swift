@@ -160,7 +160,7 @@ private struct BrowseGrid: View {
                                 SectionHeader(title: L("أفضل 10"))
                             }
                             ScrollView(.horizontal) {
-                                LazyHStack(alignment: .top, spacing: 18) {
+                                LazyHStack(alignment: .top, spacing: RowMetrics.top10Gap) {
                                     ForEach(Array(top.enumerated()), id: \.element.id) { i, item in
                                         CardLink(item: item, source: "browse-top|\(item.id)", identifier: "browse.top.\(i)") {
                                             Top10Card(item: item, rank: i + 1, posterWidth: RowMetrics.top10)
@@ -172,7 +172,7 @@ private struct BrowseGrid: View {
                             }
                             .scrollIndicators(.hidden)
                             .scrollTargetBehavior(.viewAligned)
-                            .frame(height: RowMetrics.top10 * 1.5)
+                            .frame(height: Top10Card.height(posterWidth: RowMetrics.top10))
                         }
                         .transition(.opacity)
                     }
@@ -340,7 +340,7 @@ private struct PlatformPage: View {
                         VStack(alignment: .leading, spacing: Theme.headerGap) {
                             SectionHeader(title: L("أفضل 10"))
                             ScrollView(.horizontal) {
-                                LazyHStack(alignment: .top, spacing: 18) {
+                                LazyHStack(alignment: .top, spacing: RowMetrics.top10Gap) {
                                     ForEach(Array(top.enumerated()), id: \.element.id) { i, item in
                                         CardLink(item: item, source: "browse-top|\(item.id)", identifier: "browse.top.\(i)") {
                                             Top10Card(item: item, rank: i + 1, posterWidth: RowMetrics.top10)
@@ -352,7 +352,7 @@ private struct PlatformPage: View {
                             }
                             .scrollIndicators(.hidden)
                             .scrollTargetBehavior(.viewAligned)
-                            .frame(height: RowMetrics.top10 * 1.5)
+                            .frame(height: Top10Card.height(posterWidth: RowMetrics.top10))
                         }
                     }
                     SectionHeader(title: L("كل الأعمال"))
