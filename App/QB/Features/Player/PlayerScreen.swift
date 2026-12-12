@@ -701,11 +701,13 @@ struct PlayPauseLiveButton: View {
     let isPlaying: Bool
     let refreshing: Bool
     let startPending: Bool
+    /// A ±10 s seek that has not landed yet: shown here, never on the skip buttons (their places stay fixed).
+    var seeking = false
     var size: CGFloat = 62
     var plain = false
     let action: () -> Void
 
-    private var busy: Bool { refreshing || ((live.buffering || startPending) && isPlaying) }
+    private var busy: Bool { refreshing || seeking || ((live.buffering || startPending) && isPlaying) }
 
     var body: some View {
         PlayerRoundButton(icon: isPlaying ? "pause.fill" : "play.fill", size: size,

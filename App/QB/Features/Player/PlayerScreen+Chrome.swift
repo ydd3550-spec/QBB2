@@ -337,22 +337,21 @@ extension PlayerScreen {
     /// left to right as before. The middle one is the biggest.
     var transport: some View {
         HStack(spacing: 40) {
-            // QBB2-16: the button itself bounces on a tap (before, only the double tap did), and rings when its seek
-            // has not landed after a moment.
-            PlayerRoundButton(icon: "gobackward.10", size: 56, label: L("رجوع 10 ثواني"), bounce: backBounce,
-                              busy: player.seekBusy == -1 && !player.refreshing) {
+            // QBB2-16: the button itself bounces on a tap. Bug fix (stage 2): the skip buttons never show a ring and
+            // never change - a seek that has not landed, a reload, a stall: every busy state rings on the play button
+            // in the middle, so back 10 · play · forward 10 keep their places and their icons.
+            PlayerRoundButton(icon: "gobackward.10", size: 56, label: L("رجوع 10 ثواني"), bounce: backBounce) {
                 backBounce += 1
                 player.skip(-10)
                 scheduleHide()
             }
             .accessibilityIdentifier("player.back10")
             PlayPauseLiveButton(live: player.live, isPlaying: player.isPlaying, refreshing: player.refreshing,
-                                startPending: player.startPending, size: 74) {
+                                startPending: player.startPending, seeking: player.seekBusy != 0, size: 74) {
                 player.togglePlay()
                 scheduleHide()
             }
-            PlayerRoundButton(icon: "goforward.10", size: 56, label: L("تقديم 10 ثواني"), bounce: fwdBounce,
-                              busy: player.seekBusy == 1 && !player.refreshing) {
+            PlayerRoundButton(icon: "goforward.10", size: 56, label: L("تقديم 10 ثواني"), bounce: fwdBounce) {
                 fwdBounce += 1
                 player.skip(10)
                 scheduleHide()
