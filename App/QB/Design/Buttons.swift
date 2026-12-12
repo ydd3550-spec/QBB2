@@ -90,8 +90,9 @@ struct PrimaryButton: View {
             .foregroundStyle(.black)
             .frame(maxWidth: .infinity)
             .frame(height: height)
-            // QBB2-19 (TryBox): solid white, 8 pt corners.
-            .background(.white, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            // Mix: the one primary action is a white capsule (QBB2-19 had 8 pt corners).
+            .background(.white, in: Capsule())
+            .contentShape(Capsule())
         }
         .buttonStyle(SweepPressStyle())
     }
@@ -113,7 +114,9 @@ struct SecondaryButton: View {
             .foregroundStyle(.white)
             .frame(maxWidth: .infinity)
             .frame(height: height)
-            .siteGlass(12)
+            // Mix: secondary actions are glass capsules.
+            .background(SiteGlass(shape: Capsule()))
+            .contentShape(Capsule())
         }
         .buttonStyle(PressStyle())
     }
@@ -180,13 +183,14 @@ struct BoxButton: View {
             .foregroundStyle(saved ? Theme.onAccent : Color.white)
             .frame(maxWidth: look == .wide ? .infinity : height)
             .frame(width: look == .icon ? height : nil, height: height)
+            // Mix: a capsule - a circle in the icon look, a pill in the wide one.
             .background {
                 ZStack {
-                    SiteGlass(shape: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white).opacity(saved ? 1 : 0)
+                    SiteGlass(shape: Capsule())
+                    Capsule().fill(Color.white).opacity(saved ? 1 : 0)
                 }
             }
-            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .contentShape(Capsule())
             .animation(Motion.reduceMotion ? Motion.fade : Motion.control, value: saved)
         }
         .buttonStyle(PressStyle(haptic: false))
@@ -220,7 +224,7 @@ struct ShareIconButton: View {
                 .font(.system(size: 16, weight: .bold))
                 .foregroundStyle(.white)
                 .frame(width: size, height: size)
-                .siteGlass(12)
+                .background(SiteGlass(shape: Circle()))
         }
         .buttonStyle(LiftPressStyle())
         .accessibilityLabel(L("مشاركة"))

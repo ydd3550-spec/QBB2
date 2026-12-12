@@ -1162,7 +1162,9 @@ final class QBUITests: XCTestCase {
         XCTAssertEqual(wait("details.watched").value as? String, "none")
         XCTAssertEqual(wait("details.download").value as? String, "none")
         let playFrame = wait("details.play").frame
-        XCTAssertEqual(el("details.watched").frame.height, playFrame.height, accuracy: 1, "same height as Play")
+        // Mix: Play and صندوقي are 48 pt; تنزيل and شاهدته share the second row at 44 pt.
+        XCTAssertEqual(el("details.box").frame.height, playFrame.height, accuracy: 1, "صندوقي as tall as Play")
+        XCTAssertEqual(el("details.watched").frame.height, el("details.download").frame.height, accuracy: 1, "شاهدته as tall as تنزيل")
         shot("details-play-row")
 
         // Subtitles: Arabic first, his pick shows on the film, size, style and timing answer at once.

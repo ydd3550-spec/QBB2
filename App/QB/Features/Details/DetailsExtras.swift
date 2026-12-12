@@ -21,13 +21,14 @@ struct WatchedButton: View {
                 .contentTransition(.symbolEffect(.replace))
                 .foregroundStyle(watched ? Color.black : Color.white)
                 .frame(width: size, height: size)
+                // Mix: icon buttons are circles.
                 .background {
                     ZStack {
-                        SiteGlass(shape: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white).opacity(watched ? 1 : 0)
+                        SiteGlass(shape: Circle())
+                        Circle().fill(Color.white).opacity(watched ? 1 : 0)
                     }
                 }
-                .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .contentShape(Circle())
                 .animation(Motion.reduceMotion ? Motion.fade : Motion.control, value: watched)
         }
         .buttonStyle(PressStyle(haptic: false))
@@ -61,15 +62,16 @@ struct DownloadButton: View {
                 .foregroundStyle(.white)
                 .frame(maxWidth: .infinity)
                 .frame(height: height)
-                .background(Theme.control2, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                // Mix: the secondary action is a glass capsule (was a grey 6 pt box).
+                .background(SiteGlass(shape: Capsule()))
+                .contentShape(Capsule())
             } else {
                 // QBB2-26: an 18 pt ring in the 36 pt square of the compact action bar.
                 DownloadRing(state: state, fraction: record?.fraction ?? 0, size: height >= CGFloat(44) ? CGFloat(24) : CGFloat(18))
                     .foregroundStyle(.white)
                     .frame(width: height, height: height)
-                    .siteGlass(12)
-                    .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .background(SiteGlass(shape: Circle()))
+                    .contentShape(Circle())
             }
         }
         .buttonStyle(PressStyle(haptic: false))
@@ -206,12 +208,11 @@ struct DetailsInfoSheet: View {
         HStack(spacing: 14) {
             if item.ratingText != nil { RatingRing(rating: item.shownRating, size: 44) }
             if let imdb {
-                RatingPill(label: "IMDb", value: imdb, color: Color(red: 0.96, green: 0.77, blue: 0.09))
+                RatingPill(label: "IMDb", value: imdb)
                     .accessibilityIdentifier("info.imdb")
             }
             if item.rating > 0 {
-                RatingPill(label: "TMDB", value: "\(Int((item.rating * 10).rounded()))%",
-                           color: Color(red: 0.0, green: 0.82, blue: 0.75))
+                RatingPill(label: "TMDB", value: "\(Int((item.rating * 10).rounded()))%")
                     .accessibilityIdentifier("info.tmdb")
             }
             Spacer(minLength: 0)
@@ -273,20 +274,19 @@ struct DetailsRatingsRow: View {
     @State private var imdb: String?
 
     var body: some View {
-        HStack(spacing: 16) {
+        HStack(spacing: 8) {
             if let imdb {
-                RatingPill(label: "IMDb", value: imdb, color: Color(red: 0.96, green: 0.77, blue: 0.09))
+                RatingPill(label: "IMDb", value: imdb)
                     .accessibilityIdentifier("details.imdb")
             }
             if item.rating > 0 {
-                RatingPill(label: "TMDB", value: "\(Int((item.rating * 10).rounded()))%",
-                           color: Color(red: 0.0, green: 0.82, blue: 0.75))
+                RatingPill(label: "TMDB", value: "\(Int((item.rating * 10).rounded()))%")
                     .accessibilityIdentifier("details.tmdb")
             }
             Spacer(minLength: 0)
         }
         .padding(.horizontal, Theme.pad)
-        .frame(height: item.rating > 0 || imdb != nil ? 26 : 0)
+        .frame(height: item.rating > 0 || imdb != nil ? 30 : 0)
         .task(id: item.id) { imdb = await IMDbRating.load(item) }
     }
 }
@@ -342,24 +342,26 @@ enum CinemetaMeta {
 }
 
 /// A small coloured label tag and its value ("IMDb 8.4", "TMDB 82%").
+/// Mix (black and white only): the score in bold white, the source's name after it in the third text level, on a
+/// glass capsule (build 53 had yellow / teal name tags).
 private struct RatingPill: View {
     let label: String
     let value: String
-    let color: Color
 
     var body: some View {
         HStack(spacing: 6) {
-            Text(verbatim: label)
-                .font(.system(size: 11, weight: .heavy))
-                .foregroundStyle(.black)
-                .padding(.horizontal, 5)
-                .frame(height: 18)
-                .background(color, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
             Text(verbatim: value)
                 .font(.system(size: 15, weight: .bold))
                 .foregroundStyle(Theme.text)
                 .monospacedDigit()
+            Text(verbatim: label)
+                .font(.system(size: 12, weight: .bold))
+                .foregroundStyle(Theme.text3)
         }
+        .padding(.horizontal, 12)
+        .frame(height: 30)
+        .background(SiteGlass(shape: Capsule()))
         .environment(\.layoutDirection, .leftToRight)
+        .accessibilityElement(children: .combine)
     }
 }

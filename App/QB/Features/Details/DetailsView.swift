@@ -81,9 +81,9 @@ private struct DetailsContent: View {
                     // together, a 2-line story, and every section after that 24 pt apart.
                     VStack(alignment: .leading, spacing: Theme.sectionGap) {
                         VStack(alignment: .leading, spacing: 10) {
-                            titleBlock
-                            metaLine
+                            titleRow
                             actions
+                                .padding(.top, Theme.Space.s1)
                             if !loading {
                                 story
                                     .transition(.opacity)
@@ -103,7 +103,7 @@ private struct DetailsContent: View {
                                     DetailsRatingsRow(item: item)
                                     if let cast = model.details?.cast, !cast.isEmpty {
                                         VStack(alignment: .leading, spacing: Theme.headerGap) {
-                                            Text(L("طاقم التمثيل")).font(.system(size: 17, weight: .bold)).foregroundStyle(Theme.text)
+                                            Text(L("طاقم التمثيل")).font(Typo.section()).foregroundStyle(Theme.text)
                                                 .padding(.horizontal, Theme.pad)
                                             castSection
                                         }
@@ -119,6 +119,9 @@ private struct DetailsContent: View {
                     }
                     .padding(.top, 12)
                     .frame(width: w, alignment: .leading)
+                    // Mix (Infuse look): the poster and title rise over the bottom of the backdrop, so this stack
+                    // draws above the header (whose buttons sit at its top, clear of them).
+                    .zIndex(2)
                     .animation(Motion.reveal, value: loading)
                     PageEndSpacer()
                 }
@@ -139,7 +142,8 @@ private struct DetailsContent: View {
                 pull.update(offsetY: y)
             }
         }
-        .background(Theme.bg.ignoresSafeArea())
+        // Mix (Infuse look): the page itself is the title's backdrop, blurred far down into black.
+        .background { DetailsBackdropWash(path: item.backdropPath ?? model.item.backdropPath).ignoresSafeArea() }
         .toolbarBackground(.hidden, for: .navigationBar)
         .navigationBarTitleDisplayMode(.inline)
         .task {
@@ -226,23 +230,22 @@ private struct DetailsContent: View {
                 .frame(width: w, height: h)
                 .clipped()
             }
+            // Mix: ⤢ and the sound button on the leading side (right in Arabic), × on the trailing side, all at the
+            // top - the bottom of the picture belongs to the poster and title now.
             VStack {
                 HStack(spacing: 4) {
-                    CircleButton(icon: "xmark", size: 32) { closeCard() }
-                        .accessibilityLabel(L("إغلاق"))
-                        .accessibilityIdentifier("details.close")
                     expandTrailerButton
-                    Spacer(minLength: 0)
-                }
-                Spacer(minLength: 0)
-                HStack {
-                    Spacer(minLength: 0)
                     if engine.visible && trailerKey != nil {
                         MuteButton(muted: engine.muted) { engine.muted.toggle() }
                             .accessibilityIdentifier("details.mute")
                             .transition(.opacity)
                     }
+                    Spacer(minLength: 0)
+                    CircleButton(icon: "xmark", size: 36) { closeCard() }
+                        .accessibilityLabel(L("إغلاق"))
+                        .accessibilityIdentifier("details.close")
                 }
+                Spacer(minLength: 0)
             }
             .padding(.horizontal, 6)
             .padding(.top, 14)
@@ -273,7 +276,7 @@ private struct DetailsContent: View {
             Image(systemName: "arrow.up.left.and.arrow.down.right")
                 .font(.system(size: 13, weight: .bold))
                 .foregroundStyle(key == nil ? Theme.text3 : Color.white)
-                .frame(width: 32, height: 32)
+                .frame(width: 36, height: 36)
                 .background(SiteGlass(shape: Circle(), dim: key == nil))
                 .frame(width: 44, height: 44)
                 .contentShape(Circle())
@@ -294,28 +297,65 @@ private struct DetailsContent: View {
         trailerKey = key
     }
 
-    // MARK: title + one line of facts
+    // MARK: poster + title + facts (Mix, Infuse look)
+
+    /// Mix: how far the poster and title rise over the bottom of the backdrop, and the poster's size.
+    static let posterOverlap: CGFloat = 68
+    static let posterSize = CGSize(width: 104, height: 156)
+
+    /// The poster on the leading side (right in Arabic) rising over the backdrop, and beside it the title, the facts
+    /// line and the badges with ⓘ - the same title, facts, badges and button as build 53.
+    private var titleRow: some View {
+        HStack(alignment: .bottom, spacing: 14) {
+            RemoteImage(path: item.posterPath ?? model.item.posterPath, kind: .poster,
+                        width: Self.posterSize.width, height: Self.posterSize.height)
+                .frame(width: Self.posterSize.width, height: Self.posterSize.height)
+                .background(Theme.placeholder)
+                .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.s, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: Theme.Radius.s, style: .continuous)
+                    .strokeBorder(Theme.hairline, lineWidth: Theme.hair))
+                .shadow(color: .black.opacity(0.45), radius: 14, x: 0, y: 8)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 8) {
+                titleBlock
+                metaLine
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, Theme.pad)
+        .padding(.top, -Self.posterOverlap)
+    }
 
     private var titleBlock: some View {
         Text(item.title)
-            .font(.system(size: 22, weight: .heavy))
+            .font(.system(size: 24, weight: .heavy))
             .foregroundStyle(Theme.text)
             .lineLimit(3)
             .lineSpacing(2)
-            .padding(.horizontal, Theme.pad)
+            .minimumScaleFactor(0.8)
+            .shadow(color: .black.opacity(0.5), radius: 8, x: 0, y: 2)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("details.title")
             .accessibilityValue(openMs.map { "open \($0) ms" } ?? "")
     }
 
+    /// Mix: the facts on one line (year · ★ · runtime or seasons), then the badges and ⓘ on the next.
     private var metaLine: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(metaParts.joined(separator: " · "))
+                .font(Typo.secondary())
+                .foregroundStyle(Theme.text2)
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+            badgesRow
+        }
+        .animation(Motion.fade, value: model.has4K)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("details.info")
+    }
+
+    private var badgesRow: some View {
         HStack(spacing: 8) {
-            ForEach(Array(metaParts.enumerated()), id: \.offset) { _, t in
-                Text(t)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Theme.text2)
-                    .lineLimit(1)
-            }
             MetaBadge(text: "HD")
             if let c = model.details?.certification { MetaBadge(text: c) }
             if model.has4K {
@@ -336,10 +376,6 @@ private struct DetailsContent: View {
             .accessibilityLabel(L("معلومات"))
             .accessibilityIdentifier("details.infoButton")
         }
-        .padding(.horizontal, Theme.pad)
-        .animation(Motion.fade, value: model.has4K)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("details.info")
     }
 
     private var metaParts: [String] {
@@ -363,7 +399,7 @@ private struct DetailsContent: View {
                 HStack(spacing: 8) {
                     CinemaSoonLabel(date: release.date, daysLeft: release.days)
                         .accessibilityIdentifier("details.cinemaSoon")
-                    BoxButton(saved: library.contains(item), look: .icon, height: Theme.pillHeight) {
+                    BoxButton(saved: library.contains(item), look: .icon, height: Theme.buttonHeight) {
                         library.toggle(item)
                     }
                     .accessibilityIdentifier("details.box")
@@ -564,8 +600,8 @@ private struct DetailsContent: View {
                             present(.person(id: c.id, name: c.name, profilePath: c.profilePath))
                         } label: {
                             VStack(spacing: 4) {
-                                RemoteImage(path: c.profilePath, kind: .profile, width: 66, height: 66)
-                                    .frame(width: 66, height: 66)
+                                RemoteImage(path: c.profilePath, kind: .profile, width: 64, height: 64)
+                                    .frame(width: 64, height: 64)
                                     .background(Theme.cardHigh)
                                     .overlay {
                                         if c.profilePath == nil {
@@ -574,15 +610,15 @@ private struct DetailsContent: View {
                                     }
                                     .clipShape(Circle())
                                     .overlay(Circle().strokeBorder(Color.white.opacity(0.12), lineWidth: Theme.hair))
-                                Text(c.name).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.text)
+                                Text(c.name).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.text)
                                     .lineLimit(1)
-                                    .padding(.top, 2)
+                                    .padding(.top, 4)
                                 if !c.role.isEmpty {
-                                    Text(c.role).font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.text3)
+                                    Text(c.role).font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.text3)
                                         .lineLimit(1)
                                 }
                             }
-                            .frame(width: 80, alignment: .top)
+                            .frame(width: 84, alignment: .top)
                         }
                         .buttonStyle(FlatPressStyle())
                         .accessibilityIdentifier("cast.\(i)")
@@ -610,17 +646,10 @@ private struct DetailsContent: View {
                     tabLens.kick()
                     withAnimation(tabLens.moving ? GlassMotion.lens : Motion.control) { tab = t }
                 } label: {
-                    VStack(spacing: 8) {
-                        ZStack {
-                            if on {
-                                Rectangle().fill(Theme.red).frame(height: 3)
-                                    .matchedGeometryEffect(id: "tabline", in: tabNS)
-                            } else {
-                                Color.clear.frame(height: 3)
-                            }
-                        }
+                    // Mix: the label, then the 3 pt red line under it on the chosen tab, on one hairline.
+                    VStack(spacing: 10) {
                         Text(t.title)
-                            .font(.system(size: 14, weight: on ? .bold : .semibold))
+                            .font(.system(size: 17, weight: on ? .bold : .semibold))
                             .foregroundStyle(on ? Theme.text : Theme.text3)
                             .lineLimit(1)
                             .fixedSize()
@@ -635,8 +664,16 @@ private struct DetailsContent: View {
                                         .matchedGeometryEffect(id: "tablens", in: tabNS)
                                 }
                             }
+                        ZStack {
+                            if on {
+                                Capsule().fill(Theme.red).frame(height: 3)
+                                    .matchedGeometryEffect(id: "tabline", in: tabNS)
+                            } else {
+                                Color.clear.frame(height: 3)
+                            }
+                        }
                     }
-                    .padding(.bottom, 6)
+                    .padding(.top, 6)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -646,7 +683,7 @@ private struct DetailsContent: View {
             Spacer(minLength: 0)
         }
         .padding(.horizontal, Theme.pad)
-        .overlay(alignment: .top) { Rectangle().fill(Theme.hairline).frame(height: Theme.hair) }
+        .overlay(alignment: .bottom) { Rectangle().fill(Theme.hairline).frame(height: Theme.hair) }
         .padding(.top, 6)
     }
 
@@ -1017,21 +1054,24 @@ private struct EpisodeRow: View {
                         ZStack {
                             // QBB2-58: TMDB still, else the add-on's thumbnail, else a backdrop - never an empty box.
                             EpisodeThumb(item: item, season: episode.season, episode: episode.number,
-                                         stillPath: episode.stillPath, backdrops: backdrops, width: 128, height: 72)
-                            PlayCircle(size: 30)
+                                         stillPath: episode.stillPath, backdrops: backdrops, width: 136, height: 76)
+                            PlayCircle(size: 32)
                         }
-                        .frame(width: 128, height: 72)
-                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .frame(width: 136, height: 76)
+                        // Mix: content radius s (10) with the hairline edge.
+                        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.s, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.s, style: .continuous)
+                            .strokeBorder(Theme.hairline, lineWidth: Theme.hair))
                         .opacity(upcoming ? 0.6 : 1)
                         .overlay(alignment: .topLeading) { EpisodeWatchedMark(key: downloadKey) }   // QBB2-27 (item 69)
                         VStack(alignment: .leading, spacing: 4) {
                             Text(verbatim: Self.title(episode))
-                                .font(.system(size: 14, weight: .semibold))
+                                .font(Typo.rowTitle())
                                 .foregroundStyle(Theme.text)
                                 .lineLimit(2)
                             HStack(spacing: 6) {
                                 if let r = Format.runtime(episode.runtime) {
-                                    Text(r).font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.text3)
+                                    Text(r).font(Typo.secondary()).foregroundStyle(Theme.text3)
                                 }
                                 if isNew {
                                     Text(L("جديد")).font(.system(size: 10, weight: .heavy)).foregroundStyle(.white)
@@ -1053,7 +1093,7 @@ private struct EpisodeRow: View {
                     .accessibilityIdentifier("episode.download.S\(downloadKey.season ?? 0)E\(episode.number)")
             }
             if !episode.overview.isEmpty {
-                TranslatedText(model: text, font: .system(size: 12), lineSpacing: 2, color: Theme.text3, lineLimit: 3)
+                TranslatedText(model: text, font: .system(size: 13), lineSpacing: 3, color: Theme.text3, lineLimit: 3)
                 TranslateButton(model: text, compact: true)
             }
         }
@@ -1179,19 +1219,22 @@ private struct DetailsPlayRow: View {
 
     var body: some View {
         let target = playTarget
-        // QBB2-26 (compact): ONE row - a white تشغيل that takes the room, then صندوقي, تنزيل and شاهدته as 36 pt
-        // squares, all 36 pt high (QBB2-17 had Play on its own row and a wide grey تنزيل under it).
-        HStack(spacing: 8) {
-            PrimaryButton(title: downloadingTitle(target) ?? playTitle(target), icon: "play.fill", height: Theme.pillHeight) {
-                onPlay(target)
+        // Mix (details.png): two rows - a white تشغيل capsule (48) beside the صندوقي circle, then a wide glass تنزيل
+        // capsule (44) beside the شاهدته circle. Same four buttons, identifiers and actions as build 53's one row.
+        VStack(spacing: 10) {
+            HStack(spacing: 10) {
+                PrimaryButton(title: downloadingTitle(target) ?? playTitle(target), icon: "play.fill", height: Theme.buttonHeight) {
+                    onPlay(target)
+                }
+                .accessibilityIdentifier("details.play")
+                BoxButton(saved: library.contains(item), look: .icon, height: Theme.buttonHeight) {
+                    library.toggle(item)
+                }
+                .accessibilityIdentifier("details.box")
             }
-            .accessibilityIdentifier("details.play")
-            BoxButton(saved: library.contains(item), look: .icon, height: Theme.pillHeight) {
-                library.toggle(item)
-            }
-            .accessibilityIdentifier("details.box")
-            HStack(spacing: 8) {
-                DownloadButton(record: downloads.record(for: downloadKey(target)), shakes: downloadShakes, height: Theme.pillHeight) {
+            HStack(spacing: 10) {
+                DownloadButton(record: downloads.record(for: downloadKey(target)), shakes: downloadShakes, wide: true,
+                               height: Theme.buttonHeightSmall) {
                     onDownload(target)
                 }
                 .contextMenu {
@@ -1202,7 +1245,7 @@ private struct DetailsPlayRow: View {
                     }
                 }
                 .accessibilityIdentifier("details.download")
-                WatchedButton(watched: history.isWatched(item), size: Theme.pillHeight) { history.toggleWatched(item) }
+                WatchedButton(watched: history.isWatched(item), size: Theme.buttonHeightSmall) { history.toggleWatched(item) }
                     .accessibilityIdentifier("details.watched")
             }
         }
@@ -1277,5 +1320,31 @@ private struct EpisodeDownloadIcon: View {
         .buttonStyle(FlatPressStyle(haptic: false))
         .accessibilityLabel(L("تنزيل"))
         .accessibilityValue(r.map { $0.state.rawValue } ?? "none")
+    }
+}
+
+/// Mix (Infuse look): the title page's own background - its backdrop, tiny and blurred far, faint, fading into black
+/// lower down. Decorative; nothing on Low Power (a big blur redrawn while scrolling).
+private struct DetailsBackdropWash: View {
+    let path: String?
+    @ObservedObject private var policy = AutoplayPolicy.shared
+
+    var body: some View {
+        ZStack {
+            Theme.bg
+            if let path, !policy.lowPower {
+                RemoteImage(path: path, kind: .backdrop, width: CGFloat(80))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .blur(radius: 60)
+                    .opacity(0.32)
+                    .clipped()
+                    .mask(LinearGradient(stops: [.init(color: .black, location: 0),
+                                                 .init(color: .black.opacity(0.7), location: 0.45),
+                                                 .init(color: .clear, location: 1)],
+                                         startPoint: .top, endPoint: .bottom))
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
