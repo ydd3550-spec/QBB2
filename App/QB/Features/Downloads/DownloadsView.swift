@@ -35,17 +35,19 @@ struct DownloadsView: View {
                             .overlay(Circle().strokeBorder(Color.white.opacity(0.18), lineWidth: 1))
                             .background(Circle().fill(Color.white.opacity(0.04)))
                             .padding(.bottom, 4)
-                        Text(L("لا توجد تنزيلات بعد")).font(.system(size: 16, weight: .bold)).foregroundStyle(Theme.text)
+                        // Mix: empty-state titles are title2 (22/700).
+                        Text(L("لا توجد تنزيلات بعد")).font(Typo.title2()).foregroundStyle(Theme.text)
+                            .multilineTextAlignment(.center)
                         Text(L("نزّل من صفحة أي فيلم أو حلقة."))
-                            .font(.system(size: 13)).foregroundStyle(Theme.text3)
+                            .readingFont(13, weight: .medium, relativeTo: .subheadline).foregroundStyle(Theme.text3)
                             .multilineTextAlignment(.center)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 26)
                     .padding(.horizontal, 20)
-                    .background(Theme.raised, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.hairline, lineWidth: Theme.hair))
+                    // Mix: the near-black grouped surface, radius 22, hairline.
+                    .oledSurface(Theme.Radius.l)
                     .padding(.horizontal, Theme.pad)
                     .padding(.top, 20)
                     .riseIn(0)
@@ -55,7 +57,8 @@ struct DownloadsView: View {
                     storage
                     FreeSpaceButton()
                     // QBB2-25: rows are built as they come on screen (long lists of episodes).
-                    LazyVStack(spacing: 10) {
+                    // Mix (downloads.png): a calm flat list - no tiles, rows 12 pt apart.
+                    LazyVStack(spacing: Theme.Space.s1h) {
                         ForEach(Array(shown.enumerated()), id: \.element.id) { i, r in
                             DownloadRow(record: r, index: i, shakes: shakes[r.id] ?? 0,
                                         onPlay: { play(r) }, onAction: { act(r) },
@@ -91,14 +94,19 @@ struct DownloadsView: View {
             .readingFont(13, weight: .medium, relativeTo: .subheadline)
             .foregroundStyle(Theme.text2)
             .monospacedDigit()
+            // Mix: the app's share of the space is the red accent on a white 14 % track.
             GeometryReader { g in
                 ZStack(alignment: .leading) {
                     Capsule().fill(Color.white.opacity(0.14))
-                    Capsule().fill(Color.white).frame(width: max(4, g.size.width * min(1, fraction)))
+                    Capsule().fill(Theme.red).frame(width: max(4, g.size.width * min(1, fraction)))
                 }
             }
-            .frame(height: 4)
+            .frame(height: 6)
+            .environment(\.layoutDirection, .leftToRight)
         }
+        // Mix: the storage line sits in one near-black card (radius 22, hairline).
+        .padding(Theme.Space.s2h)
+        .oledSurface(Theme.Radius.l)
         .padding(.horizontal, Theme.pad)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("downloads.storage")
@@ -216,15 +224,16 @@ struct DownloadRow: View {
                         }
                     }
                     .frame(width: 128, height: 72)
-                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Theme.hairline, lineWidth: Theme.hair))
+                    // Mix: content radius s (10) with the hairline edge.
+                    .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.s, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: Theme.Radius.s, style: .continuous).strokeBorder(Theme.hairline, lineWidth: Theme.hair))
                     VStack(alignment: .leading, spacing: 4) {
                         Text(record.item.title).readingFont(15, weight: .semibold, relativeTo: .body).foregroundStyle(Theme.text).lineLimit(1)
                         if !detail.isEmpty {
                             Text(detail).readingFont(13, weight: .medium, relativeTo: .subheadline).foregroundStyle(Theme.text2).lineLimit(1)
                         }
                         Text(status)
-                            .font(Typo.caption())
+                            .font(Typo.secondary())
                             .foregroundStyle(Theme.text3)
                             .monospacedDigit()
                             .lineLimit(1)
@@ -288,8 +297,7 @@ struct DownloadRow: View {
                 .accessibilityIdentifier("downloads.cancel.\(index)")
             }
         }
-        .padding(10)
-        .background(Theme.layer2, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.hairline, lineWidth: Theme.hair))
+        // Mix: a flat row on the page (no tile behind it).
+        .padding(.vertical, Theme.Space.half)
     }
 }
