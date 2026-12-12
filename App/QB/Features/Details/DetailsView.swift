@@ -82,84 +82,7 @@ private struct DetailsContent: View {
         GeometryReader { geo in
             let w = geo.size.width
             ZStack(alignment: .top) {
-            ScrollView(.vertical) {
-                VStack(alignment: .leading, spacing: 0) {
-                    header(w: w)
-                    // QBB2-26 (compact stack): compact 16:9 hero, then title / facts / one-row action bar tight
-                    // together, a 2-line story, and every section after that 24 pt apart.
-                    VStack(alignment: .leading, spacing: Theme.sectionGap) {
-                        VStack(alignment: .leading, spacing: 10) {
-                            titleRow
-                            actions
-                                .padding(.top, Theme.Space.s1)
-                            if !loading {
-                                story
-                                    .transition(.opacity)
-                            }
-                        }
-                        if loading {
-                            DetailsSkeleton()
-                                .transition(.opacity)
-                        } else {
-                            Group {
-                                if let error = model.error, model.details == nil {
-                                    ErrorRetry(message: error) { Task { await model.load() } }
-                                }
-                                actionRow
-                                if showRest {
-                                    // QBB2-19 (TryBox): score badges, then طاقم التمثيل over round photos.
-                                    DetailsRatingsRow(item: item)
-                                    if let cast = model.details?.cast, !cast.isEmpty {
-                                        VStack(alignment: .leading, spacing: Theme.headerGap) {
-                                            Text(L("طاقم التمثيل")).typeStyle(.headline).foregroundStyle(Theme.text)
-                                                .padding(.horizontal, Theme.pad)
-                                            castSection
-                                        }
-                                    }
-                                    VStack(alignment: .leading, spacing: 14) {
-                                        tabsBar
-                                        tabContent(w: w)
-                                    }
-                                }
-                            }
-                            .transition(.opacity)
-                        }
-                    }
-                    .padding(.top, 12)
-                    .frame(width: w, alignment: .leading)
-                    // Redesign: the hero's tone carries on under the title and fades into the black page (a plain
-                    // gradient, no blur); it starts where the hero ends (the 12 pt gap above included).
-                    .background(alignment: .top) {
-                        HeroWashView(wash: wash, height: 560)
-                            .offset(y: -12)
-                    }
-                    // Mix (Infuse look): the poster and title rise over the bottom of the backdrop, so this stack
-                    // draws above the header (whose buttons sit at its top, clear of them).
-                    .zIndex(2)
-                    .animation(Motion.reveal, value: loading)
-                    PageEndSpacer()
-                }
-                .environment(\.contentReveals, reveals)
-            }
-            .scrollIndicators(.hidden)
-            .ignoresSafeArea(edges: .top)
-            .onScrollGeometryChange(for: Bool.self) { g in
-                g.contentOffset.y + g.contentInsets.top < Self.heroHeight(w) * 0.8
-            } action: { _, on in
-                if on != headerOnScreen { headerOnScreen = on }
-            }
-            .onScrollGeometryChange(for: Bool.self) { g in
-                g.contentOffset.y + g.contentInsets.top > Self.heroHeight(w) - 110
-            } action: { _, on in
-                if on != collapsed { withAnimation(Motion.fade) { collapsed = on } }
-            }
-            // QBB2-21: the backdrop stretches when the page goes past its top (a fling that bounces at the top; a
-            // slow pull at the top is the card's own swipe-down-to-close, which holds the page at its top).
-            .onScrollGeometryChange(for: CGFloat.self) { g in
-                g.contentOffset.y + g.contentInsets.top
-            } action: { _, y in
-                pull.update(offsetY: y)
-            }
+            scroller(w: w)
                 floatingBar(w: w)
             }
         }
@@ -222,6 +145,93 @@ private struct DetailsContent: View {
             .environment(\.locale, app.language.locale)
         }
         .screenID("details")
+    }
+
+
+    // Split out of body so the type checker can handle it (build: expression too complex).
+    private func pageStack(w: CGFloat) -> some View {
+                VStack(alignment: .leading, spacing: 0) {
+                    header(w: w)
+                    // QBB2-26 (compact stack): compact 16:9 hero, then title / facts / one-row action bar tight
+                    // together, a 2-line story, and every section after that 24 pt apart.
+                    VStack(alignment: .leading, spacing: Theme.sectionGap) {
+                        VStack(alignment: .leading, spacing: 10) {
+                            titleRow
+                            actions
+                                .padding(.top, Theme.Space.s1)
+                            if !loading {
+                                story
+                                    .transition(.opacity)
+                            }
+                        }
+                        if loading {
+                            DetailsSkeleton()
+                                .transition(.opacity)
+                        } else {
+                            Group {
+                                if let error = model.error, model.details == nil {
+                                    ErrorRetry(message: error) { Task { await model.load() } }
+                                }
+                                actionRow
+                                if showRest {
+                                    // QBB2-19 (TryBox): score badges, then طاقم التمثيل over round photos.
+                                    DetailsRatingsRow(item: item)
+                                    if let cast = model.details?.cast, !cast.isEmpty {
+                                        VStack(alignment: .leading, spacing: Theme.headerGap) {
+                                            Text(L("طاقم التمثيل")).typeStyle(.headline).foregroundStyle(Theme.text)
+                                                .padding(.horizontal, Theme.pad)
+                                            castSection
+                                        }
+                                    }
+                                    VStack(alignment: .leading, spacing: 14) {
+                                        tabsBar
+                                        tabContent(w: w)
+                                    }
+                                }
+                            }
+                            .transition(.opacity)
+                        }
+                    }
+                    .padding(.top, 12)
+                    .frame(width: w, alignment: .leading)
+                    // Redesign: the hero's tone carries on under the title and fades into the black page (a plain
+                    // gradient, no blur); it starts where the hero ends (the 12 pt gap above included).
+                    .background(alignment: .top) {
+                        HeroWashView(wash: wash, height: 560)
+                            .offset(y: -12)
+                    }
+                    // Mix (Infuse look): the poster and title rise over the bottom of the backdrop, so this stack
+                    // draws above the header (whose buttons sit at its top, clear of them).
+                    .zIndex(2)
+                    .animation(Motion.reveal, value: loading)
+                    PageEndSpacer()
+                }
+    }
+
+    private func scroller(w: CGFloat) -> some View {
+            ScrollView(.vertical) {
+                pageStack(w: w)
+                .environment(\.contentReveals, reveals)
+            }
+            .scrollIndicators(.hidden)
+            .ignoresSafeArea(edges: .top)
+            .onScrollGeometryChange(for: Bool.self) { g in
+                g.contentOffset.y + g.contentInsets.top < Self.heroHeight(w) * 0.8
+            } action: { _, on in
+                if on != headerOnScreen { headerOnScreen = on }
+            }
+            .onScrollGeometryChange(for: Bool.self) { g in
+                g.contentOffset.y + g.contentInsets.top > Self.heroHeight(w) - 110
+            } action: { _, on in
+                if on != collapsed { withAnimation(Motion.fade) { collapsed = on } }
+            }
+            // QBB2-21: the backdrop stretches when the page goes past its top (a fling that bounces at the top; a
+            // slow pull at the top is the card's own swipe-down-to-close, which holds the page at its top).
+            .onScrollGeometryChange(for: CGFloat.self) { g in
+                g.contentOffset.y + g.contentInsets.top
+            } action: { _, y in
+                pull.update(offsetY: y)
+            }
     }
 
     // MARK: header (backdrop, then the muted trailer over it)
