@@ -28,3 +28,18 @@ public enum QBLog {
         #endif
     }
 }
+
+extension QBLog {
+    /// Audit 13: `try?` that leaves a trace. Runs `body` on the caller's actor and returns its value, or logs the
+    /// failure (a cancelled task is not logged) and returns nil, exactly where `try?` returned nil before.
+    public static func attempt<T>(_ category: String, _ context: String,
+                                  isolation: isolated (any Actor)? = #isolation,
+                                  _ body: () async throws -> T) async -> T? {
+        do {
+            return try await body()
+        } catch {
+            failure(category, context, error)
+            return nil
+        }
+    }
+}

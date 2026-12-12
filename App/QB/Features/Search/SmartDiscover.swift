@@ -90,7 +90,7 @@ enum SmartDiscover {
         await withTaskGroup(of: (Int, [MediaItem]).self) { group in
             for (i, kind) in kinds.enumerated() {
                 let e = DiscoverPlan.endpoint(intent, kind: kind, resolved: r, mood: mood)
-                group.addTask { (i, (try? await client.items(e, kind: kind, maxAge: Services.Age.search)) ?? []) }
+                group.addTask { (i, (await QBLog.attempt("search", "client.items", { try await client.items(e, kind: kind, maxAge: Services.Age.search) })) ?? []) }
             }
             var out = [[MediaItem]](repeating: [], count: kinds.count)
             for await (i, items) in group { out[i] = items }

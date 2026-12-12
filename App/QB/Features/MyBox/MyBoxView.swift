@@ -188,7 +188,7 @@ struct MyBoxView: View {
     private func loadSuggested() async {
         let e = Endpoint("trending/all/week")
         if suggested.isEmpty, let cached = app.tmdb.cachedItems(e, kind: nil) { suggested = cached }
-        if let items = try? await app.tmdb.items(e, kind: nil, maxAge: Services.Age.list), items != suggested {
+        if let items = await QBLog.attempt("mybox", "tmdb.items", { try await app.tmdb.items(e, kind: nil, maxAge: Services.Age.list) }), items != suggested {
             suggested = items
         }
     }

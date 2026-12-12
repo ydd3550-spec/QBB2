@@ -30,7 +30,7 @@ extension PlayerController {
             defer { self?.subtitleSearchEnded() }
             await withTaskGroup(of: [AddonSubtitle].self) { group in
                 for (a, id) in jobs {
-                    group.addTask { (try? await client.subtitles(a, type: type, id: id, extra: extra, timeout: 12)) ?? [] }
+                    group.addTask { (await QBLog.attempt("subs", "client.subtitles", { try await client.subtitles(a, type: type, id: id, extra: extra, timeout: 12) })) ?? [] }
                 }
                 for await list in group {
                     guard !Task.isCancelled, let self else { return }

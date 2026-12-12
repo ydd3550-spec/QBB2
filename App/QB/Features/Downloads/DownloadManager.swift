@@ -866,7 +866,7 @@ final class DownloadManager: ObservableObject {
                 data = try? Data(contentsOf: saved)
                 name = saved.lastPathComponent
             } else if let client = SubtitleProviderStore.shared.subsource, SubtitleProviderStore.shared.takeDownload(),
-                      let file = try? await client.fetchText(sub.url) {
+                      let file = await QBLog.attempt("downloads", "client.fetchText", { try await client.fetchText(sub.url) }) {
                 let ext = (file.name as NSString).pathExtension.lowercased()
                 cache.saveFile(file.data, id: "\(p.id)", provider: SubSource.providerID, lang: lang, ext: ext, in: folder)
                 data = file.data
@@ -930,7 +930,7 @@ final class DownloadManager: ObservableObject {
         var streams: [AddonStream] = []
         await withTaskGroup(of: [AddonStream].self) { group in
             for (addon, sid) in jobs {
-                group.addTask { (try? await client.streams(addon, type: type, id: sid, timeout: 12)) ?? [] }
+                group.addTask { (await QBLog.attempt("downloads", "client.streams", { try await client.streams(addon, type: type, id: sid, timeout: 12) })) ?? [] }
             }
             for await s in group { streams += s }
         }
@@ -991,7 +991,7 @@ final class DownloadManager: ObservableObject {
                 }
             }
             for (a, id) in jobs {
-                group.addTask { (false, (try? await client.subtitles(a, type: type, id: id, timeout: 12)) ?? []) }
+                group.addTask { (false, (await QBLog.attempt("downloads", "client.subtitles", { try await client.subtitles(a, type: type, id: id, timeout: 12) })) ?? []) }
             }
             for await (isSubSource, list) in group {
                 if isSubSource { fromSubSource = list } else { fromAddons += list }
@@ -1031,7 +1031,7 @@ final class DownloadManager: ObservableObject {
         var streams: [AddonStream] = []
         await withTaskGroup(of: [AddonStream].self) { group in
             for (addon, sid) in jobs {
-                group.addTask { (try? await client.streams(addon, type: type, id: sid, timeout: 12)) ?? [] }
+                group.addTask { (await QBLog.attempt("downloads", "client.streams", { try await client.streams(addon, type: type, id: sid, timeout: 12) })) ?? [] }
             }
             for await s in group { streams += s }
         }

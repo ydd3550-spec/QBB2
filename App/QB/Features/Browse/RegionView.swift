@@ -54,7 +54,7 @@ enum RegionArt {
         if let hit = cache[key] { return hit }
         let e = r.endpoint(kind, page: 1)
         var items = tmdb.cachedItems(e, kind: kind) ?? []
-        if items.isEmpty, let fresh = try? await tmdb.items(e, kind: kind, maxAge: 86_400) { items = fresh }
+        if items.isEmpty, let fresh = await QBLog.attempt("region", "tmdb.items", { try await tmdb.items(e, kind: kind, maxAge: 86_400) }) { items = fresh }
         if let hit = cache[key] { return hit }
         let ok = items.filter { r.accepts($0, kind: kind) }
         guard let path = RegionCatalog.pickBackdrop(ok, taken: taken) else { return nil }

@@ -261,7 +261,7 @@ struct CategoriesMenu: View {
             let merged = GenreMerge.merge(movie: mg, tv: tg)
             if merged != genres { genres = merged }
         }
-        if let p = try? await app.tmdb.platforms(maxAge: Services.Age.platforms), !p.isEmpty {
+        if let p = await QBLog.attempt("home", "tmdb.platforms", { try await app.tmdb.platforms(maxAge: Services.Age.platforms) }), !p.isEmpty {
             let u = PlatformList.unique(p)
             if u != platforms { platforms = u }
         }

@@ -275,7 +275,7 @@ private final class PlatformRowsModel: ObservableObject {
             for s in specs {
                 let e = endpoint(s)
                 let tmdb = tmdb
-                group.addTask { (s.id, (try? await tmdb.items(e, kind: s.kind, maxAge: Services.Age.list)) ?? []) }
+                group.addTask { (s.id, (await QBLog.attempt("browse", "tmdb.items", { try await tmdb.items(e, kind: s.kind, maxAge: Services.Age.list) })) ?? []) }
             }
             for await (id, items) in group {
                 if !items.isEmpty || rows[id] == nil { rows[id] = items }

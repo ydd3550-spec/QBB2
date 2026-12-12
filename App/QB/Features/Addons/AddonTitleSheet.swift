@@ -103,7 +103,7 @@ struct AddonTitleSheet: View {
         busy = id
         defer { busy = nil }
         let type = meta.type == "movie" ? "movie" : "series"
-        let streams = (try? await PlaybackServices.addonClient.streams(addon, type: type, id: id, timeout: 20)) ?? []
+        let streams = (await QBLog.attempt("addons", "addonClient.streams", { try await PlaybackServices.addonClient.streams(addon, type: type, id: id, timeout: 20) })) ?? []
         let ranked = SourceList.rows(streams.filter { !LinkCheck.isTorrent($0.url) }, original: "ar")
         guard let best = SourceList.best(ranked, profile: PlaybackPrefs.shared.data)?.stream ?? ranked.first?.stream else {
             empty.insert(id)

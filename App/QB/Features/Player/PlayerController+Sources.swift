@@ -116,7 +116,7 @@ extension PlayerController {
                 for (addon, sid) in jobs {
                     // Each add-on has its own 10 s: one slow or broken add-on never holds the others (item 29).
                     group.addTask {
-                        let s = (try? await client.streams(addon, type: type, id: sid, timeout: 10, torrents: torrents)) ?? []
+                        let s = (await QBLog.attempt("player", "client.streams", { try await client.streams(addon, type: type, id: sid, timeout: 10, torrents: torrents) })) ?? []
                         return (addon.manifest.name, addon.manifest.id, s)
                     }
                 }

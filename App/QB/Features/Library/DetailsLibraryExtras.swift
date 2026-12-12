@@ -53,9 +53,9 @@ struct SimilarVibeRow: View {
         var lists: [[MediaItem]] = []
         for id in VibeRank.keywordIDs(from: kw).prefix(3) {
             let e = Endpoint("discover/\(kind.rawValue)", ["with_keywords": "\(id)", "sort_by": "popularity.desc", "vote_count.gte": "30"])
-            if let l = try? await tmdb.items(e, kind: kind, maxAge: Services.Age.details) { lists.append(l) }
+            if let l = await QBLog.attempt("details", "tmdb.items", { try await tmdb.items(e, kind: kind, maxAge: Services.Age.details) }) { lists.append(l) }
         }
-        let recs = (try? await tmdb.items(tmdb.recommendationsEndpoint(base), kind: kind, maxAge: Services.Age.details)) ?? []
+        let recs = (await QBLog.attempt("details", "tmdb.items", { try await tmdb.items(tmdb.recommendationsEndpoint(base), kind: kind, maxAge: Services.Age.details) })) ?? []
         let ranked = VibeRank.rank(base: base, recommendations: recs, keywordLists: lists)
         guard !Task.isCancelled else { return }
         withAnimation(Motion.reveal) { items = ranked }

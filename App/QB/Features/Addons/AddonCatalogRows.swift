@@ -175,7 +175,7 @@ private struct AddonCatalogRow: View {
         opening = m.id
         let kind: MediaKind? = m.type == "series" ? .tv : (m.type == "movie" ? .movie : nil)
         Task {
-            let item = try? await app.tmdb.item(imdb: imdb, kind: kind)
+            let item = (await QBLog.attempt("addons", "tmdb.item", { try await app.tmdb.item(imdb: imdb, kind: kind) })) ?? nil
             opening = nil
             if let item {
                 present(.title(item, source: "addon|\(item.id)"))

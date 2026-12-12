@@ -188,7 +188,7 @@ enum UHDProbe {
         guard !jobs.isEmpty else { return (false, false) }
         return await withTaskGroup(of: [AddonStream]?.self) { group -> (found: Bool, answered: Bool)? in
             for (addon, sid) in jobs {
-                group.addTask { try? await client.streams(addon, type: type, id: sid, timeout: 10) }
+                group.addTask { await QBLog.attempt("details", "client.streams", { try await client.streams(addon, type: type, id: sid, timeout: 10) }) }
             }
             var answered = false
             for await streams in group {

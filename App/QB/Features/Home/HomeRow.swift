@@ -465,7 +465,7 @@ enum GenreArt {
         if let hit = cache[key] { return hit }
         let e = Endpoint("discover/\(kind.rawValue)", Q.genre(id))
         var items = tmdb.cachedItems(e, kind: kind) ?? []
-        if items.isEmpty, let fresh = try? await tmdb.items(e, kind: kind, maxAge: 86_400) { items = fresh }
+        if items.isEmpty, let fresh = await QBLog.attempt("home", "tmdb.items", { try await tmdb.items(e, kind: kind, maxAge: 86_400) }) { items = fresh }
         if let hit = cache[key] { return hit }
         let free = items.filter { $0.backdropPath != nil && !used.contains($0.backdropPath ?? "") && !titlesUsed.contains("\($0.tmdbID)") }
         let pick = free.first { $0.genreIDs.first == id } ?? free.first

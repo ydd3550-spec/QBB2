@@ -320,7 +320,7 @@ struct DownloadPicker: View {
             seasonBusy = true
             Task { @MainActor in
                 defer { seasonBusy = false }
-                let eps = (try? await app.tmdb.episodes(item.tmdbID, s, maxAge: Services.Age.details)) ?? []
+                let eps = (await QBLog.attempt("downloads", "tmdb.episodes", { try await app.tmdb.episodes(item.tmdbID, s, maxAge: Services.Age.details) })) ?? []
                 let aired = eps.filter { ep in Format.date(ep.airDate).map { $0 <= Date() } ?? false }
                 guard !aired.isEmpty, !app.addons.enabled.isEmpty else {
                     Haptics.error()

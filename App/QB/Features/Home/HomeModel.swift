@@ -170,7 +170,7 @@ final class HomeModel: ObservableObject {
         for item in items where heroTrailers[item.id] == nil {
             let d: MediaDetails?
             if let c = tmdb.cachedDetails(item.kind, item.tmdbID) { d = c }
-            else { d = try? await tmdb.details(item.kind, item.tmdbID, maxAge: Services.Age.details) }
+            else { d = await QBLog.attempt("home", "tmdb.details", { try await tmdb.details(item.kind, item.tmdbID, maxAge: Services.Age.details) }) }
             if let key = d?.trailer?.key { heroTrailers[item.id] = key }
         }
     }
@@ -202,7 +202,7 @@ final class HomeModel: ObservableObject {
                 if spec.style != .top10, extra[spec.id] == nil {
                     var q = spec.query
                     q["page"] = "2"
-                    if let more = try? await tmdb.items(Endpoint(spec.path, q), kind: spec.kind, maxAge: Services.Age.list), !more.isEmpty {
+                    if let more = await QBLog.attempt("home", "tmdb.items", { try await tmdb.items(Endpoint(spec.path, q), kind: spec.kind, maxAge: Services.Age.list) }), !more.isEmpty {
                         extra[spec.id] = more
                     }
                 }
@@ -246,7 +246,7 @@ final class HomeModel: ObservableObject {
     }
 
     private func loadPlatforms() async {
-        if let p = try? await tmdb.platforms(maxAge: Services.Age.platforms), !p.isEmpty, PlatformList.unique(p) != platforms {
+        if let p = await QBLog.attempt("home", "tmdb.platforms", { try await tmdb.platforms(maxAge: Services.Age.platforms) }), !p.isEmpty, PlatformList.unique(p) != platforms {
             platforms = PlatformList.unique(p)
         }
     }

@@ -103,7 +103,7 @@ struct KidsHomeView: View {
         let fresh = await withTaskGroup(of: (String, [MediaItem]?).self) { group -> [String: [MediaItem]] in
             for r in list {
                 let e = Endpoint(r.path, r.query), kind = r.kind, id = r.id
-                group.addTask { (id, try? await tmdb.items(e, kind: kind, maxAge: age)) }
+                group.addTask { (id, await QBLog.attempt("kids", "tmdb.items", { try await tmdb.items(e, kind: kind, maxAge: age) })) }
             }
             var out: [String: [MediaItem]] = [:]
             for await (id, items) in group { if let items { out[id] = Self.clean(items) } }
