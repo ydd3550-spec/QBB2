@@ -60,6 +60,19 @@ final class WatchlistTests: XCTestCase {
         XCTAssertEqual(saved.items.map(\.id), w.items.map(\.id))
         try? FileManager.default.removeItem(at: url)
     }
+
+    /// Audit fix 3: values handed over unencoded land in order too, the newest one last, and flush waits for it.
+    func testEncodingWritesLandInOrderAndFlush() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("dl-\(UUID().uuidString).json")
+        let writer = OrderedFileWriter(url: url)
+        for i in 0..<40 {
+            writer.write(encoding: [i, i + 1])
+        }
+        writer.flush()
+        let saved = try JSONDecoder().decode([Int].self, from: Data(contentsOf: url))
+        XCTAssertEqual(saved, [39, 40])
+        try? FileManager.default.removeItem(at: url)
+    }
 }
 
 final class SuggestedAddonsTests: XCTestCase {

@@ -82,6 +82,18 @@ public final class OrderedFileWriter: @unchecked Sendable {
         }
     }
 
+    /// Audit fix 3: the value is encoded on the writer's queue, not the caller's (the main thread). Only the newest
+    /// waiting value is encoded and written; an older one still waiting is skipped, as with `write(_:)`.
+    public func write<Value: Encodable & Sendable>(encoding value: Value) {
+        lock.lock(); generation += 1; let mine = generation; lock.unlock()
+        queue.async { [self] in
+            lock.lock(); let newest = generation; lock.unlock()
+            guard mine == newest, let data = try? JSONEncoder().encode(value) else { return }
+            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? data.write(to: url, options: .atomic)
+        }
+    }
+
     /// Waits until every write asked for so far is on disk (app going to background, tests).
     public func flush() { queue.sync {} }
 }

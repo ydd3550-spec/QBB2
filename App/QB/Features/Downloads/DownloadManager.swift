@@ -127,10 +127,10 @@ final class DownloadManager: ObservableObject {
         watchNetwork()
         let center = NotificationCenter.default
         center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { DownloadManager.shared.save() }
+            MainActor.assumeIsolated { DownloadManager.shared.saveNow() }
         }
         center.addObserver(forName: UIApplication.willTerminateNotification, object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { DownloadManager.shared.save() }
+            MainActor.assumeIsolated { DownloadManager.shared.saveNow() }
         }
         center.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { DownloadManager.shared.wakeWaiting() }
@@ -827,11 +827,18 @@ final class DownloadManager: ObservableObject {
         })
     }
 
+    /// Audit fix 3: the list is copied here and encoded + written on the writer's own queue (never on the main
+    /// thread); quick saves in a row write only the newest list, in order.
+    private let listWriter = OrderedFileWriter(url: DownloadFolder.listFile, label: "qb.downloads.list")
+
     private func save() {
-        let snapshot = list
-        let file = DownloadFolder.listFile
-        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        if let data = try? JSONEncoder().encode(snapshot) { try? data.write(to: file, options: .atomic) }
+        listWriter.write(encoding: list)
+    }
+
+    /// Going to the background or being closed: the newest list is on disk before this returns.
+    private func saveNow() {
+        save()
+        listWriter.flush()
     }
 
     // MARK: subtitles
