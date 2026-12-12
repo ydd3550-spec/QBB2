@@ -61,10 +61,16 @@ final class SearchModel: ObservableObject {
         func endpoint(_ text: String) -> Endpoint {
             Endpoint("search/multi", ["query": text, "include_adult": "false", "page": "1"])
         }
-        async let smartRun = Self.smartIfNeeded(intent, client: primary, english: english)
-        async let a = Self.fetchAll(arabic, variants.map(endpoint), maxAge: maxAge)
-        async let b = try? english.data(endpoint(variants.first ?? q), maxAge: maxAge)
-        let (arData, enData) = await (a, b)
+        // The discover run is its own task (cancelled with this one) and the two title searches run in a small
+        // helper, so no `async let` stays open across the awaits below: the app aborted in the Swift runtime
+        // (asyncLet_finish / swift_task_dealloc) when a search was cancelled while one was still open.
+        let smartTask = Task { await Self.smartIfNeeded(intent, client: primary, english: english) }
+        defer { smartTask.cancel() }
+        let arEndpoints = variants.map(endpoint)
+        let enEndpoint = endpoint(variants.first ?? q)
+        let (arData, enData) = await withTaskCancellationHandler {
+            await Self.fetchBoth(arabic, arEndpoints, english, enEndpoint, maxAge: maxAge)
+        } onCancel: { smartTask.cancel() }
         guard !Task.isCancelled else { return }
         // QBB2-14: reading the answers (JSON), merging and ranking run off the main thread, as the local matches
         // above already did (the same steps in the same order: the same results).
@@ -116,7 +122,7 @@ final class SearchModel: ObservableObject {
         }
         memory.index(merged)
         searching = false
-        let smartFound = await smartRun
+        let smartFound = await withTaskCancellationHandler { await smartTask.value } onCancel: { smartTask.cancel() }
         guard !Task.isCancelled else { return }
         withAnimation(Motion.quickFade) {
             smart = smartFound
@@ -142,8 +148,16 @@ final class SearchModel: ObservableObject {
         return await SmartDiscover.run(intent, client: client, english: english)
     }
 
+    /// The Arabic searches and the English one at the same time; both `async let`s end inside this function.
+    nonisolated private static func fetchBoth(_ arabic: TMDBClient, _ arEndpoints: [Endpoint], _ english: TMDBClient,
+                                              _ enEndpoint: Endpoint, maxAge: TimeInterval) async -> ([Data?], Data?) {
+        async let a = fetchAll(arabic, arEndpoints, maxAge: maxAge)
+        async let b = try? english.data(enEndpoint, maxAge: maxAge)
+        return await (a, b)
+    }
+
     /// Every endpoint asked at once, answers kept in the endpoints' order (nil for one that failed).
-    private static func fetchAll(_ client: TMDBClient, _ endpoints: [Endpoint], maxAge: TimeInterval) async -> [Data?] {
+    nonisolated private static func fetchAll(_ client: TMDBClient, _ endpoints: [Endpoint], maxAge: TimeInterval) async -> [Data?] {
         await withTaskGroup(of: (Int, Data?).self) { group in
             for (i, e) in endpoints.enumerated() {
                 group.addTask { (i, try? await client.data(e, maxAge: maxAge)) }
