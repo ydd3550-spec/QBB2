@@ -325,7 +325,8 @@ enum CinemetaMeta {
         guard let tmdb = AppState.current?.tmdb else { return nil }
         let id: String
         do {
-            id = try await tmdb.imdbID(item.kind, item.tmdbID)
+            guard let found = try await tmdb.imdbID(item.kind, item.tmdbID) else { return nil }
+            id = found
         } catch {
             QBLog.failure("cinemeta", "imdb id for \(item.id)", error)
             return nil
