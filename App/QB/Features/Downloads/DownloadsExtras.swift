@@ -13,7 +13,7 @@ struct DownloadsBanner: View {
             HStack(spacing: 10) {
                 Image(systemName: c.icon).font(.system(size: 14, weight: .semibold))
                 Text(c.text)
-                    .font(Typo.secondary())
+                    .readingFont(13, weight: .medium, relativeTo: .subheadline)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
             }
@@ -61,7 +61,7 @@ struct FreeSpaceButton: View {
             HStack(spacing: 8) {
                 if confirming {
                     Text(L("نحذف %@ شفتها؟ (%@)", "\(w.ids.count)", ByteSize.text(w.bytes)))
-                        .font(Typo.secondary()).foregroundStyle(Theme.text2)
+                        .readingFont(13, weight: .medium, relativeTo: .subheadline).foregroundStyle(Theme.text2)
                         .lineLimit(2)
                     Spacer(minLength: 4)
                     pill(L("إلغاء"), strong: false) { withAnimation(Motion.fade) { confirming = false } }

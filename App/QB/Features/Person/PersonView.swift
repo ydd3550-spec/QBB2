@@ -95,14 +95,14 @@ struct PersonView: View {
                 }
                 if let b = Format.longDate(person?.birthday) {
                     Label { Text(b) } icon: { Image(systemName: "calendar") }
-                        .font(Typo.secondary()).foregroundStyle(Theme.text2)
+                        .readingFont(13, weight: .medium, relativeTo: .subheadline).foregroundStyle(Theme.text2)
                 }
                 if let place = person?.placeOfBirth {
                     // The right-to-left mark keeps the Arabic order when a part stays in English ("Concord").
                     Label {
                         Text(L10n.language == .arabic ? "\u{200F}" + PlaceName.arabic(place) : place).lineLimit(2)
                     } icon: { Image(systemName: "mappin.and.ellipse") }
-                        .font(Typo.secondary()).foregroundStyle(Theme.text2)
+                        .readingFont(13, weight: .medium, relativeTo: .subheadline).foregroundStyle(Theme.text2)
                 }
                 if person == nil && error == nil {
                     SkeletonBox(width: 120, height: 12, radius: 4)

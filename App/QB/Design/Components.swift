@@ -167,7 +167,7 @@ struct WideCard: View {
                 .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(Theme.hairline, lineWidth: Theme.hair))
             VStack(alignment: .leading, spacing: 2) {
-                Text(item.title).font(Typo.rowTitle()).foregroundStyle(Theme.text).lineLimit(1)
+                Text(item.title).readingFont(15, weight: .semibold, relativeTo: .body).foregroundStyle(Theme.text).lineLimit(1)
                 CardMetaText(item: item)
             }
             .frame(width: width, alignment: .leading)
@@ -473,7 +473,7 @@ struct EmptyStateCard: View {
                 .frame(width: 56, height: 56)
                 .background(Color.white.opacity(0.12), in: Circle())
             Text(title).font(.system(size: 17, weight: .bold)).foregroundStyle(Theme.text)
-            Text(message).font(Typo.secondary()).foregroundStyle(Theme.text2).multilineTextAlignment(.center)
+            Text(message).readingFont(13, weight: .medium, relativeTo: .subheadline).foregroundStyle(Theme.text2).multilineTextAlignment(.center)
         }
         .padding(.vertical, 32)
         .padding(.horizontal, 24)
@@ -492,7 +492,7 @@ struct ErrorRetry: View {
     var body: some View {
         VStack(spacing: 12) {
             Image(systemName: "wifi.exclamationmark").font(.system(size: 22, weight: .semibold)).foregroundStyle(Theme.text2)
-            Text(message).font(Typo.secondary()).foregroundStyle(Theme.text2).multilineTextAlignment(.center)
+            Text(message).readingFont(13, weight: .medium, relativeTo: .subheadline).foregroundStyle(Theme.text2).multilineTextAlignment(.center)
             Button {
                 retry()
                 shakes += 1

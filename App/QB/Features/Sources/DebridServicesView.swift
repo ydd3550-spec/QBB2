@@ -70,7 +70,7 @@ private struct DebridRow: View {
                     // QBB2-16: the service's own icon (its mark while it loads or when there is none).
                     ServiceLogo(url: ServiceLogo.siteIcon(service.keyPage.host), letter: service.mark, size: 34, on: isOn)
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(service.name).font(Typo.rowTitle()).foregroundStyle(Theme.text).lineLimit(1)
+                        Text(service.name).readingFont(15, weight: .semibold, relativeTo: .body).foregroundStyle(Theme.text).lineLimit(1)
                         if let connected, !connected.isEmpty {
                             Text(connected).font(Typo.caption()).foregroundStyle(Theme.text3).lineLimit(1)
                                 .environment(\.layoutDirection, .leftToRight)

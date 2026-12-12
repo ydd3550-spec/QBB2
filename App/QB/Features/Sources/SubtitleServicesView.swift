@@ -22,7 +22,7 @@ struct SubtitleServicesSection: View {
                 Rectangle().fill(Theme.hairline).frame(height: Theme.hair).padding(.leading, 66)
                 HStack(spacing: 12) {
                     ServiceLogo(url: nil, letter: "O", size: 40, on: true)
-                    Text("OpenSubtitles").font(Typo.rowTitle()).foregroundStyle(Theme.text).lineLimit(1)
+                    Text("OpenSubtitles").readingFont(15, weight: .semibold, relativeTo: .body).foregroundStyle(Theme.text).lineLimit(1)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     Text(L("يعمل تلقائيًا"))
                         .font(.system(size: 12, weight: .bold))
@@ -73,7 +73,7 @@ private struct SubSourceRow: View {
             Button(action: toggle) {
                 HStack(spacing: 12) {
                     ServiceLogo(url: nil, letter: "S", size: 40, on: connected)
-                    Text("SubSource").font(Typo.rowTitle()).foregroundStyle(Theme.text).lineLimit(1)
+                    Text("SubSource").readingFont(15, weight: .semibold, relativeTo: .body).foregroundStyle(Theme.text).lineLimit(1)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     Text(connected ? L("متصل") : L("غير متصل"))
                         .font(.system(size: 12, weight: .bold))

@@ -35,7 +35,7 @@ struct TraktSection: View {
                             .foregroundStyle(.white)
                             .frame(width: 34, height: 34)
                             .background(Color(red: 0.93, green: 0.13, blue: 0.14), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                        Text(verbatim: "Trakt").font(Typo.rowTitle()).foregroundStyle(Theme.text)
+                        Text(verbatim: "Trakt").readingFont(15, weight: .semibold, relativeTo: .body).foregroundStyle(Theme.text)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         Text(isConnected ? L("متصل") : L("غير متصل"))
                             .font(.system(size: 12, weight: .bold))

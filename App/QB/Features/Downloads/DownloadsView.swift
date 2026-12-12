@@ -88,7 +88,7 @@ struct DownloadsView: View {
                 Spacer()
                 if free > 0 { Text(L("متاحة %@", ByteSize.text(free))) }
             }
-            .font(Typo.secondary())
+            .readingFont(13, weight: .medium, relativeTo: .subheadline)
             .foregroundStyle(Theme.text2)
             .monospacedDigit()
             GeometryReader { g in
@@ -219,9 +219,9 @@ struct DownloadRow: View {
                     .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Theme.hairline, lineWidth: Theme.hair))
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(record.item.title).font(Typo.rowTitle()).foregroundStyle(Theme.text).lineLimit(1)
+                        Text(record.item.title).readingFont(15, weight: .semibold, relativeTo: .body).foregroundStyle(Theme.text).lineLimit(1)
                         if !detail.isEmpty {
-                            Text(detail).font(Typo.secondary()).foregroundStyle(Theme.text2).lineLimit(1)
+                            Text(detail).readingFont(13, weight: .medium, relativeTo: .subheadline).foregroundStyle(Theme.text2).lineLimit(1)
                         }
                         Text(status)
                             .font(Typo.caption())

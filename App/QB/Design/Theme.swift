@@ -28,9 +28,10 @@ enum Theme {
     /// A dark red wash behind red icons and the sign-out style buttons.
     /// QBB2-19: solid (the red mixed into the page colour), not a see-through red.
     static let redWash = Color(red: 36 / 255, green: 8 / 255, blue: 16 / 255)
-    /// QBB2-26 text hierarchy on OLED black: white / 70 % / 45 %.
-    static let text2 = Color.white.opacity(0.70)
-    static let text3 = Color.white.opacity(0.45)
+    /// QBB2-26 text hierarchy on OLED black. Audit 12: the third level was 45 % (4.4:1 on black, under WCAG AA for
+    /// small text); it is 55 % now (6.3:1 on black, 6.0:1 on `control2`). The second level is 72 % (10.6:1).
+    static let text2 = Color.white.opacity(0.72)
+    static let text3 = Color.white.opacity(0.55)
 
     /// Layered surfaces, the website's values (styles.css): --surface #121212, --surface-2 #1C1C1E, the window
     /// surface #141416 (--lg-surface), and #121212 behind every picture frame (.frame).

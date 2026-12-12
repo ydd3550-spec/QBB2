@@ -767,7 +767,7 @@ private struct DetailsContent: View {
         let list = Array((model.details?.similar ?? []).filter { $0.id != item.id }.prefix(18).enumerated())
         if list.isEmpty {
             Text(L("ما فيه أعمال مشابهة"))
-                .font(Typo.secondary()).foregroundStyle(Theme.text3)
+                .readingFont(13, weight: .medium, relativeTo: .subheadline).foregroundStyle(Theme.text3)
                 .padding(.horizontal, Theme.pad)
         } else {
             let col = floor((w - Theme.pad * 2 - 16) / 3)
@@ -866,7 +866,7 @@ private struct DetailsContent: View {
                 .padding(.horizontal, -Theme.pad)
             }
             if keys.isEmpty && gallery.isEmpty && logos.isEmpty {
-                Text(L("ما فيه إعلانات أو لقطات")).font(Typo.secondary()).foregroundStyle(Theme.text3)
+                Text(L("ما فيه إعلانات أو لقطات")).readingFont(13, weight: .medium, relativeTo: .subheadline).foregroundStyle(Theme.text3)
             }
         }
         .padding(.horizontal, Theme.pad)

@@ -86,7 +86,7 @@ struct DownloadPicker: View {
                 Text(title)
                     .font(.system(size: 18, weight: .bold)).foregroundStyle(Theme.text)
                 Text(episodeLine)
-                    .font(Typo.secondary()).foregroundStyle(Theme.text2)
+                    .readingFont(13, weight: .medium, relativeTo: .subheadline).foregroundStyle(Theme.text2)
                     .lineLimit(1)
             }
             Spacer()
@@ -143,7 +143,7 @@ struct DownloadPicker: View {
     @ViewBuilder
     private var noSources: some View {
         Text(L("لا توجد مصادر لهذا العنوان في إضافاتك"))
-            .font(Typo.secondary())
+            .readingFont(13, weight: .medium, relativeTo: .subheadline)
             .foregroundStyle(Theme.text2)
             .padding(.top, 12)
             .accessibilityIdentifier("download.none")
@@ -283,7 +283,7 @@ struct DownloadPicker: View {
         let best = rows.flatMap { q.pick($0, profile: prefs.data) }
         if list.isEmpty {
             Text(L("ما فيه ملف بهذه الجودة"))
-                .font(Typo.secondary())
+                .readingFont(13, weight: .medium, relativeTo: .subheadline)
                 .foregroundStyle(Theme.text2)
                 .padding(.top, 12)
         } else {
@@ -417,12 +417,12 @@ struct DownloadPicker: View {
         if subs == nil {
             HStack(spacing: 10) {
                 RingSpinner(size: 20)
-                Text(L("جارٍ البحث...")).font(Typo.secondary()).foregroundStyle(Theme.text2)
+                Text(L("جارٍ البحث...")).readingFont(13, weight: .medium, relativeTo: .subheadline).foregroundStyle(Theme.text2)
             }
             .padding(.top, 12)
         } else if folders.isEmpty {
             Text(L("ما لقينا ترجمات لهذا العنوان"))
-                .font(Typo.secondary())
+                .readingFont(13, weight: .medium, relativeTo: .subheadline)
                 .foregroundStyle(Theme.text2)
                 .padding(.top, 12)
                 .accessibilityIdentifier("download.subtitles.none")

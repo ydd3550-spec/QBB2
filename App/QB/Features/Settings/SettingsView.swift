@@ -123,7 +123,7 @@ struct SettingsView: View {
                         VStack(alignment: .leading, spacing: 12) {
                             HStack(spacing: 10) {
                                 badge("globe")
-                                Text(L("اللغة")).font(Typo.rowTitle()).foregroundStyle(Theme.text)
+                                Text(L("اللغة")).readingFont(15, weight: .semibold, relativeTo: .body).foregroundStyle(Theme.text)
                                 Spacer(minLength: 0)
                             }
                             Segmented(options: AppLanguage.allCases, title: { $0.nativeName }, selection: languageChoice, idPrefix: "settings.lang")
@@ -135,7 +135,7 @@ struct SettingsView: View {
                             HStack(spacing: 12) {
                                 badge("puzzlepiece.extension.fill")
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(L("إضافاتي")).font(Typo.rowTitle()).foregroundStyle(Theme.text)
+                                    Text(L("إضافاتي")).readingFont(15, weight: .semibold, relativeTo: .body).foregroundStyle(Theme.text)
                                     Text(sourcesCount).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.red)
                                 }
                                 Spacer(minLength: 8)
@@ -385,7 +385,7 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
                 badge(icon)
-                Text(title).font(Typo.rowTitle()).foregroundStyle(Theme.text).lineLimit(1)
+                Text(title).readingFont(15, weight: .semibold, relativeTo: .body).foregroundStyle(Theme.text).lineLimit(1)
                 Spacer(minLength: 0)
             }
             control()
@@ -480,7 +480,7 @@ struct SettingsView: View {
             badge(icon)
             // Never wider than the card (QBB2-11 item 2: a fixed-width title in English made a row wider than the
             // screen, so the whole page was pushed off both edges). Long titles shrink a little, then end with "…".
-            Text(title).font(Typo.rowTitle()).foregroundStyle(Theme.text)
+            Text(title).readingFont(15, weight: .semibold, relativeTo: .body).foregroundStyle(Theme.text)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
                 .layoutPriority(1)

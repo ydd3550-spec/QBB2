@@ -164,7 +164,7 @@ private struct CollectionPicker: View {
             .frame(height: 60)
             if library.items.isEmpty {
                 Text(L("صندوقك فارغ. أضف أعمالًا من صفحة أي عمل."))
-                    .font(Typo.secondary()).foregroundStyle(Theme.text3)
+                    .readingFont(13, weight: .medium, relativeTo: .subheadline).foregroundStyle(Theme.text3)
                     .padding(Theme.pad)
                 Spacer()
             } else {

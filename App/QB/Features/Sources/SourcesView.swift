@@ -261,7 +261,7 @@ struct SourcesScreen: View {
                 .font(.system(size: 17, weight: .bold))
                 .foregroundStyle(Theme.text)
             Text(L("أضف إضافة تشغيل برابطها."))
-                .font(Typo.secondary())
+                .readingFont(13, weight: .medium, relativeTo: .subheadline)
                 .foregroundStyle(Theme.text2)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
@@ -373,7 +373,7 @@ private struct SuggestedRow: View {
         HStack(spacing: 12) {
             ServiceLogo(url: nil, letter: String(entry.name.prefix(1)), size: 40)
             VStack(alignment: .leading, spacing: 3) {
-                Text(entry.name).font(Typo.rowTitle()).foregroundStyle(Theme.text).lineLimit(1)
+                Text(entry.name).readingFont(15, weight: .semibold, relativeTo: .body).foregroundStyle(Theme.text).lineLimit(1)
                 Text(entry.gives == "subtitles" ? L("ترجمة") : L("قوائم"))
                     .font(Typo.caption()).foregroundStyle(Theme.text3)
             }
@@ -428,7 +428,7 @@ private struct AddonRow: View {
                 .opacity(addon.enabled ? 1 : 0.6)
             VStack(alignment: .leading, spacing: 3) {
                 Text(addon.manifest.name)
-                    .font(Typo.rowTitle())
+                    .readingFont(15, weight: .semibold, relativeTo: .body)
                     .foregroundStyle(addon.enabled ? Theme.text : Theme.text2)
                     .lineLimit(1)
                 Text(detail)
@@ -585,7 +585,7 @@ private struct ExploreRow: View {
                 .background(Theme.control2, in: Squircle.shape(40))
                 .environment(\.layoutDirection, .leftToRight)
             VStack(alignment: .leading, spacing: 4) {
-                Text(entry.name).font(Typo.rowTitle()).foregroundStyle(Theme.text).lineLimit(1)
+                Text(entry.name).readingFont(15, weight: .semibold, relativeTo: .body).foregroundStyle(Theme.text).lineLimit(1)
                 Text(entry.gives == "subtitles" ? L("ترجمات مجانية بلغات كثيرة") : L("قوائم ومعلومات الأفلام والمسلسلات الرسمية"))
                     .font(.system(size: 12)).foregroundStyle(Theme.text3).lineLimit(2)
                 Text(entry.gives == "subtitles" ? L("ترجمة") : L("قوائم"))
