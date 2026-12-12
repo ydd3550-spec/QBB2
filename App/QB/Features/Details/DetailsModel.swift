@@ -235,8 +235,8 @@ enum Format {
         var out = String.UnicodeScalarView()
         for u in s.unicodeScalars {
             switch u.value {
-            case 0x0660...0x0669: out.append(Unicode.Scalar(u.value - 0x0660 + 48)!)
-            case 0x06F0...0x06F9: out.append(Unicode.Scalar(u.value - 0x06F0 + 48)!)
+            case 0x0660...0x0669: out.append(Unicode.Scalar(UInt8(u.value - 0x0660 + 48)))
+            case 0x06F0...0x06F9: out.append(Unicode.Scalar(UInt8(u.value - 0x06F0 + 48)))
             default: out.append(u)
             }
         }

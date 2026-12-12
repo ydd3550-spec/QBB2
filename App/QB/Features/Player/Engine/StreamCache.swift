@@ -235,7 +235,8 @@ final class CachedStream: NSObject, URLSessionDataDelegate, @unchecked Sendable 
     private var plan = ChunkPlan(fileSize: 1 << 40)
     private var sizeWaiters: [() -> Void] = []
     private let dir: URL
-    private var session: URLSession!
+    /// Audit 8: optional instead of an implicitly unwrapped optional (it is made right after `super.init`).
+    private var session: URLSession?
     private(set) var closed = false
     /// The host refused piece requests: the player goes straight to the host instead.
     private(set) var failed = false
@@ -451,6 +452,7 @@ final class CachedStream: NSObject, URLSessionDataDelegate, @unchecked Sendable 
         var req = URLRequest(url: origin)
         req.setValue("bytes=\(r.lowerBound)-\(r.upperBound)", forHTTPHeaderField: "Range")
         for (k, v) in headers { req.setValue(v, forHTTPHeaderField: k) }
+        guard let session else { return }
         let t = session.dataTask(with: req)
         tasks[t.taskIdentifier] = t
         taskChunk[t.taskIdentifier] = c
@@ -558,11 +560,11 @@ final class CachedStream: NSObject, URLSessionDataDelegate, @unchecked Sendable 
         retries[c, default: 0] += 1
         if size == 0 {
             // The very first answer never came: the player goes to the host directly.
-            if retries[c]! >= 2 { failed = true; flushWaiters(); return }
+            if retries[c, default: 0] >= 2 { failed = true; flushWaiters(); return }
             q.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.fetch(0) }
             return
         }
-        q.asyncAfter(deadline: .now() + (retries[c]! > 2 ? 2 : 0.5)) { [weak self] in
+        q.asyncAfter(deadline: .now() + (retries[c, default: 0] > 2 ? 2 : 0.5)) { [weak self] in
             guard let self, !self.closed else { return }
             self.schedule()
             if !self.waiters.isEmpty { self.wake() }
@@ -582,7 +584,7 @@ final class CachedStream: NSObject, URLSessionDataDelegate, @unchecked Sendable 
         tasks = [:]
         taskChunk = [:]
         handles.keys.forEach { closeHandle($0) }
-        session.invalidateAndCancel()
+        session?.invalidateAndCancel()
         waiters.runAll()
         let s = sizeWaiters
         sizeWaiters = []

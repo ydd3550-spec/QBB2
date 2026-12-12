@@ -202,7 +202,7 @@ public enum SubtitleFolders {
         var order: [String] = []
         var map: [String: [Int]] = [:]
         for (i, l) in languages.enumerated() {
-            let c = (l?.isEmpty == false ? l! : "und").lowercased()
+            let c = (l.flatMap { $0.isEmpty ? nil : $0 } ?? "und").lowercased()
             if map[c] == nil { order.append(c) }
             map[c, default: []].append(i)
         }
@@ -211,7 +211,7 @@ public enum SubtitleFolders {
             let ia = firsts.firstIndex(of: a) ?? 9, ib = firsts.firstIndex(of: b) ?? 9
             if ia != ib { return ia < ib }
             if a == "und" || b == "und" { return b == "und" }
-            let ca = map[a]!.count, cb = map[b]!.count
+            let ca = map[a]?.count ?? 0, cb = map[b]?.count ?? 0
             return ca != cb ? ca > cb : a < b
         }
         return order.map { SubtitleFolder(code: $0, items: map[$0]!) }

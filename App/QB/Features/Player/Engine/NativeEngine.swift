@@ -6,7 +6,9 @@ import QBKit
 /// A view whose layer is the AVPlayer picture.
 final class PlayerLayerView: UIView {
     override class var layerClass: AnyClass { AVPlayerLayer.self }
-    var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
+    /// Audit 8: no `as!`. `layerClass` makes the layer an AVPlayerLayer; the fallback is never reached.
+    private lazy var fallbackLayer = AVPlayerLayer()
+    var playerLayer: AVPlayerLayer { (layer as? AVPlayerLayer) ?? fallbackLayer }
 
     override init(frame: CGRect) {
         super.init(frame: frame)

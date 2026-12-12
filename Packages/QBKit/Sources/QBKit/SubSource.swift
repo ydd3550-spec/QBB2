@@ -25,16 +25,17 @@ public enum SubtitleEpisode {
         public var complete = false
     }
 
-    private static func regex(_ p: String) -> NSRegularExpression {
-        // The patterns are constants.
-        try! NSRegularExpression(pattern: p, options: [.caseInsensitive])
+    /// Audit 8: no `try!`. The patterns are constants (a test checks each one compiles); a pattern that failed
+    /// would only switch its rule off, never stop the app.
+    static func regex(_ p: String) -> NSRegularExpression? {
+        try? NSRegularExpression(pattern: p, options: [.caseInsensitive])
     }
 
-    private static let sxe = regex(#"(?<![a-z0-9])s(\d{1,2})[ ._-]*(?:ep?|e)[ ._-]*(\d{1,4})(?:[ ._]*[-–~][ ._]*(?:ep?|e)?[ ._]*(\d{1,4}))?"#)
-    private static let nx = regex(#"(?<![a-z0-9])(\d{1,2})x(\d{1,3})(?![0-9])"#)
-    private static let seasonOnly = regex(#"(?<![a-z0-9])(?:s|season[ ._]?|sezon[ ._]?|الموسم[ ._]?)(\d{1,2})(?![0-9])"#)
-    private static let episodeWords = regex(#"(?:(?<![a-z0-9])(?:ep|episode|e)[ ._-]*(\d{1,4})(?![0-9])|(\d{1,4})[ .]*\.?[ ]*b[oö]l[uü]m|b[oö]l[uü]m[ ._]*(\d{1,4})|الحلقة[ ._]*(\d{1,4}))"#)
-    private static let dashNumber = regex(#"\s-\s(\d{1,4})(?![0-9p])"#)
+    static let sxe = regex(#"(?<![a-z0-9])s(\d{1,2})[ ._-]*(?:ep?|e)[ ._-]*(\d{1,4})(?:[ ._]*[-–~][ ._]*(?:ep?|e)?[ ._]*(\d{1,4}))?"#)
+    static let nx = regex(#"(?<![a-z0-9])(\d{1,2})x(\d{1,3})(?![0-9])"#)
+    static let seasonOnly = regex(#"(?<![a-z0-9])(?:s|season[ ._]?|sezon[ ._]?|الموسم[ ._]?)(\d{1,2})(?![0-9])"#)
+    static let episodeWords = regex(#"(?:(?<![a-z0-9])(?:ep|episode|e)[ ._-]*(\d{1,4})(?![0-9])|(\d{1,4})[ .]*\.?[ ]*b[oö]l[uü]m|b[oö]l[uü]m[ ._]*(\d{1,4})|الحلقة[ ._]*(\d{1,4}))"#)
+    static let dashNumber = regex(#"\s-\s(\d{1,4})(?![0-9p])"#)
 
     private static func groups(_ m: NSTextCheckingResult, in s: String) -> [Int?] {
         (1..<m.numberOfRanges).map { i in
@@ -49,22 +50,22 @@ public enum SubtitleEpisode {
         var out = Info()
         let low = s.lowercased()
         out.complete = low.contains("complete") || low.contains("كامل")
-        if let m = sxe.firstMatch(in: s, range: all) {
+        if let m = sxe?.firstMatch(in: s, range: all) {
             let g = groups(m, in: s)
             out.season = g[0]
             if let a = g[1] { out.episodes = a...max(a, g[2] ?? a) }
             return out
         }
-        if let m = nx.firstMatch(in: s, range: all) {
+        if let m = nx?.firstMatch(in: s, range: all) {
             let g = groups(m, in: s)
             out.season = g[0]
             if let e = g[1] { out.episodes = e...e }
             return out
         }
-        if let m = seasonOnly.firstMatch(in: s, range: all) { out.season = groups(m, in: s)[0] }
-        if let m = episodeWords.firstMatch(in: s, range: all), let e = groups(m, in: s).compactMap({ $0 }).first {
+        if let m = seasonOnly?.firstMatch(in: s, range: all) { out.season = groups(m, in: s)[0] }
+        if let m = episodeWords?.firstMatch(in: s, range: all), let e = groups(m, in: s).compactMap({ $0 }).first {
             out.episodes = e...e
-        } else if let m = dashNumber.firstMatch(in: s, range: all), let e = groups(m, in: s)[0] {
+        } else if let m = dashNumber?.firstMatch(in: s, range: all), let e = groups(m, in: s)[0] {
             out.episodes = e...e
         }
         return out
@@ -304,9 +305,12 @@ public struct SubSourceClient: Sendable {
 
     private func get(_ path: String, _ query: [URLQueryItem], timeout: TimeInterval = 12) async throws -> Data {
         guard !key.isEmpty else { throw SubSource.Failure.noKey }
-        var c = URLComponents(url: SubSource.base.appendingPathComponent(path), resolvingAgainstBaseURL: false)!
+        // Audit 8: no force-unwrap; a link that cannot be built is reported as unreachable.
+        guard var c = URLComponents(url: SubSource.base.appendingPathComponent(path), resolvingAgainstBaseURL: false)
+        else { throw SubSource.Failure.unreachable }
         c.queryItems = query.isEmpty ? nil : query
-        var req = URLRequest(url: c.url!, timeoutInterval: timeout)
+        guard let url = c.url else { throw SubSource.Failure.unreachable }
+        var req = URLRequest(url: url, timeoutInterval: timeout)
         req.setValue(key, forHTTPHeaderField: "X-API-Key")
         req.setValue("application/json", forHTTPHeaderField: "Accept")
         await Self.gate.take()
