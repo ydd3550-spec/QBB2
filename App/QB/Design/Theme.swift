@@ -1,6 +1,11 @@
 import SwiftUI
 
-/// Design tokens (DESIGN.md, 2026-12-01): BLACK AND WHITE ONLY. True black base, layered neutral greys for
+/// Mix design language (design/styles/mix/STYLE.md + tokens.css, 2026-12-12): black and white base, the brand red
+/// #C8183F (pressed edge #B00828) only for small accents (selected tab lens, progress bars, tab underlines,
+/// on-switches, download ring); every other colour comes from posters and photos. One type scale, one 4 pt spacing
+/// scale, one radius hierarchy (content small, containers medium, controls capsule), one glass material.
+///
+/// Earlier notes - Design tokens (DESIGN.md, 2026-12-01): BLACK AND WHITE ONLY. True black base, layered neutral greys for
 /// depth, white text and white accents. No hue anywhere in the interface; only posters, photos and trailers
 /// keep their own colors.
 enum Theme {
@@ -57,8 +62,10 @@ enum Theme {
         /// --lg-surface: windows (trailer, settings), menus, sheets. QBB2-26: pure black (OLED).
         static let window = rgb(0, 0, 0)
         static let windowAlpha = 0.94
-        /// --lg-glass (rgb 34 34 36 / 0.58): glass buttons, pills, the tab bar.
-        static let glass = rgb(34, 34, 36, 0.58)
+        /// Mix `--glass` (rgb 34 34 36 / 0.56): chips, round buttons, secondary buttons, pills.
+        static let glass = rgb(34, 34, 36, 0.56)
+        /// Mix `--glass-strong` (rgb 20 20 22 / 0.78): the tab bar, menus, the player bar and side panels.
+        static let glassStrong = rgb(20, 20, 22, 0.78)
         /// Sources page: panels #121214, the link field #1F1F22.
         static let panel = rgb(14, 14, 16)
         static let field = rgb(24, 24, 27)
@@ -78,42 +85,61 @@ enum Theme {
     static let hairline = Color.white.opacity(0.10)
     @MainActor static let hair: CGFloat = 1 / max(1, UIScreen.main.scale)
     static let hairlineStrong = Color.white.opacity(0.28)
+    /// Mix `--hair2`: the stronger 1 px separator (white 18 %).
+    static let hairline2 = Color.white.opacity(0.18)
     static let control = Color.white.opacity(0.14)
 
     /// Neutral greys for depth layers (Top 10 extrusion and similar).
     static let depth1 = Color(white: 0.30)
     static let depth2 = Color(white: 0.17)
 
-    /// 8pt grid. Half step (4) only inside small controls.
+    /// Mix spacing: a 4 pt grid - 4 · 8 · 12 · 16 · 20 · 24 · 28 · 32 · 40.
     enum Space {
         static let half: CGFloat = 4
         static let s1: CGFloat = 8
+        static let s1h: CGFloat = 12
         static let s2: CGFloat = 16
+        static let s2h: CGFloat = 20
         static let s3: CGFloat = 24
+        static let s3h: CGFloat = 28
         static let s4: CGFloat = 32
         static let s5: CGFloat = 40
     }
 
-    static let pad: CGFloat = Space.s2
-    /// QBB2-26 (compact): 24 pt between sections on every screen (was 32).
-    static let rowGap: CGFloat = Space.s3
-    static let sectionGap: CGFloat = Space.s3
+    /// Mix: the page margin is 20 pt on every screen (QBB2-26 had 16).
+    static let pad: CGFloat = Space.s2h
+    /// Mix: 28 pt between shelves (QBB2-26 had 24).
+    static let rowGap: CGFloat = Space.s3h
+    static let sectionGap: CGFloat = Space.s3h
     /// QBB2-26 (compact): 10 pt between posters in every sideways row (was 12).
     static let posterGap: CGFloat = 10
     /// QBB2-26 (compact): round / square header buttons are 32 pt (44 pt tap area kept).
     static let headerIcon: CGFloat = 32
     /// QBB2-26 (compact): action pills (Play, List, Download, chips) are 36 pt high.
     static let pillHeight: CGFloat = 36
-    /// Space between a section header and its content.
-    static let headerGap: CGFloat = 10
+    /// Mix: 12 pt between a shelf header and its row.
+    static let headerGap: CGFloat = 12
+    /// Mix: list rows are at least 52 pt high.
+    static let listRowMin: CGFloat = 52
+    /// Mix: primary / secondary capsule buttons are 48 pt high (44 the small one); chips 36.
+    static let buttonHeight: CGFloat = 48
+    static let buttonHeightSmall: CGFloat = 44
 
-    /// One radius scale, always continuous (Apple style): 8 small, 12 controls and posters, 16 cards, 24 sheets.
+    /// Mix radius hierarchy, always continuous: xs 6 badges · s 10 posters, thumbs, tiles · m 14 wide cards, stills,
+    /// fields · l 22 grouped lists, menus, player bar, side panels · xl 34 sheets · capsule for every control.
     enum Radius {
-        static let small: CGFloat = 8
-        static let poster: CGFloat = 12
-        static let card: CGFloat = 16
-        static let pill: CGFloat = 12
-        static let sheet: CGFloat = 24
+        static let xs: CGFloat = 6
+        static let s: CGFloat = 10
+        static let m: CGFloat = 14
+        static let l: CGFloat = 22
+        static let xl: CGFloat = 34
+        /// Older names, mapped onto the Mix scale.
+        static let small: CGFloat = xs
+        static let poster: CGFloat = s
+        static let card: CGFloat = m
+        static let pill: CGFloat = s
+        static let group: CGFloat = l
+        static let sheet: CGFloat = xl
     }
 
     /// The radius of the phone's own screen corners (55 on recent iPhones), read once from the system; 0 on a
@@ -130,11 +156,15 @@ enum Theme {
     }
 }
 
-/// Type scale: titles 26-32 bold, section 18 bold, body 15, secondary 13, caption 12. Never under 11.
+/// Mix type scale (system font, SF Arabic automatic): display 34/800 · title 28/700 · title2 22/700 · head 20/700
+/// (shelves; 17 in-page sections) · row 15/600 · body 15/400 · sub 13/500 · cap 12/500 · label 11/600. Never under 11.
 enum Typo {
-    static func largeTitle() -> Font { .system(size: 30, weight: .bold) }
-    static func title() -> Font { .system(size: 26, weight: .bold) }
-    static func section() -> Font { .system(size: 18, weight: .bold) }
+    static func largeTitle() -> Font { .system(size: 34, weight: .heavy) }
+    static func title() -> Font { .system(size: 28, weight: .bold) }
+    static func title2() -> Font { .system(size: 22, weight: .bold) }
+    static func section() -> Font { .system(size: 20, weight: .bold) }
+    static func inPageSection() -> Font { .system(size: 17, weight: .bold) }
+    static func label() -> Font { .system(size: 11, weight: .semibold) }
     static func rowTitle() -> Font { .system(size: 15, weight: .semibold) }
     static func body() -> Font { .system(size: 15, weight: .regular) }
     static func secondary() -> Font { .system(size: 13, weight: .medium) }

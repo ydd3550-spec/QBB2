@@ -104,9 +104,28 @@ struct SectionHeader: View {
     /// QBB2-17: an optional small count beside the title (صندوقي sections).
     var count: Int? = nil
 
+    /// Mix (Apple TV shelves): "title ›" - 20 pt bold; when the row has a full list, the title and its chevron are
+    /// the link to it (the old "عرض الكل" target, same identifier, VoiceOver still says "عرض الكل").
     var body: some View {
         HStack(alignment: .center, spacing: 8) {
-            Text(title).font(.system(size: 17, weight: .bold)).foregroundStyle(Theme.text).lineLimit(1)
+            if let route {
+                NavigationLink(value: route) {
+                    HStack(spacing: 4) {
+                        titleText
+                        Image(systemName: "chevron.forward")
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundStyle(Theme.text3)
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(FlatPressStyle())
+                .accessibilityLabel(title)
+                .accessibilityHint(L("عرض الكل"))
+                .accessibilityIdentifier("seeAll.\(id ?? title)")
+            } else {
+                titleText
+            }
             if let count {
                 Text("\(count)")
                     .font(.system(size: 11, weight: .bold))
@@ -114,24 +133,13 @@ struct SectionHeader: View {
                     .contentTransition(.numericText(value: Double(count)))
             }
             Spacer(minLength: 8)
-            if let route {
-                // TryBox: a quiet grey "عرض الكل ›" at the far end, no capsule.
-                NavigationLink(value: route) {
-                    HStack(spacing: 3) {
-                        Text(L("عرض الكل")).font(.system(size: 12, weight: .semibold))
-                        Image(systemName: "chevron.forward").font(.system(size: 9, weight: .bold))
-                    }
-                    .foregroundStyle(Theme.text3)
-                    .padding(.horizontal, 4)
-                    .frame(height: 44)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(FlatPressStyle())
-                .accessibilityIdentifier("seeAll.\(id ?? title)")
-            }
         }
         .frame(height: 32)
         .padding(.horizontal, Theme.pad)
+    }
+
+    private var titleText: some View {
+        Text(title).font(Typo.section()).foregroundStyle(Theme.text).lineLimit(1)
     }
 }
 
