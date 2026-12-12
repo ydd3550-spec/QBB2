@@ -2,17 +2,18 @@ import XCTest
 import UIKit
 @testable import QB
 
-/// Mix Top 10: the numeral is as tall as the poster (cap height = poster height), "10" the same height as "1".
+/// Mix Top 10: the numeral stands a little shorter than the poster (RankNumber.heightRatio), "10" the same height as "1".
 @MainActor
 final class Top10NumeralTests: XCTestCase {
     func testNumeralHeightMatchesPoster() {
         let posterHeight = (RowMetrics.top10 * 1.5).rounded()
         XCTAssertEqual(posterHeight, 225)
         let size = RankNumber.size(glyphHeight: posterHeight)
-        XCTAssertEqual(RankNumber.font(size).capHeight, posterHeight, accuracy: 0.5)
+        let target = posterHeight * RankNumber.heightRatio
         for rank in ["1", "4", "7", "10"] {
             let h = RankNumber.outline(rank, size: size).boundingBoxOfPath.height
-            XCTAssertEqual(h, posterHeight, accuracy: posterHeight * 0.03, "rank \(rank)")
+            XCTAssertEqual(h, target, accuracy: target * 0.04, "rank \(rank)")
+            XCTAssertLessThanOrEqual(h, posterHeight, "rank \(rank) never taller than the poster")
         }
     }
 

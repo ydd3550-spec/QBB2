@@ -302,10 +302,16 @@ struct RankNumber: View {
     /// The heavy system font (Inter 800 in the mock).
     static func font(_ size: CGFloat) -> UIFont { UIFont.systemFont(ofSize: size, weight: .heavy) }
 
-    /// The point size whose cap height (digits are cap-height figures) equals `glyphHeight`.
+    /// How tall the numeral stands against the poster: a little shorter than the poster (it was the full height and
+    /// read too big beside the card).
+    static let heightRatio: CGFloat = 0.88
+
+    /// The point size whose drawn digits (round ones' overshoot included, so "10" is never taller than "1")
+    /// are `heightRatio` of `glyphHeight` tall.
     static func size(glyphHeight: CGFloat) -> CGFloat {
-        let cap = font(100).capHeight
-        return cap > 0 ? (100 * glyphHeight / cap) : glyphHeight * 1.4
+        let digits = outline("0123456789", size: 100).boundingBoxOfPath.height
+        let target = glyphHeight * heightRatio
+        return digits > 0 ? (100 * target / digits) : target * 1.4
     }
 
     /// Tracking for two digits ("10"): the mock's -10 px at 302 px.

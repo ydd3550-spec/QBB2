@@ -812,12 +812,20 @@ final class QBUITests: XCTestCase {
         XCTAssertEqual(wait("sources.add").frame, addFrame, "the أضف button stays exactly where it was")
         XCTAssertFalse(el("sources.error").exists, "no message under the field")
         XCTAssertFalse(el("sources.empty").exists, "empty state goes once an add-on is in")
+        // A system switch reports "1"/"0" on newer iOS and "on"/"off" on older ones.
+        func switchOn(_ id: String) -> Bool? {
+            switch el(id).value as? String {
+            case "1", "on": return true
+            case "0", "off": return false
+            default: return nil
+            }
+        }
         let toggle = wait("sources.toggle.0")
-        XCTAssertEqual(toggle.value as? String, "on")
+        XCTAssertEqual(switchOn("sources.toggle.0"), true)
         toggle.tap()
-        XCTAssertEqual(el("sources.toggle.0").value as? String, "off")
+        XCTAssertEqual(switchOn("sources.toggle.0"), false)
         el("sources.toggle.0").tap()
-        XCTAssertEqual(el("sources.toggle.0").value as? String, "on")
+        XCTAssertEqual(switchOn("sources.toggle.0"), true)
 
         // A catalog-only add-on (like Cinemeta) is accepted the same way, silently.
         let field2 = wait("sources.field")
