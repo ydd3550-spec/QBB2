@@ -118,7 +118,7 @@ struct SearchFiltersSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
             HStack {
-                Text(L("فلترة")).font(.system(size: 20, weight: .bold)).foregroundStyle(Theme.text)
+                Text(L("فلترة")).font(Typo.title2()).foregroundStyle(Theme.text)
                 Spacer()
                 Button(L("مسح")) { draft = SearchRefine() }
                     .font(.system(size: 15, weight: .semibold))

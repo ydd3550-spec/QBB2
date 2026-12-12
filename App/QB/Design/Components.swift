@@ -643,3 +643,28 @@ struct CardMetaText: View {
             .environment(\.layoutDirection, .leftToRight)
     }
 }
+
+/// Mix: a 40 pt glass circle with one icon - the trailing action of a sheet row (download, add). Decorative: the row
+/// itself is the button and carries the label.
+struct MixRoundIcon: View {
+    let icon: String
+    var size: CGFloat = 40
+
+    var body: some View {
+        Image(systemName: icon)
+            .font(.system(size: (size * 0.4).rounded(), weight: .semibold))
+            .foregroundStyle(.white)
+            .frame(width: size, height: size)
+            .background(SiteGlass(shape: Circle()))
+            .accessibilityHidden(true)
+    }
+}
+
+extension View {
+    /// Mix: a flat list row on a sheet or grouped list - no tile behind it, a one-pixel hairline under it, the whole
+    /// row tappable.
+    func mixListRow() -> some View {
+        overlay(alignment: .bottom) { Rectangle().fill(Theme.hairline).frame(height: Theme.hair) }
+            .contentShape(Rectangle())
+    }
+}

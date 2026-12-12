@@ -291,12 +291,12 @@ extension View {
     /// A sheet's surface: the system Liquid Glass sheet on iOS 26 (the app runs dark, so it is dark glass), the solid
     /// colour it had before.
     @ViewBuilder
+    /// Mix: sheets are solid #0E0E10 (`Theme.raised`) - no list text showing through - with the xl (34 pt) corners
+    /// that follow the screen's curve. `solid` was the pre-iOS 26 fallback colour; every sheet now shares the one
+    /// Mix sheet surface, so it is kept only for the callers' signature.
     func glassSheetBackground(_ solid: Color) -> some View {
-        if #available(iOS 26.0, *) {
-            self
-        } else {
-            presentationBackground(solid)
-        }
+        presentationBackground(Theme.raised)
+            .presentationCornerRadius(Theme.Radius.xl)
     }
 }
 

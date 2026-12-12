@@ -82,7 +82,7 @@ struct SmartCollectionsRow: View {
                 .environmentObject(library)
                 .environment(\.layoutDirection, L10n.language.direction)
                 .presentationDetents([.medium, .large])
-                .presentationBackground(Theme.bg)
+                .glassSheetBackground(Theme.bg)   // Mix: the one solid sheet surface
                 .preferredColorScheme(.dark)
         }
     }
@@ -319,7 +319,7 @@ struct StatsHeaderButton: View {
             WeeklyStatsCard(genreNames: app.genreNames)
                 .environment(\.layoutDirection, L10n.language.direction)
                 .presentationDetents([.medium, .large])
-                .presentationBackground(Theme.bg)
+                .glassSheetBackground(Theme.bg)   // Mix: the one solid sheet surface
                 .preferredColorScheme(.dark)
         }
     }

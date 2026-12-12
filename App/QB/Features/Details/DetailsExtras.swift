@@ -199,7 +199,8 @@ struct DetailsInfoSheet: View {
             }
             .scrollIndicators(.hidden)
         }
-        .background(Theme.layer1.ignoresSafeArea())
+        // Mix: the solid sheet surface (#0E0E10).
+        .background(Theme.raised.ignoresSafeArea())
         .screenID("details.infoSheet")
         .task { await loadIMDb() }
     }

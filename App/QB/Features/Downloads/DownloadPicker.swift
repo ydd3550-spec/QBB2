@@ -34,7 +34,7 @@ struct DownloadPicker: View {
         VStack(alignment: .leading, spacing: 0) {
             header
             ScrollView(.vertical) {
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: 0) {
                     switch page {
                     case .main: mainPage
                     case .quality(let q): qualityPage(q)
@@ -75,7 +75,7 @@ struct DownloadPicker: View {
     private var header: some View {
         HStack(spacing: 8) {
             if page != .main {
-                CircleButton(icon: "chevron.backward", size: 32) {
+                CircleButton(icon: "chevron.backward", size: 36) {
                     Haptics.tick()
                     if case .files = page { page = .languages } else { page = .main }
                 }
@@ -83,20 +83,22 @@ struct DownloadPicker: View {
                 .accessibilityIdentifier(isQualityPage ? "download.quality.back" : "download.subtitles.back")
             }
             VStack(alignment: .leading, spacing: 2) {
+                // Mix sheet header: title2 22/700, the sub line in the third text level.
                 Text(title)
-                    .font(.system(size: 18, weight: .bold)).foregroundStyle(Theme.text)
+                    .font(Typo.title2()).foregroundStyle(Theme.text)
+                    .lineLimit(1).minimumScaleFactor(0.8)
                 Text(episodeLine)
-                    .readingFont(13, weight: .medium, relativeTo: .subheadline).foregroundStyle(Theme.text2)
+                    .readingFont(13, weight: .medium, relativeTo: .subheadline).foregroundStyle(Theme.text3)
                     .lineLimit(1)
             }
             Spacer()
-            CircleButton(icon: "xmark", size: 32) { onDone() }
+            CircleButton(icon: "xmark", size: 36) { onDone() }
                 .accessibilityLabel(L("إغلاق"))
                 .accessibilityIdentifier("download.pickerClose")
         }
         .padding(.horizontal, Theme.pad)
         .padding(.top, 20)
-        .padding(.bottom, 12)
+        .padding(.bottom, 8)
     }
 
     private var isQualityPage: Bool {
@@ -129,7 +131,7 @@ struct DownloadPicker: View {
     private var mainPage: some View {
         // QBB2-49: step 1 is the qualities only (his OK, 20:56): no subtitle row, no label, no whole-season row.
         // QBB2-25: the qualities as one group (each row keeps its own identifier).
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 0) {
             ForEach(DownloadQuality.allCases, id: \.self) { q in
                 qualityRow(q).accessibilityIdentifier("download.quality.\(q.rawValue)")
             }
@@ -186,11 +188,10 @@ struct DownloadPicker: View {
                 Image(systemName: "chevron.forward").font(.system(size: 13, weight: .bold))
             }
             .foregroundStyle(.white)
-            .padding(.horizontal, 14)
             .frame(maxWidth: .infinity)
-            .frame(height: 62)
-            .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .frame(minHeight: max(CGFloat(62), Theme.listRowMin))
+            // Mix: a flat row on the solid sheet with a hairline under it (was a grey 14 pt tile).
+            .mixListRow()
         }
         .buttonStyle(FlatPressStyle(haptic: false))
         .accessibilityIdentifier("download.subtitles")
@@ -258,17 +259,16 @@ struct DownloadPicker: View {
                 } else if missing {
                     Image(systemName: "nosign").font(.system(size: 16, weight: .semibold))
                 } else if q == .auto {
-                    Image(systemName: "arrow.down.circle").font(.system(size: 18, weight: .semibold))
+                    MixRoundIcon(icon: "arrow.down")
                 } else {
                     Image(systemName: "chevron.forward").font(.system(size: 13, weight: .bold))
                 }
             }
             .foregroundStyle(missing ? Theme.text3 : .white)
-            .padding(.horizontal, 14)
             .frame(maxWidth: .infinity)
-            .frame(height: 54)
-            .background(Color.white.opacity(missing ? 0.04 : 0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .frame(minHeight: max(CGFloat(54), Theme.listRowMin))
+            // Mix: a flat row on the solid sheet with a hairline under it (was a grey 14 pt tile).
+            .mixListRow()
         }
         .buttonStyle(FlatPressStyle(haptic: false))
         .disabled(rows == nil || missing)
@@ -287,10 +287,12 @@ struct DownloadPicker: View {
                 .foregroundStyle(Theme.text2)
                 .padding(.top, 12)
         } else {
+            // Mix group label: 11/600 in the third text level.
             Text(L("اختر ملف للتنزيل"))
-                .font(.system(size: 12, weight: .semibold))
+                .font(Typo.label())
                 .foregroundStyle(Theme.text3)
-                .padding(.bottom, 4)
+                .padding(.top, 8)
+                .padding(.bottom, 2)
             ForEach(Array(list.enumerated()), id: \.element.id) { j, r in
                 row(r, best: r.id == best?.id).accessibilityIdentifier("download.source.\(j)")
             }
@@ -339,14 +341,13 @@ struct DownloadPicker: View {
                 Image(systemName: "square.stack.3d.down.right.fill").font(.system(size: 16, weight: .semibold))
                 Text(L("تنزيل الموسم كامل")).font(.system(size: 15, weight: .bold))
                 Spacer(minLength: 6)
-                if seasonBusy { RingSpinner(size: 16) } else { Image(systemName: "arrow.down.circle").font(.system(size: 18, weight: .semibold)) }
+                if seasonBusy { RingSpinner(size: 16) } else { MixRoundIcon(icon: "arrow.down") }
             }
             .foregroundStyle(.white)
-            .padding(.horizontal, 14)
             .frame(maxWidth: .infinity)
-            .frame(height: 54)
-            .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .frame(minHeight: max(CGFloat(54), Theme.listRowMin))
+            // Mix: a flat row on the solid sheet with a hairline under it (was a grey 14 pt tile).
+            .mixListRow()
         }
         .buttonStyle(FlatPressStyle(haptic: false))
         .shake(seasonShakes)
@@ -396,14 +397,13 @@ struct DownloadPicker: View {
                         .lineLimit(1)
                 }
                 Spacer(minLength: 6)
-                Image(systemName: "arrow.down.circle").font(.system(size: 18, weight: .semibold))
+                MixRoundIcon(icon: "arrow.down")
             }
             .foregroundStyle(.white)
-            .padding(.horizontal, 14)
             .frame(maxWidth: .infinity)
-            .frame(height: 58)
-            .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .frame(minHeight: max(CGFloat(58), Theme.listRowMin))
+            // Mix: a flat row on the solid sheet with a hairline under it (was a grey 14 pt tile).
+            .mixListRow()
         }
         .buttonStyle(FlatPressStyle(haptic: false))
     }
@@ -463,11 +463,10 @@ struct DownloadPicker: View {
                 Image(systemName: "chevron.forward").font(.system(size: 13, weight: .bold))
             }
             .foregroundStyle(.white)
-            .padding(.horizontal, 14)
             .frame(maxWidth: .infinity)
-            .frame(height: 56)
-            .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .frame(minHeight: max(CGFloat(56), Theme.listRowMin))
+            // Mix: a flat row on the solid sheet with a hairline under it (was a grey 14 pt tile).
+            .mixListRow()
         }
         .buttonStyle(FlatPressStyle(haptic: false))
         .accessibilityValue("\(picked)")
@@ -514,11 +513,10 @@ struct DownloadPicker: View {
                 Spacer(minLength: 0)
             }
             .foregroundStyle(.white)
-            .padding(.horizontal, 14)
             .padding(.vertical, 10)
             .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
-            .background(Color.white.opacity(on ? 0.14 : 0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            // Mix: a flat row with a hairline; the white check square marks the chosen file.
+            .mixListRow()
         }
         .buttonStyle(FlatPressStyle(haptic: false))
         .accessibilityAddTraits(on ? .isSelected : [])

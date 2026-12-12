@@ -178,7 +178,6 @@ private struct DetailsContent: View {
                     .environmentObject(app)
                     .presentationDetents([.large])
                     .glassSheetBackground(Theme.layer1)
-                    .presentationCornerRadius(24)
                     .environment(\.layoutDirection, app.language.direction)
             }
         }
@@ -193,7 +192,6 @@ private struct DetailsContent: View {
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
             .glassSheetBackground(Theme.layer1)
-            .presentationCornerRadius(24)
             .environment(\.layoutDirection, app.language.direction)
             .environment(\.locale, app.language.locale)
         }
