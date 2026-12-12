@@ -25,19 +25,27 @@ struct KidsHomeView: View {
                 }
                 if loaded && rows.values.allSatisfy(\.isEmpty) {
                     Text(L("ما قدرنا نجيب المحتوى الحين، جرّب بعد شوي"))
-                        .font(.system(size: 15, weight: .semibold))
+                        .readingFont(15, weight: .semibold, relativeTo: .body)
+                        .multilineTextAlignment(.center)
                         .foregroundStyle(Theme.text2)
                         .frame(maxWidth: .infinity)
                         .padding(.top, 40)
                         .accessibilityIdentifier("kids.empty")
                 } else if !loaded && rows.isEmpty {
-                    ProgressView().tint(.white).frame(maxWidth: .infinity).padding(.top, 40)
+                    ProgressView().tint(Theme.accent).frame(maxWidth: .infinity).padding(.top, 40)
                 }
                 PageEndSpacer()
             }
         }
         .scrollIndicators(.hidden)
-        .background(Theme.bg.ignoresSafeArea())
+        // Stage 2 (Pear): a soft accent glow at the top of the page.
+        .background {
+            ZStack {
+                Theme.bg
+                PageGlow()
+            }
+            .ignoresSafeArea()
+        }
         .toolbar(.hidden, for: .navigationBar)
         .task(id: profiles.active.rating) { await load(list) }
         .screenID("kids.home")
@@ -47,12 +55,12 @@ struct KidsHomeView: View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(L("أهلًا %@", profiles.active.shownName))
-                    .font(.system(size: 28, weight: .heavy))
+                    .typeStyle(.title)
                     .foregroundStyle(Theme.text)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                 Text(L("وش نشوف اليوم؟"))
-                    .font(.system(size: 15, weight: .semibold))
+                    .readingFont(15, weight: .semibold, relativeTo: .body)
                     .foregroundStyle(Theme.text2)
             }
             Spacer(minLength: 8)
@@ -67,7 +75,7 @@ struct KidsHomeView: View {
             HStack(spacing: 8) {
                 Text(verbatim: Self.emoji(row.id)).font(.system(size: 22))
                 Text(Self.title(row.id))
-                    .font(.system(size: 21, weight: .heavy))
+                    .typeStyle(.headline)
                     .foregroundStyle(Theme.text)
                     .lineLimit(1)
             }

@@ -146,17 +146,17 @@ private struct ProfileList: View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
                 Text(launch ? L("مين يشاهد؟") : L("الملفات"))
-                    .font(.system(size: 20, weight: .heavy))
+                    .typeStyle(.headline)
                     .foregroundStyle(Theme.text)
                 Spacer(minLength: 8)
                 if profiles.canManage && !launch {
                     Button { withAnimation(Motion.fade) { editing.toggle() } } label: {
                         Text(editing ? L("تم") : L("تعديل"))
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(Theme.text)
+                            .typeStyle(.pill)
+                            .foregroundStyle(PillButtonFace.foreground(editing ? .accent : .quiet))
                             .padding(.horizontal, 12)
                             .frame(height: 32)
-                            .background(Theme.control, in: Capsule())
+                            .background(PillButtonFace(kind: editing ? .accent : .quiet, height: 32))
                     }
                     .buttonStyle(FlatPressStyle())
                     .accessibilityIdentifier("profile.edit")
@@ -183,10 +183,10 @@ private struct ProfileList: View {
                         VStack(spacing: 6) {
                             Image(systemName: "plus")
                                 .font(.system(size: 24, weight: .bold))
-                                .foregroundStyle(Theme.text)
+                                .foregroundStyle(Theme.accent)
                                 .frame(width: 64, height: 64)
-                                .background(Theme.control, in: RoundedRectangle(cornerRadius: 19, style: .continuous))
-                            Text(L("إضافة")).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.text2)
+                                .background(Theme.accentWash, in: RoundedRectangle(cornerRadius: 19, style: .continuous))
+                            Text(L("إضافة")).font(AppFont.font(13, .semibold)).foregroundStyle(Theme.text2)
                         }
                     }
                     .buttonStyle(JellyPressStyle())
@@ -198,7 +198,7 @@ private struct ProfileList: View {
                     if profiles.book.profiles.count > 1 {
                         HStack {
                             Text(L("اسأل مين يشاهد عند فتح التطبيق"))
-                                .font(.system(size: 14, weight: .semibold))
+                                .readingFont(14, weight: .semibold, relativeTo: .body)
                                 .foregroundStyle(Theme.text)
                                 .lineLimit(2)
                             Spacer(minLength: 8)
@@ -209,12 +209,10 @@ private struct ProfileList: View {
                     }
                     Button(action: pin) {
                         HStack {
-                            Image(systemName: "lock.fill").foregroundStyle(Theme.red)
-                            Text(L("رمز الوالدين")).font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.text)
+                            Image(systemName: "lock.fill").foregroundStyle(Theme.accent)
+                            Text(L("رمز الوالدين")).readingFont(14, weight: .semibold, relativeTo: .body).foregroundStyle(Theme.text)
                             Spacer(minLength: 8)
-                            Text(profiles.pinSet ? L("مفعّل") : L("غير مفعّل"))
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(profiles.pinSet ? Theme.red : Theme.text3)
+                            StatusText(text: profiles.pinSet ? L("مفعّل") : L("غير مفعّل"), on: profiles.pinSet)
                             Image(systemName: "chevron.forward").font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.text3)
                         }
                         .frame(minHeight: 48)
@@ -246,12 +244,12 @@ private struct ProfileList: View {
                 .overlay {
                     if isActive && !editing {
                         RoundedRectangle(cornerRadius: 21, style: .continuous)
-                            .strokeBorder(Color.white, lineWidth: 2)
+                            .strokeBorder(Theme.accent, lineWidth: 2)
                             .padding(CGFloat(-4))
                     }
                 }
                 Text(verbatim: p.shownName)
-                    .font(.system(size: 13, weight: isActive ? .bold : .semibold))
+                    .font(AppFont.font(13, isActive ? .bold : .semibold))
                     .foregroundStyle(isActive ? Theme.text : Theme.text2)
                     .lineLimit(1)
             }
@@ -296,19 +294,22 @@ private struct ProfileEditor: View {
                 .accessibilityLabel(L("رجوع"))
                 .accessibilityIdentifier("profile.back")
                 Text(profile == nil ? L("ملف جديد") : L("تعديل الملف"))
-                    .font(.system(size: 18, weight: .heavy))
+                    .typeStyle(.subheadline)
                     .foregroundStyle(Theme.text)
                 Spacer(minLength: 0)
                 ProfileAvatar(profile: QBProfile(id: "preview", name: name, emoji: emoji, color: color, kids: kids), size: 40)
             }
             TextField(L("الاسم"), text: $name)
-                .font(.system(size: 16, weight: .semibold))
+                .font(AppFont.font(16, .semibold))
                 .foregroundStyle(Theme.text)
+                .tint(Theme.accent)
                 .focused($nameFocused)
                 .submitLabel(.done)
                 .padding(.horizontal, 12)
                 .frame(height: 44)
                 .background(Theme.control, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(nameFocused ? Theme.accent.opacity(0.9) : Color.clear, lineWidth: 1.5))
                 .accessibilityIdentifier("profile.name")
                 .onChange(of: name) { _, v in
                     if v.count > ProfileBook.nameLimit { name = String(v.prefix(ProfileBook.nameLimit)) }
@@ -319,7 +320,7 @@ private struct ProfileEditor: View {
                         Button { emoji = e; Haptics.tick() } label: {
                             Text(verbatim: e).font(.system(size: 22))
                                 .frame(width: 40, height: 40)
-                                .background(e == emoji ? Color.white.opacity(0.22) : Theme.control, in: Circle())
+                                .background(e == emoji ? Theme.accent.opacity(0.32) : Theme.control, in: Circle())
                         }
                         .buttonStyle(FlatPressStyle(haptic: false))
                     }
@@ -340,9 +341,9 @@ private struct ProfileEditor: View {
             if !isMain {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(L("وضع الأطفال")).font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.text)
+                        Text(L("وضع الأطفال")).readingFont(14, weight: .semibold, relativeTo: .body).foregroundStyle(Theme.text)
                         Text(L("محتوى مناسب للعمر، بدون إعدادات أو إضافات"))
-                            .font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.text3)
+                            .typeStyle(.caption).foregroundStyle(Theme.text3)
                     }
                     Spacer(minLength: 8)
                     QSwitch(on: kids) { kids.toggle() }
@@ -363,7 +364,7 @@ private struct ProfileEditor: View {
                         }
                     } label: {
                         Text(confirmDelete ? L("اضغط مرة ثانية للحذف") : L("حذف"))
-                            .font(.system(size: 14, weight: .semibold))
+                            .typeStyle(.pill)
                             .foregroundStyle(confirmDelete ? Color.white : Theme.red)
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
@@ -377,7 +378,7 @@ private struct ProfileEditor: View {
                 Spacer(minLength: 0)
                 Button(action: save) {
                     Text(L("حفظ"))
-                        .font(.system(size: 15, weight: .bold))
+                        .typeStyle(.button)
                         .foregroundStyle(canSave ? Theme.onAccent : Theme.text3)
                         .padding(.horizontal, 22)
                         .frame(height: 44)
@@ -443,16 +444,16 @@ private struct PINSetup: View {
                     .buttonStyle(FlatPressStyle())
                     .accessibilityLabel(L("رجوع"))
                     .accessibilityIdentifier("profile.back")
-                    Text(L("رمز الوالدين")).font(.system(size: 18, weight: .heavy)).foregroundStyle(Theme.text)
+                    Text(L("رمز الوالدين")).typeStyle(.subheadline).foregroundStyle(Theme.text)
                     Spacer(minLength: 0)
                 }
                 Text(L("4 أرقام للخروج من ملف الأطفال."))
-                    .font(.system(size: 13, weight: .medium))
+                    .typeStyle(.footnote)
                     .foregroundStyle(Theme.text2)
                     .fixedSize(horizontal: false, vertical: true)
                 Button { step = profiles.pinSet ? .verifyOld : .new } label: {
                     Text(profiles.pinSet ? L("تغيير الرمز") : L("تعيين رمز"))
-                        .font(.system(size: 15, weight: .bold))
+                        .typeStyle(.button)
                         .foregroundStyle(Theme.onAccent)
                         .frame(maxWidth: .infinity)
                         .frame(height: 46)
@@ -490,7 +491,7 @@ private struct RemovePINButton: View {
         } else {
             Button { asking = true } label: {
                 Text(L("إلغاء الرمز"))
-                    .font(.system(size: 14, weight: .semibold))
+                    .typeStyle(.pill)
                     .foregroundStyle(Theme.red)
                     .frame(maxWidth: .infinity)
                     .frame(height: 44)
@@ -538,13 +539,13 @@ struct PINPad: View {
                 Spacer(minLength: 0)
             }
             Text(lockedLeft > 0 ? L("انتظر %@ ثانية", "\(lockedLeft)") : (wrong ? L("الرمز غلط") : title))
-                .font(.system(size: 17, weight: .bold))
+                .typeStyle(.subheadline)
                 .foregroundStyle(wrong || lockedLeft > 0 ? Theme.red : Theme.text)
                 .accessibilityIdentifier("profile.pin.title")
             HStack(spacing: 14) {
                 ForEach(0..<ParentPIN.length, id: \.self) { i in
                     Circle()
-                        .fill(i < digits.count ? (wrong ? Theme.red : Color.white) : Color.white.opacity(0.18))
+                        .fill(i < digits.count ? (wrong ? Theme.red : Theme.accent) : Theme.hairline2)
                         .frame(width: 14, height: 14)
                 }
             }
@@ -583,7 +584,7 @@ struct PINPad: View {
                     if k == "⌫" {
                         Image(systemName: "delete.left").font(.system(size: 18, weight: .semibold))
                     } else {
-                        Text(verbatim: k).font(.system(size: 24, weight: .semibold))
+                        Text(verbatim: k).font(AppFont.font(24, .semibold))
                     }
                 }
                 .foregroundStyle(Theme.text)
@@ -661,7 +662,7 @@ struct KidsBlockedView: View {
         VStack(spacing: 14) {
             Text(verbatim: "🙈").font(.system(size: 54))
             Text(L("هذا مو مناسب لملف الأطفال"))
-                .font(.system(size: 18, weight: .bold))
+                .typeStyle(.headline)
                 .foregroundStyle(Theme.text)
                 .multilineTextAlignment(.center)
         }
